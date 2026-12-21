@@ -1213,6 +1213,40 @@ describe('a ChangeSet that promotes a content version', () => {
     },
   )
 
+  it('keeps a public copy off the default route when it needs a private sibling rewrite', async () => {
+    const { world } = await copyWithSibling('private')
+    const moved = await world
+      .writer()
+      .setContentVersionAlias({ collection: 'notes', alias: 'stable', contentVersion: '3.x' })
+    expect(moved.outcome).toBe('invalid')
+  })
+
+  it.each(['private', 'public'] as const)(
+    'opens a copy by the pages the ChangeSet leaves in its %s sibling',
+    async (visibility) => {
+      const { world, guide } = await copyWithSibling(visibility)
+      await world.writer().unpublish({ id: guide })
+      const copied = { collection: 'notes', contentVersion: '3.x' }
+      await world.writer().updateContentVersion({ ...copied, visibility: 'private' })
+      const id = (await world.writer().createChangeset({ title: 'Open copy' })).changeset.id
+      await world.writer().updateContentVersion({ ...copied, visibility: 'public', changeset: id })
+      const page = await world.writer().getEntry({
+        collection: visibility === 'private' ? 'notes@2' : 'notes@3',
+        locale: 'en',
+        slug: 'naming',
+      })
+      const off = await world.writer().unpublish({ id: page.entry?.id ?? '', changeset: id })
+      const read = await agent(await inCandidate(world.context(), id)).getChangeset({ id })
+      const activated = await goLive(world, id)
+      expect([off.outcome, hrefs(read.referrers), activated.outcome]).toEqual([
+        'unpublished',
+        ...(visibility === 'private'
+          ? [[['guide', ['internal-links-resolve.missing /notes/2.x/naming/']]], 'blocked']
+          : [[], 'activated']),
+      ])
+    },
+  )
+
   it('opens a public copy with a link to a private sibling and protects the copy readers follow', async () => {
     const { world } = await copyWithSibling('private')
     const sibling = await world

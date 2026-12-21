@@ -120,8 +120,13 @@ export async function markSent(db: Db, site: string, events: readonly EventRef[]
 export function pendEvent(db: Db, site: string, event: EventRef, now: string) {
   return db
     .update(outbox)
-    .set({ state: 'pending', sentAt: null, updatedAt: now })
-    .where(and(at(site, event), eq(outbox.state, 'queued')))
+    .set({
+      state: 'pending',
+      sentAt: null,
+      updatedAt: now,
+      generation: sql`${outbox.generation} + 1`,
+    })
+    .where(and(at(site, event), or(eq(outbox.state, 'queued'), eq(outbox.state, 'pending'))))
 }
 
 function done(

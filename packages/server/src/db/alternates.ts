@@ -3,7 +3,7 @@ import { alias } from 'drizzle-orm/sqlite-core'
 
 import type { AlternatesQuery, LinkedPage, LinkedPagesQuery, PlacedPage } from '../ports.ts'
 import type { Db } from './d1.ts'
-import { entries } from './site-schema.ts'
+import { changesetItems, entries } from './site-schema.ts'
 import { oneOf, within } from './lists.ts'
 
 export async function alternatesOf(
@@ -50,12 +50,21 @@ export async function linkedPages(
 ): Promise<readonly LinkedPage[]> {
   if (query.pages.length === 0) return []
   const source = alias(entries, 'source')
-  const found = await db
+  const item = alias(changesetItems, 'origin_item')
+  const staged = query.changeset
+  const path =
+    staged === undefined
+      ? source.slugPath
+      : sql<string>`coalesce(${item.slugPath},${source.slugPath})`
+  const rows = db
     .select({
       collection: source.collection,
       locale: source.locale,
-      slugPath: source.slugPath,
-      to: entries.slugPath,
+      slugPath: path,
+      to:
+        staged === undefined
+          ? entries.slugPath
+          : sql<string>`coalesce(${changesetItems.slugPath},${entries.slugPath})`,
     })
     .from(source)
     .innerJoin(
@@ -66,24 +75,55 @@ export async function linkedPages(
         eq(entries.locale, source.locale),
       ),
     )
-    .where(
-      and(
-        eq(source.siteId, site),
-        oneOf(
-          source.collection,
-          query.pages.map((page) => page.collection),
-        ),
-        oneOf(
-          source.slugPath,
-          query.pages.map((page) => page.slugPath),
-        ),
-        sql`${source.status} = 'published'`,
-        isNull(source.changesetId),
-        eq(entries.collection, query.collection),
-        sql`${entries.status} = 'published'`,
-        isNull(entries.changesetId),
-      ),
-    )
+  const matching = and(
+    eq(source.siteId, site),
+    oneOf(
+      source.collection,
+      query.pages.map((page) => page.collection),
+    ),
+    oneOf(
+      path,
+      query.pages.map((page) => page.slugPath),
+    ),
+    eq(entries.collection, query.collection),
+  )
+  const found =
+    staged === undefined
+      ? await rows.where(
+          and(
+            matching,
+            sql`${source.status}='published'`,
+            isNull(source.changesetId),
+            sql`${entries.status}='published'`,
+            isNull(entries.changesetId),
+          ),
+        )
+      : await rows
+          .leftJoin(
+            item,
+            and(
+              eq(item.siteId, source.siteId),
+              eq(item.entryId, source.id),
+              eq(item.changesetId, staged),
+            ),
+          )
+          .leftJoin(
+            changesetItems,
+            and(
+              eq(changesetItems.siteId, entries.siteId),
+              eq(changesetItems.entryId, entries.id),
+              eq(changesetItems.changesetId, staged),
+            ),
+          )
+          .where(
+            and(
+              matching,
+              sql`coalesce(${source.changesetId},${staged})=${staged} and not coalesce(${item.unpublish},0) and (${item.revisionId} is not null or ${source.status}='published')`,
+              sql`coalesce(${entries.changesetId},${staged})=${staged} and not coalesce(${changesetItems.unpublish},0) and (${changesetItems.revisionId} is not null or ${entries.status}='published')`,
+              isNull(entries.deletedAt),
+              isNull(source.deletedAt),
+            ),
+          )
   return found.filter((one) =>
     query.pages.some(
       (page) =>

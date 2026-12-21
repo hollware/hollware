@@ -9,7 +9,7 @@ import { seedSite, type SeededSite } from '../support/sites.ts'
 import type { HollwareEnv } from '../../src/index.ts'
 import { enqueue, isEventMessage, type EventMessage } from '../../src/events/run.ts'
 import { connect } from '../../src/db/d1.ts'
-import { failedDeliveries, sendAgain, unsentEvents } from '../../src/db/events.ts'
+import { markSent, failedDeliveries, sendAgain, unsentEvents } from '../../src/db/events.ts'
 import { siteDb } from '../../src/site/content.ts'
 import type { SiteStore } from '../../src/site/object.ts'
 import { routed, siteSql } from '../support/store.ts'
@@ -488,9 +488,7 @@ describe('the consumer of the events Queue', () => {
     ])
   })
 
-  it('acks the message of an event whose site D1 no longer lists, and leaves the event pending for when it is back', async () => {
-    const worker = boot()
-    await worker.ready()
+  async function missingSite(state: string) {
     const made = `queue-unlisted-${crypto.randomUUID().slice(0, 8)}`
     await env.DB.prepare(
       'INSERT INTO sites (id, definition, version, created_at, updated_at) SELECT ?1, definition, 1, ?2, ?2 FROM sites WHERE id = ?3',
@@ -500,35 +498,45 @@ describe('the consumer of the events Queue', () => {
     const id = `evt_${crypto.randomUUID().replaceAll('-', '').slice(0, 26).toUpperCase()}`
     await routed(env.DB, made)
       .prepare(
-        "INSERT INTO outbox (id, site_id, kind, entry_id, payload, state, sent_at, created_at, updated_at) VALUES (?1, ?2, 'site.changed', NULL, ?4, 'queued', ?3, ?3, ?3)",
+        "INSERT INTO outbox (id, site_id, kind, entry_id, payload, state, sent_at, created_at, updated_at) VALUES (?1, ?2, 'site.changed', NULL, ?4, ?5, ?3, ?3, ?3)",
       )
-      .bind(id, made, NOW, JSON.stringify({ id, kind: 'site.changed', site: made, at: NOW }))
+      .bind(id, made, NOW, JSON.stringify({ id, kind: 'site.changed', site: made, at: NOW }), state)
       .run()
-    const queue = 'hollware-events'
     await env.DB.prepare('DELETE FROM sites WHERE id = ?1').bind(made).run()
-    const verdicts: string[] = []
+    return { site: made, id }
+  }
+  it.each(['pending', 'queued'])(
+    'defers a %s event of a missing site even if markSent runs later',
+    async (state) => {
+      const worker = boot()
+      await worker.ready()
+      const { site: made, id } = await missingSite(state)
+      const queue = 'hollware-events'
+      const verdicts: string[] = []
 
-    await worker.worker.queue(
-      {
-        queue,
-        messages: [
-          {
-            body: { site: made, id },
-            ack: () => verdicts.push('ack'),
-            retry: () => verdicts.push('retry'),
-          },
-        ],
-      },
-      worker.env,
-      worker.ctx,
-    )
+      await worker.worker.queue(
+        {
+          queue,
+          messages: [
+            {
+              body: { site: made, id },
+              ack: () => verdicts.push('ack'),
+              retry: () => verdicts.push('retry'),
+            },
+          ],
+        },
+        worker.env,
+        worker.ctx,
+      )
 
-    const row = await routed(env.DB, made)
-      .prepare('SELECT state, sent_at AS sentAt FROM outbox WHERE id = ?1')
-      .bind(id)
-      .first()
-    expect([verdicts, row]).toEqual([['ack'], { state: 'pending', sentAt: null }])
-  })
+      await markSent(connect(routed(env.DB, made)), made, [{ id, generation: 0 }], NOW)
+      const row = await routed(env.DB, made)
+        .prepare('SELECT state, generation, sent_at AS sentAt FROM outbox WHERE id = ?1')
+        .bind(id)
+        .first()
+      expect([verdicts, row]).toEqual([['ack'], { state: 'pending', generation: 1, sentAt: null }])
+    },
+  )
 
   it.for([
     ['hollware-events', 'delivers', { sent: 1, abandoned: null, verdicts: ['ack'] }],
@@ -980,6 +988,42 @@ describe('the consumer of the events Queue', () => {
     return { sent, verdicts, again }
   }
 
+  it('defers dispatch when the version matches a different creation of the site', async () => {
+    const worker = boot()
+    await worker.ready()
+    const id = 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0V1'
+    const site = await hookedSite('queue-recreated', [id], null)
+    Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+    await env.DB.prepare("UPDATE sites SET created_at='2030-01-01' WHERE id=?1").bind(site).run()
+    const outcome = await consumed(worker, [{ site, id }], {}, async () => undefined)
+    expect(outcome).toEqual({
+      sent: [],
+      verdicts: [`ack ${id}`],
+      again: [{ body: { site, id }, delaySeconds: 60 }],
+    })
+  })
+
+  it('keeps the intent of a dead letter during a restore and drops an obsolete copy', async () => {
+    const worker = boot()
+    await worker.ready()
+    const { id, site } = await missingSite('queued')
+    const outcome = await consumed(
+      worker,
+      [
+        { site, id },
+        { site, id, generation: 7 },
+      ],
+      {},
+      async () => undefined,
+      'hollware-events-dlq',
+    )
+    expect(outcome).toEqual({
+      sent: [],
+      verdicts: [`ack ${id}`, `ack ${id}`],
+      again: [{ body: { site, id, abandon: true }, delaySeconds: 60 }],
+    })
+  })
+
   it('defers the events of a site whose version it cannot read before one of them, and delivers the others', async () => {
     const worker = boot()
     Reflect.set(worker.env, 'HOOK', 'whsec_hook')
@@ -998,7 +1042,8 @@ describe('the consumer of the events Queue', () => {
         }
         return (id: DurableObjectId) => ({
           run: async (...args: Parameters<SiteStore['run']>) => {
-            const version = args[1][0]?.query === 'SELECT version FROM sites WHERE id = ?1'
+            const version =
+              args[1][0]?.query === 'SELECT version,created_at FROM sites WHERE id = ?1'
             if (version && id.equals(env.SITES.idFromName(made)) && ++reads === 4) {
               throw new Error('the store is away')
             }
@@ -1148,7 +1193,8 @@ describe('the consumer of the events Queue', () => {
           return (id: DurableObjectId) => ({
             run: async (...args: Parameters<SiteStore['run']>) => {
               const answer = await target.get(id).run(...args)
-              const version = args[1][0]?.query === 'SELECT version FROM sites WHERE id = ?1'
+              const version =
+                args[1][0]?.query === 'SELECT version,created_at FROM sites WHERE id = ?1'
               if (!version || !id.equals(env.SITES.idFromName(trashed)) || raced) return answer
               reads += 1
               if (queue === null ? sent.length === 0 : reads < (queue.endsWith('-dlq') ? 3 : 4))
@@ -2089,7 +2135,7 @@ describe('the consumer of the events Queue', () => {
     const { id, site } = await failedOnce('unread-before')
     let reads = 0
     const SITES = stalled(site, async (query) => {
-      if (query === 'SELECT version FROM sites WHERE id = ?1' && ++reads === 2) {
+      if (query === 'SELECT version,created_at FROM sites WHERE id = ?1' && ++reads === 2) {
         throw new Error('the store is away')
       }
     })
@@ -2119,7 +2165,7 @@ describe('the consumer of the events Queue', () => {
     const body = { site, id, generation: 0 }
     let reads = 0
     const SITES = stalled(site, async (query) => {
-      if (query === 'SELECT version FROM sites WHERE id = ?1' && ++reads === 3) {
+      if (query === 'SELECT version,created_at FROM sites WHERE id = ?1' && ++reads === 3) {
         throw new Error('the store is away')
       }
     })

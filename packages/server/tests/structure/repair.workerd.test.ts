@@ -58,6 +58,17 @@ async function behind(trashed: string | null = null) {
   return { site, content, listed, history, events }
 }
 
+it('never repairs a recreated site from an older store with a higher version', async () => {
+  const { site, content, listed, history, events } = await behind()
+  await env.DB.prepare("UPDATE sites SET created_at = '2026-12-17' WHERE id = ?1").bind(site).run()
+  expect(await repairDefinition(env.DB, content, site, AT)).toBe(false)
+  expect([await listed(), await history(), await events()]).toEqual([
+    { version: 6, definition: LISTED, deleted_at: null },
+    [],
+    [],
+  ])
+})
+
 function failing(when: (query: string) => boolean): D1Database {
   return new Proxy(env.DB, {
     get: (db, name) => {

@@ -80,10 +80,19 @@ export class SiteStore extends DurableObject<SiteStoreEnv> {
     return site
   }
 
-  async deferEvent(site: string, event: EventRef, now: string): Promise<void> {
-    if (this.ctx.id.name !== site) return
-    const { pendEvent } = await import('../db/events.ts')
-    await pendEvent(connect(this.#db), site, event, now)
+  async deferEvent(site: string, event: EventRef, now: string, abandon: boolean): Promise<boolean> {
+    if (this.ctx.id.name !== undefined && this.ctx.id.name !== site)
+      throw new Error('The event belongs to another site')
+    const { pendEvent, findEvent } = await import('../db/events.ts')
+    const db = connect(this.#db)
+    if (abandon) {
+      const row = await findEvent(db, site, event.id)
+      return (
+        row?.generation === event.generation && (row.state === 'pending' || row.state === 'queued')
+      )
+    }
+    await pendEvent(db, site, event, now)
+    return false
   }
 
   async wake(site: string): Promise<void> {

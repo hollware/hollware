@@ -851,6 +851,33 @@ describe('a published entry another published entry links to or names', () => {
     ]).toEqual(['moved', 'published', ['unpublished', []], ['blocked', ['indice', 'memo']]])
   })
 
+  it('keeps the loose redirect when a former publication would shadow it with a draft', async () => {
+    const { world, pagos } = await linked('loose-shadow')
+    await world.writer.moveEntry({ id: pagos.id, version: pagos.version, slug: 'cobros' })
+    await routed(env.DB, world.tenant.site.key)
+      .prepare(
+        "UPDATE redirects SET from_path='antes/pagos' WHERE site_id=?1 AND from_slug='pagos'",
+      )
+      .bind(world.tenant.site.key)
+      .run()
+    const made = await world.writer.createDraft({
+      collection: 'help',
+      locale: 'es',
+      slug: 'pagos',
+      markdown: '---\ntitle: Nuevos\n---\n\nOtros.\n',
+    })
+    const id = made.entry?.id ?? ''
+    await world.writer.publish({ id, version: made.entry?.version ?? 0 })
+    const off = await world.writer.unpublish({ id })
+    const read = await world.writer.getEntry({ collection: 'help', locale: 'es', slug: 'pagos' })
+    const moved = await world.writer.moveEntry({
+      id,
+      version: read.entry?.version ?? 0,
+      slug: 'tarifas',
+    })
+    expect([off.outcome, moved.outcome]).toEqual(['unpublished', 'blocked'])
+  })
+
   it('is unpublished though a redirect a link follows reaches it, in a locale the site no longer routes', async () => {
     const { world } = await linked('referrers-pathless')
     const anne = await world.writer.createDraft({
