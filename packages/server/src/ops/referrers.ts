@@ -231,7 +231,13 @@ async function linkBreaks(
   const published = asReader({ ...context, site: plan.was, view: 'published' })
   const ids = new Set(gone.map(({ id }) => id))
   const after = without(plannedReading(readerIn(context, view), plan), ids)
-  const keys = retiring.flatMap(({ collection, locale, slug }) =>
+  const keys = [
+    ...retiring,
+    ...[...plan.redirects.values()].flatMap(({ collection, locale, fromSlug, fromPath }) => [
+      { collection, locale, slug: fromSlug },
+      { collection, locale, slug: fromPath },
+    ]),
+  ].flatMap(({ collection, locale, slug }) =>
     [
       locale,
       ...published.site.locales.filter((one) =>
@@ -266,6 +272,7 @@ async function linkBreaks(
         if (contracts === undefined || skipped.has(id) || !context.site.locales.includes(locale))
           return
         const rewritten = await rendered(published, collection, hrefs)
+        const candidate = typeof view === 'object' ? await rendered(after, collection, hrefs) : null
         for (const original of new Set(hrefs)) {
           const href = rewritten.get(original) ?? original
           const at = await reached(published, href)
@@ -276,7 +283,11 @@ async function linkBreaks(
             (retired.has(keyOf(source)) ||
               plan.dropped.has(`${source.collection}/${source.locale}/path:${source.slugPath}`))
           if (!losesSource && !ids.has(at.id) && plan.dropped.size === 0) continue
-          const next = losesSource || ids.has(at.id) ? original : href
+          const next = candidate
+            ? (candidate.get(original) ?? original)
+            : losesSource || ids.has(at.id)
+              ? original
+              : href
           if ((await reached(after, next)) !== null) continue
           const lasting =
             published.site.collections.get(at.matched.collection)?.edition?.state !== 'deleted'
@@ -294,6 +305,7 @@ async function linkBreaks(
             })),
           )
           if (
+            next === href &&
             !losesSource &&
             plan.dropped.size === 0 &&
             typeof view === 'string' &&
@@ -483,9 +495,13 @@ export function unwritten(was: ResolvedSite, site: ResolvedSite): WritePlan {
 }
 
 export function openedIn(was: ResolvedSite, now: ResolvedSite): ResolvedCollection[] {
-  return [...now.collections.values()].filter(
-    (collection) => readable(collection) && servedIn(was, collection.name) === null,
-  )
+  return [...now.collections.values()].filter((collection) => {
+    const before = servedIn(was, collection.name)
+    return (
+      readable(collection) &&
+      (before === null || before.edition?.default !== collection.edition?.default)
+    )
+  })
 }
 
 export function changesetReferrers(context: OperationContext, changeset: string, plan: WritePlan) {
@@ -608,6 +624,7 @@ async function openedBreaks(context: Reading, plan: WritePlan, lookup: EntryLook
   const open = (collection: string, locale: string) =>
     servedIn(reader.site, collection) !== null && reader.site.locales.includes(locale)
   for (const collection of opened) {
+    if (servedIn(plan.was, collection.name) !== null) continue
     let cursor: string | null = null
     do {
       const page: Awaited<ReturnType<typeof context.store.listEntries>> =
@@ -642,10 +659,16 @@ async function openedBreaks(context: Reading, plan: WritePlan, lookup: EntryLook
   const check = async ({ id, collection, locale, hrefs }: Linked, into: Found) => {
     if (!kept(locale)) return
     const rewritten = await rendered(reader, collection, hrefs)
+    const before =
+      servedIn(plan.was, collection) === null || untouched.has(id)
+        ? null
+        : readerIn({ ...context, site: plan.was }, 'published')
+    const prior = before && (await rendered(before, collection, hrefs))
     for (const original of new Set(hrefs)) {
       const href = rewritten.get(original) ?? original
       const to = linkTarget(context.site, href)
       if (to === undefined || (await reached(reader, href)) !== null) continue
+      if (before && !(await reached(before, prior?.get(original) ?? original))) continue
       const entry = keyOf(to)
       add(
         into,

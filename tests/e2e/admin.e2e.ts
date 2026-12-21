@@ -1900,8 +1900,18 @@ test('a form the owner types in keeps their words when an agent changes the same
       nodes: [{ depth: 0, kind: 'slot', bind: { body: true } }],
     })
     expect(recipe.output['outcome']).toBe('recorded')
-    await owner.route('**/v1/admin/me', (route) => route.abort())
+    const account = Promise.withResolvers<void>()
+    await owner.route('**/v1/admin/me', async (route) => {
+      await account.promise
+      await route.abort()
+    })
     await owner.goto(`/admin/settings/site/recipes?recipe=plain&changeset=${id}`)
+    try {
+      await expect(owner.locator('#dashboard-panel-main').getByRole('status')).toBeVisible()
+      await expect(owner.getByRole('textbox', { name: 'Nodes' })).toHaveCount(0)
+    } finally {
+      account.resolve()
+    }
     await expect(owner.getByText('Your account could not be read')).toBeVisible()
     await owner.unroute('**/v1/admin/me')
     await owner.getByRole('button', { name: 'Try again', exact: true }).click()

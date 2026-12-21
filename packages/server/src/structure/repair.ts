@@ -5,17 +5,25 @@ import { mirror } from './store.ts'
 
 export const DEFINITION_STALE_MS = 60_000
 
-export const BEHIND = `SELECT version, definition, deleted_at FROM sites
+export const BEHIND = `SELECT version, definition, deleted_at, created_at FROM sites
   WHERE id = ?1 AND version > ?2 AND updated_at <= ?3
     AND NOT EXISTS (SELECT 1 FROM jobs WHERE site_id = ?1
       AND (state = 'running' OR mirror_next_at IS NOT NULL))`
 
-export async function heldVersion(content: D1Like, site: string): Promise<number> {
+export async function holdsSite(
+  content: D1Like,
+  site: string,
+  version: number,
+  createdAt?: string,
+): Promise<boolean> {
   const held = await content
-    .prepare('SELECT version FROM sites WHERE id = ?1')
+    .prepare('SELECT version,created_at FROM sites WHERE id = ?1')
     .bind(site)
-    .first<{ version: number }>()
-  return held?.version ?? 0
+    .first<{ version: number; created_at: string }>()
+  return (
+    held === null ||
+    (held.version <= version && (createdAt === undefined || held.created_at === createdAt))
+  )
 }
 
 export async function listedSite(d1: D1Like, site: string) {
@@ -28,6 +36,7 @@ export async function listedSite(d1: D1Like, site: string) {
 }
 
 interface Held {
+  readonly created_at: string
   readonly version: number
   readonly definition: string | null
   readonly deleted_at: string | null
@@ -41,7 +50,7 @@ export async function repairDefinition(
 ): Promise<boolean> {
   const listedNow = async () =>
     d1
-      .prepare('SELECT version, definition, deleted_at FROM sites WHERE id = ?1')
+      .prepare('SELECT version, definition, deleted_at, created_at FROM sites WHERE id = ?1')
       .bind(site)
       .first<Held>()
   const listed = await listedNow()
@@ -50,7 +59,7 @@ export async function repairDefinition(
     .prepare(BEHIND)
     .bind(site, listed.version, new Date(now.getTime() - DEFINITION_STALE_MS).toISOString())
     .first<Held>()
-  if (live === null) return false
+  if (live === null || live.created_at !== listed.created_at) return false
   const at = now.toISOString()
   const event = siteEventFor({
     site,
@@ -70,7 +79,12 @@ export async function repairDefinition(
       site,
       null,
       at,
-      { version: live.version, definition: live.definition, deletedAt: live.deleted_at },
+      {
+        createdAt: live.created_at,
+        version: live.version,
+        definition: live.definition,
+        deletedAt: live.deleted_at,
+      },
       {
         id: newId('sit'),
         at,

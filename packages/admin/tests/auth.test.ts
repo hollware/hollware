@@ -220,9 +220,12 @@ describe('the sign-in of the admin', () => {
       await signedIn(w)
       w.later(3600_000)
       let settled = false
-      const asked = w.auth.token().finally(() => {
-        settled = true
-      })
+      const asked = w.auth
+        .token()
+        .catch((error: unknown) => error)
+        .finally(() => {
+          settled = true
+        })
       await waiting.promise
       const leaving = action === 'out' ? w.auth.signOut() : w.auth.switchSite('docs', '/admin/')
       try {
@@ -231,7 +234,8 @@ describe('the sign-in of the admin', () => {
         gate.resolve()
       }
       await leaving
-      expect(await asked).toBeNull()
+      if (action === 'switch') expect(await asked).toEqual(new SignInError(en.auth.unavailable))
+      else expect(await asked).toBeNull()
       expect(w.posts.map((body) => body.get('grant_type'))).toEqual(
         action === 'out'
           ? ['authorization_code', 'refresh_token', null]

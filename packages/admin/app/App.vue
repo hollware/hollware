@@ -414,9 +414,10 @@ const initial = computed(() => (me.value?.user?.name ?? '?').trim().charAt(0).to
         :placeholder="m.search.placeholder"
       />
 
-      <UDashboardPanel v-if="meQuery.error.value !== null && me === null">
+      <UDashboardPanel v-if="me === null" id="main">
         <template #body>
           <UAlert
+            v-if="meQuery.error.value !== null"
             color="error"
             :title="m.account.failed"
             :actions="[
@@ -427,6 +428,7 @@ const initial = computed(() => (me.value?.user?.name ?? '?').trim().charAt(0).to
               },
             ]"
           />
+          <p v-else role="status">{{ m.common.loading }}</p>
         </template>
       </UDashboardPanel>
       <RouterView v-else />
