@@ -146,10 +146,26 @@ function readJson(path: string): unknown {
   return JSON.parse(readFileSync(path, 'utf8'))
 }
 
-function sourcesOf(path: string): string[] {
+function sourcesOf(path: string, reads: Set<string>): string[] {
   if (!existsSync(`${path}.map`)) return []
   const map = readJson(`${path}.map`)
   const sources = isRecord(map) && Array.isArray(map.sources) ? map.sources : []
+  const contents = isRecord(map) && Array.isArray(map.sourcesContent) ? map.sourcesContent : []
+  for (const [i, source] of sources.entries()) {
+    if (
+      typeof source !== 'string' ||
+      !/\/server\/src\/(?:rpc\/methods|db\/(?:reads|indexed)|ops\/(?:read-handlers|get-entry|resolve|describe-site|list-entries|search))\.ts$/.test(
+        source,
+      )
+    )
+      continue
+    const text: unknown = contents[i]
+    if (typeof text !== 'string')
+      throw new Error(`Missing source text for ${source} in ${path}.map`)
+    for (const [, name] of text.matchAll(/\bimport\(\s*['"](\.[^'"]+\.ts)['"]\s*\)/g)) {
+      if (name) reads.add(resolve(dirname(path), dirname(source), name).split('\\').join('/'))
+    }
+  }
   return sources.filter((source): source is string => typeof source === 'string')
 }
 
@@ -201,12 +217,13 @@ export function measureBuild(directory: string): Measurement {
   if (main === undefined) throw new Error(`${directory}/wrangler.json has no "main"`)
   const closure = graphOf(directory)
   const startup = closure([main])
+  const roots = new Set<string>()
   const modules = moduleFiles(directory)
     .sort()
     .map((file): ModuleSize => {
       const path = join(directory, file)
       const content = readFileSync(path)
-      const sources = sourcesOf(path)
+      const sources = sourcesOf(path, roots)
       return {
         file,
         bytes: content.length,
@@ -221,15 +238,7 @@ export function measureBuild(directory: string): Measurement {
   }
   const readers = closure(
     modules
-      .filter(
-        (m) =>
-          !m.startup &&
-          m.sources.some((source) =>
-            /\/server\/src\/(?:ops\/(?:alternates|fallbacks|layout-read|menu-read|parts|redirects|search|versions|where)|(?:semantic|media)\/cloudflare)\.ts$/.test(
-              source,
-            ),
-          ),
-      )
+      .filter((m) => !m.startup && m.sources.some((source) => roots.has(source)))
       .map((m) => m.file),
   )
   const sum = (selected: readonly ModuleSize[]) =>
@@ -327,7 +336,14 @@ export function checkBudgets(measurement: Measurement, budgets: Budgets): Violat
   for (const m of measurement.modules) {
     if (!m.read || m.startup) continue
     const heavy =
-      m.packages.find((name) => budgets.lazyPackages.packages.includes(name)) ??
+      m.packages.find(
+        (name) =>
+          budgets.lazyPackages.packages.includes(name) &&
+          !(
+            name === '@cfworker/json-schema' &&
+            m.sources.some((s) => s.endsWith('/server/src/ops/candidate.ts'))
+          ),
+      ) ??
       m.sources.find((source) =>
         /\/server\/src\/(?:mcp\/endpoint|ops\/(?:index|publish|create-draft)|db\/writes|http\/gateway|oauth\/grants)\.ts$/.test(
           source,

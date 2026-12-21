@@ -448,8 +448,15 @@ describe('measureBuild', () => {
       }),
     )
     write(
+      'index.js.map',
+      JSON.stringify({
+        sources: ['/repo/packages/server/src/db/reads.ts'],
+        sourcesContent: ["import('./future-query.ts')"],
+      }),
+    )
+    write(
       'assets/shared.js.map',
-      JSON.stringify({ sources: ['/repo/packages/server/src/ops/parts.ts'] }),
+      JSON.stringify({ sources: ['/repo/packages/server/src/db/future-query.ts'] }),
     )
     write('assets/leaf.js.map', JSON.stringify({ sources: [WRITES] }))
     const found = checkBudgets(measureBuild(directory), BUDGETS)
