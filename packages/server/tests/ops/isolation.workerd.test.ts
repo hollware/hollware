@@ -162,7 +162,7 @@ function withPorts(context: OperationContext, clock: Clock): OperationContext {
       cache: null,
       now,
     }),
-    backups: backupsIn(env.MEDIA),
+    backups: backupsIn(env.MEDIA, '2026-01-01T00:00:00.000Z'),
   }
 }
 
@@ -1191,7 +1191,7 @@ const STRANGER: {
     })
   },
   list_backups: async (pair) => {
-    await env.MEDIA.put(`backups/${pair.otherSite}/2026-10-12.json`, '{}')
+    await env.MEDIA.put(`backups/${pair.otherSite}@2026-01-01T00:00:00.000Z/2026-10-12.json`, '{}')
 
     const answer = await run(spec('list_backups'), {}, pair.ports.caller)
 

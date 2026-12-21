@@ -69,20 +69,18 @@ export async function openSession(endpoint: URL, token: string, version: string)
       })
       const payload: unknown = await response.json().catch(() => null)
       const answer = uploadAsset.output.safeParse(payload)
-      if (!response.ok || !answer.success) {
-        const problem =
-          payload &&
-          typeof payload === 'object' &&
-          'message' in payload &&
-          typeof payload.message === 'string'
-            ? payload.message +
-              ('fix' in payload && typeof payload.fix === 'string' ? ' ' + payload.fix : '')
-            : "Check the file size and the site's media limits."
-        throw new ToolFailure(
-          `Could not upload ${printable(filename)} (HTTP ${response.status}). ${printable(problem)}`,
-        )
-      }
-      return answer.data
+      if (answer.success && (response.ok || answer.data.problem)) return answer.data
+      const problem =
+        payload &&
+        typeof payload === 'object' &&
+        'message' in payload &&
+        typeof payload.message === 'string'
+          ? payload.message +
+            ('fix' in payload && typeof payload.fix === 'string' ? ' ' + payload.fix : '')
+          : "Check the file size and the site's media limits."
+      throw new ToolFailure(
+        `Could not upload ${printable(filename)} (HTTP ${response.status}). ${printable(problem)}`,
+      )
     },
     call: async (spec, input) => {
       let result: CallToolResult

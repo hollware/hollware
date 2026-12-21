@@ -131,6 +131,11 @@ describe('a 2026 client that can show a form', () => {
             },
     })
     const asked = await callRaw(endpoint, 'modern', 'publish', input, { capabilities: FORM })
+    expect(asked.result?.['inputRequests']).toMatchObject({
+      acknowledge_warnings: {
+        params: { message: QUESTION.replace('blog/en/hello-world', 'this group') },
+      },
+    })
     const response = {
       capabilities: FORM,
       requestState: String(asked.result?.['requestState']),

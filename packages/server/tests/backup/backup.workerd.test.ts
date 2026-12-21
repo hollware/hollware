@@ -33,8 +33,8 @@ describe('the daily backup', () => {
       markdown:
         '---\ntitle: Changed\ndescription: d\ndate: 2026-10-01\ntags: [a]\ntranslationGroup: kept\n---\nChanged.\n',
     })
-    await env.MEDIA.put(backupKey(site, '2026-09-01'), '{}')
-    await env.MEDIA.put(backupKey(site, '2026-09-20'), '{}')
+    await env.MEDIA.put(backupKey(site + '@2026-01-01T00:00:00.000Z', '2026-09-01'), '{}')
+    await env.MEDIA.put(backupKey(site + '@2026-01-01T00:00:00.000Z', '2026-09-20'), '{}')
 
     const early = await backUpSite(
       world.db,
@@ -42,6 +42,7 @@ describe('the daily backup', () => {
       world.tenant.site,
       at('2026-10-18T02:59:00.000Z'),
       async () => true,
+      '2026-01-01T00:00:00.000Z',
     )
     const made = await backUpSite(
       world.db,
@@ -49,6 +50,7 @@ describe('the daily backup', () => {
       world.tenant.site,
       at('2026-10-18T03:00:00.000Z'),
       async () => true,
+      '2026-01-01T00:00:00.000Z',
     )
     const again = await backUpSite(
       world.db,
@@ -56,10 +58,11 @@ describe('the daily backup', () => {
       world.tenant.site,
       at('2026-10-18T09:00:00.000Z'),
       async () => true,
+      '2026-01-01T00:00:00.000Z',
     )
 
     expect([early, made, again]).toEqual(['not_yet', 'made', 'done'])
-    const object = await env.MEDIA.get(backupKey(site, '2026-10-18'))
+    const object = await env.MEDIA.get(backupKey(site + '@2026-01-01T00:00:00.000Z', '2026-10-18'))
     const backup: Backup = JSON.parse((await object?.text()) ?? '{}')
     expect([backup.hollware, backup.site, backup.at]).toEqual([
       'backup/2',
@@ -77,8 +80,12 @@ describe('the daily backup', () => {
       ['en', 'kept', true, false],
       ['es', 'guardado', false, true],
     ])
-    expect(await env.MEDIA.head(backupKey(site, '2026-09-01'))).toBeNull()
-    expect(await env.MEDIA.head(backupKey(site, '2026-09-20'))).not.toBeNull()
+    expect(
+      await env.MEDIA.head(backupKey(site + '@2026-01-01T00:00:00.000Z', '2026-09-01')),
+    ).toBeNull()
+    expect(
+      await env.MEDIA.head(backupKey(site + '@2026-01-01T00:00:00.000Z', '2026-09-20')),
+    ).not.toBeNull()
   })
 
   it("follows the site's setting: its retention, and none when it turns them off", async () => {
@@ -86,12 +93,12 @@ describe('the daily backup', () => {
     const site = world.tenant.site
     const week = { ...site, backups: { enabled: true, retentionDays: 7 } }
     const off = { ...site, backups: { enabled: false, retentionDays: 7 } }
-    await env.MEDIA.put(backupKey(site.key, '2026-10-10'), '{}')
-    await env.MEDIA.put(backupKey(site.key, '2026-10-12'), '{}')
+    await env.MEDIA.put(backupKey(site.key + '@2026-01-01T00:00:00.000Z', '2026-10-10'), '{}')
+    await env.MEDIA.put(backupKey(site.key + '@2026-01-01T00:00:00.000Z', '2026-10-12'), '{}')
     const dates = async () =>
-      (await env.MEDIA.list({ prefix: `backups/${site.key}/` })).objects.map((object) =>
-        object.key.slice(-15, -5),
-      )
+      (
+        await env.MEDIA.list({ prefix: `backups/${site.key}@2026-01-01T00:00:00.000Z/` })
+      ).objects.map((object) => object.key.slice(-15, -5))
 
     const made = await backUpSite(
       world.db,
@@ -99,6 +106,7 @@ describe('the daily backup', () => {
       week,
       at('2026-10-18T03:00:00.000Z'),
       async () => true,
+      '2026-01-01T00:00:00.000Z',
     )
     const kept = await dates()
     const none = await backUpSite(
@@ -107,6 +115,7 @@ describe('the daily backup', () => {
       off,
       at('2026-10-20T04:00:00.000Z'),
       async () => true,
+      '2026-01-01T00:00:00.000Z',
     )
     const later = await dates()
     const dropped = await backUpSite(
@@ -115,6 +124,7 @@ describe('the daily backup', () => {
       off,
       at('2026-10-21T03:02:00.000Z'),
       async () => true,
+      '2026-01-01T00:00:00.000Z',
     )
 
     expect([made, none, dropped]).toEqual(['made', 'off', 'off'])
@@ -123,10 +133,10 @@ describe('the daily backup', () => {
     expect(await dates()).toEqual(['2026-10-18'])
   })
 
-  it('drops no old one by a retention the site no longer has once it is made', async () => {
+  it('neither stores the snapshot nor expires old backups after the site changes', async () => {
     const world = await newWorld(env.DB, 'backup-held')
     const site = world.tenant.site
-    await env.MEDIA.put(backupKey(site.key, '2026-09-01'), '{}')
+    await env.MEDIA.put(backupKey(site.key + '@2026-01-01T00:00:00.000Z', '2026-09-01'), '{}')
     const off = { ...site, backups: { ...site.backups, enabled: false } }
 
     const made = await backUpSite(
@@ -135,6 +145,7 @@ describe('the daily backup', () => {
       site,
       at('2026-10-18T03:00:00.000Z'),
       async () => false,
+      '2026-01-01T00:00:00.000Z',
     )
     const none = await backUpSite(
       world.db,
@@ -142,10 +153,16 @@ describe('the daily backup', () => {
       off,
       at('2026-10-19T03:00:00.000Z'),
       async () => false,
+      '2026-01-01T00:00:00.000Z',
     )
 
-    expect([made, none]).toEqual(['made', 'off'])
-    expect(await env.MEDIA.head(backupKey(site.key, '2026-09-01'))).not.toBeNull()
+    expect([made, none]).toEqual(['not_yet', 'off'])
+    expect(
+      await env.MEDIA.head(backupKey(site.key + '@2026-01-01T00:00:00.000Z', '2026-10-18')),
+    ).toBeNull()
+    expect(
+      await env.MEDIA.head(backupKey(site.key + '@2026-01-01T00:00:00.000Z', '2026-09-01')),
+    ).not.toBeNull()
   })
 
   it('is listed newest first, and is unavailable without the bucket', async () => {
@@ -156,6 +173,7 @@ describe('the daily backup', () => {
       world.tenant.site,
       at('2026-10-16T05:00:00.000Z'),
       async () => true,
+      '2026-01-01T00:00:00.000Z',
     )
     await backUpSite(
       world.db,
@@ -163,9 +181,13 @@ describe('the daily backup', () => {
       world.tenant.site,
       at('2026-10-17T05:00:00.000Z'),
       async () => true,
+      '2026-01-01T00:00:00.000Z',
     )
 
-    const listed = await listBackups({}, { ...world.context(), backups: backupsIn(env.MEDIA) })
+    const listed = await listBackups(
+      {},
+      { ...world.context(), backups: backupsIn(env.MEDIA, '2026-01-01T00:00:00.000Z') },
+    )
     const none = await listBackups({}, { ...world.context(), backups: null })
 
     expect(listed.backups?.map((backup) => backup.date)).toEqual(['2026-10-17', '2026-10-16'])
@@ -213,8 +235,9 @@ describe('the backup of a site with ChangeSets', () => {
       world.tenant.site,
       at('2026-10-18T03:00:00.000Z'),
       async () => true,
+      '2026-01-01T00:00:00.000Z',
     )
-    const object = await env.MEDIA.get(backupKey(site, '2026-10-18'))
+    const object = await env.MEDIA.get(backupKey(site + '@2026-01-01T00:00:00.000Z', '2026-10-18'))
     const backup: Backup = JSON.parse((await object?.text()) ?? '{}')
 
     expect(
@@ -303,8 +326,11 @@ describe('a site rebuilt from its backup', () => {
       world.tenant.site,
       at('2026-10-18T03:00:00.000Z'),
       async () => true,
+      '2026-01-01T00:00:00.000Z',
     )
-    const object = await env.BACKUPS.get(backupKey(world.tenant.key, '2026-10-18'))
+    const object = await env.BACKUPS.get(
+      backupKey(world.tenant.key + '@2026-01-01T00:00:00.000Z', '2026-10-18'),
+    )
     const backup: Backup = JSON.parse((await object?.text()) ?? '{}')
     const rebuilt = await newWorld(env.DB, 'backup-rebuilt')
     const drafts = []

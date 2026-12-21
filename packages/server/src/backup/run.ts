@@ -121,8 +121,8 @@ export async function listBackups(
   return found.sort((a, b) => b.date.localeCompare(a.date))
 }
 
-export const backupsIn = (bucket: BackupBucket): Backups => ({
-  list: (site) => listBackups(bucket, site),
+export const backupsIn = (bucket: BackupBucket, created: string): Backups => ({
+  list: (site) => listBackups(bucket, backupScope(site, created)),
 })
 
 export function backupsOf(
@@ -133,9 +133,7 @@ export function backupsOf(
   },
 ): Backups | null {
   const bucket = backupBucketOf(env)
-  return bucket === undefined || created === undefined
-    ? null
-    : { list: (site) => listBackups(bucket, backupScope(site, created)) }
+  return bucket === undefined || created === undefined ? null : backupsIn(bucket, created)
 }
 
 async function dropOld(
@@ -157,8 +155,9 @@ export async function backUpSite(
   site: Pick<ResolvedSite, 'key' | 'backups' | 'collections'>,
   now: Date,
   stillHeld: () => Promise<boolean>,
-  scope = site.key,
+  created: string,
 ): Promise<'made' | 'not_yet' | 'done' | 'off'> {
+  const scope = backupScope(site.key, created)
   if (!site.backups.enabled) {
     if (now.getUTCHours() === BACKUP_HOUR_UTC && now.getUTCMinutes() < 5) {
       await dropOld(bucket, scope, site.backups.retentionDays, now, stillHeld)
@@ -287,6 +286,7 @@ async function backUp(
     assets: await assetsOf(db, site),
     changesets: await changesetsOf(db, site),
   }
+  if (!(await stillHeld())) return 'not_yet'
   await bucket.put(key, JSON.stringify(backup), {
     httpMetadata: { contentType: 'application/json' },
   })

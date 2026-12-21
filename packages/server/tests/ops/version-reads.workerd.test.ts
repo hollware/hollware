@@ -502,8 +502,11 @@ describe('a redirect a site lists', () => {
       world.tenant.site,
       new Date('2026-12-14T04:00:00.000Z'),
       async () => true,
+      '2026-01-01T00:00:00.000Z',
     )
-    const object = await env.BACKUPS.get(backupKey(world.tenant.key, '2026-12-14'))
+    const object = await env.BACKUPS.get(
+      backupKey(world.tenant.key + '@2026-01-01T00:00:00.000Z', '2026-12-14'),
+    )
     const backup: Backup = JSON.parse((await object?.text()) ?? '{}')
 
     expect(await world.resolve('/docs/0.x/guia/')).toMatchObject({

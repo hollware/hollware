@@ -615,6 +615,24 @@ describe('hollware export and its images', () => {
     return { stub, id }
   }
 
+  it('validates an existing rc.2 original with its byte-only id before importing', async () => {
+    const { stub, id } = await siteWithAnImage()
+    const base = temp.make()
+    await runExport(base, 'backup', stub.url, ['--published'])
+    const result = await run(['import', join(base, 'backup'), '--url', stub.url], {
+      readStdin: async () => TOKEN,
+    })
+    expect([
+      result.code,
+      calls(stub, 'validate').map((call) => call['markdown']),
+      [...stub.assets.keys()],
+    ]).toEqual([
+      0,
+      [`---\ntitle: Talk\nimg: asset:${id}\n---\n\n![The stage](asset:${id})\n`],
+      [id],
+    ])
+  })
+
   it('names an image by its bytes, when a site that keeps no originals gives the file it serves', async () => {
     const { stub, id } = await siteWithAnImage()
     const webp = new TextEncoder().encode('RIFF\0\0\0\0WEBPVP8 served')
@@ -758,6 +776,31 @@ describe('hollware export and its images', () => {
     expect([result.code, target.assets.size, calls(target, 'upload_asset')]).toEqual([1, 0, []])
   })
 
+  it('never uploads a replacement file that arrived during validation', async () => {
+    const { stub } = await siteWithAnImage()
+    const base = temp.make()
+    await runExport(base, 'backup', stub.url, ['--published'])
+    const root = join(base, 'backup')
+    const target = await serve({
+      before(call) {
+        if (call.tool === 'validate')
+          writeFileSync(
+            join(root, filesOf(root).find((f) => f.endsWith('.png')) ?? ''),
+            'different',
+          )
+      },
+    })
+    const result = await run(['import', root, '--url', target.url], {
+      readStdin: async () => TOKEN,
+    })
+    expect([result.code, calls(target, 'upload_asset'), calls(target, 'create_draft')]).toEqual([
+      1,
+      [],
+      [],
+    ])
+    expect(result.err.join(' ')).toContain('changed after validation')
+  })
+
   it('streams a large MP4 to the original site endpoint without a base64 tool call', async () => {
     const id = 'ast_6bc270dfdf62a13d9abc52fe9e'
     const bytes = Buffer.alloc(3 * 1024 * 1024, 7)
@@ -773,7 +816,10 @@ describe('hollware export and its images', () => {
       respond(request) {
         const url = new URL(request.url)
         if (url.pathname !== '/cms/v1/assets') return
-        if (seen.length) return new Response('<html>Too large</html>', { status: 413 })
+        if (seen.length === 5) {
+          seen.push('rejected')
+          return new Response('<html>Too large</html>', { status: 413 })
+        }
         seen.push(
           request.method,
           request.headers.get('authorization') === 'Bearer ' + TOKEN,
@@ -785,7 +831,7 @@ describe('hollware export and its images', () => {
           {
             outcome: 'created',
             asset: {
-              id,
+              id: seen.length === 5 ? id : 'ast_' + 'f'.repeat(26),
               reference: 'asset:' + id,
               url: url.origin + '/assets/docs/' + id,
               format: 'video/mp4',
@@ -816,6 +862,10 @@ describe('hollware export and its images', () => {
       readStdin: async () => TOKEN,
     })
     expect(tooLarge.err.join(' ')).toContain('Could not upload a b.mp4 (HTTP 413)')
+    const changed = await run(['import', root, '--url', target.url + '/cms'], {
+      readStdin: async () => TOKEN,
+    })
+    expect(changed.err.join(' ')).toContain('differs from the one validated')
   })
 
   it('leaves live translations of asset alt text alone while staging Markdown', async () => {
