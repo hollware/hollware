@@ -8,12 +8,29 @@ export interface AdminClient {
   readonly redirectUri: string
 }
 
+function valueOf(db: D1Database, key: string) {
+  return db
+    .prepare('SELECT value FROM _hollware_meta WHERE key = ?1')
+    .bind(key)
+    .first<string>('value')
+}
+
+export async function importClients(env: HollwareEnv) {
+  const db = env.DB
+  const key = 'admin-origins'
+  const origins = adminOrigins(env)
+  if ((await valueOf(db, key)) === origins) return
+  await rememberClients(db, env.OAUTH_KV, origins)
+  await db
+    .prepare('INSERT OR REPLACE INTO _hollware_meta (key,value) VALUES (?1,?2)')
+    .bind(key, origins)
+    .run()
+}
+
 export async function adminClient(oauth: OAuth, env: HollwareEnv): Promise<AdminClient> {
   const redirectUri = oauth.adminCallback
   const key = KEY + redirectUri
-  const known = await env.DB.prepare('SELECT value FROM _hollware_meta WHERE key = ?1')
-    .bind(key)
-    .first<string>('value')
+  const known = await valueOf(env.DB, key)
   if (known !== null) return { clientId: known, redirectUri }
   const other =
     KEY +
@@ -58,23 +75,20 @@ export async function rememberClients(
       .filter((value) => /^https?:\/\//i.test(value) && URL.canParse(value))
       .map((value) => new URL(value).origin),
   )
-  const known = await adminClientIds(db)
   for (const issuer of issuers) {
     held?.()
     const clients = await Promise.all(
       ['/callback', '/admin/callback'].map((path) => kv.get(KEY + issuer + path)),
     )
     for (const client of clients) {
-      if (!client || known.has(client)) continue
+      if (!client) continue
       held?.()
       await db
         .prepare('INSERT OR IGNORE INTO _hollware_meta (key,value) VALUES (?1,?2)')
         .bind(KEY + 'legacy:' + client, client)
         .run()
-      known.add(client)
     }
   }
-  return known
 }
 
 export async function registeredClients(
@@ -87,13 +101,13 @@ export async function registeredClients(
     .bind(user)
     .first<{ id: string; origins: string }>()
   if (!job) return adminClientIds(db)
-  const clients = await rememberClients(db, kv, job.origins)
+  await rememberClients(db, kv, job.origins)
   const written = await db
     .prepare('UPDATE admin_sign_outs SET origins=NULL WHERE id=?1 AND origins=?2')
     .bind(job.id, job.origins)
     .run()
   if (!written.meta.changes) return registeredClients(db, kv, user)
-  return clients
+  return adminClientIds(db)
 }
 
 export async function adminClientIds(db: D1Database) {

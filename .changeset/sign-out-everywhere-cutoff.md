@@ -5,6 +5,6 @@
 
 Signing out everywhere ends earlier admin sessions and stops their renewals and scheduled writes. Other connected apps stay signed in. Hollware records admin clients in D1 and clears closed grants in bounded background batches.
 
-If the public URL changed, set `HOLLWARE_PREVIOUS_ADMIN_ORIGINS` to the former origins separated by spaces before deploying. Keep the original OAuth KV namespace. Loading the admin configuration imports the former callback registrations into D1. Signing out everywhere repeats the check for registrations that arrived late.
+If the public URL changed, set `HOLLWARE_PREVIOUS_ADMIN_ORIGINS` to the former origins separated by spaces before deploying. Keep the original OAuth KV namespace. Loading the admin configuration imports the former callback registrations into D1. D1 records a successful import for that origin list. Signing out everywhere repeats the check for registrations that arrived late. Remove the variable after verifying both callback registrations for each former host in D1.
 
 Run both database migrations before deploying. If KV is unavailable, Hollware retains the unresolved origins in D1 and retries before acting on unmarked grants or advancing their cleanup.

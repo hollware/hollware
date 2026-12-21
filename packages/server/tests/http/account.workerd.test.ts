@@ -850,6 +850,8 @@ describe("a person's sessions", () => {
     expect(await config()).toBe(me.adminClient)
     await env.OAUTH_KV.delete(first)
     await env.OAUTH_KV.put(second, 'previous-root')
+    expect(await config()).toBe(me.adminClient)
+    expect((await adminClientIds(env.DB)).has('previous-root')).toBe(false)
     await env.OAUTH_KV.put(current, 'previous-current')
     const ended = await call(worker, me.access, '/v1/admin/account/sessions/end', {})
     await env.OAUTH_KV.delete(current)
