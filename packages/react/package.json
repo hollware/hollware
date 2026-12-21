@@ -40,7 +40,6 @@
   "dependencies": {
     "@comark/react": "catalog:",
     "@hollware/client": "workspace:*",
-    "@hollware/core": "workspace:*",
     "comark": "catalog:"
   },
   "devDependencies": {
