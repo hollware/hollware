@@ -158,7 +158,16 @@ async function refreshStatus(
   refresh: string,
   resource = MCP,
 ): Promise<number> {
-  const response = await worker.send('/oauth/token', {
+  return (await refreshWith(worker, clientId, refresh, resource)).status
+}
+
+async function refreshWith(
+  worker: Booted,
+  clientId: string,
+  refresh: string,
+  resource = MCP,
+): Promise<Response> {
+  return await worker.send('/oauth/token', {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
@@ -168,7 +177,6 @@ async function refreshStatus(
       resource,
     }).toString(),
   })
-  return response.status
 }
 
 async function passkey(userId: string, label: string, createdAt: string): Promise<string> {
@@ -913,7 +921,15 @@ describe("a person's sessions", () => {
       INPUTS.list_entries,
     )
     expect([denied.status, denied.headers.get('retry-after')]).toEqual([503, '60'])
-    expect(await refreshStatus(worker, app.clientId, app.refresh)).toBe(503)
+    const held = await refreshWith(worker, app.clientId, app.refresh)
+    expect([held.status, held.headers.get('retry-after'), await held.json()]).toEqual([
+      503,
+      '60',
+      {
+        error: 'temporarily_unavailable',
+        error_description: 'Admin registration pending. Retry in a minute.',
+      },
+    ])
     const pending = () =>
       env.DB.prepare('SELECT origins,pass FROM admin_sign_outs WHERE user_id=?1')
         .bind(me.userId)

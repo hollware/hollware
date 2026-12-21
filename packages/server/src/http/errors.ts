@@ -51,8 +51,15 @@ export function installErrorHandling(
     }
     if (error instanceof HollwareError && error.code !== 'internal') {
       const { code, message, fix } = error
+      const oauth = code === 'unavailable' && c.req.path === '/oauth/token'
       if (code === 'unavailable') c.header('retry-after', '60')
-      return c.json({ code, message, fix }, ERROR_STATUSES[code], { 'cache-control': 'no-store' })
+      return c.json(
+        oauth
+          ? { error: 'temporarily_unavailable', error_description: `${message} ${fix}` }
+          : { code, message, fix },
+        ERROR_STATUSES[code],
+        { 'cache-control': 'no-store' },
+      )
     }
     return gatewayError(500, {
       code: 'internal',
