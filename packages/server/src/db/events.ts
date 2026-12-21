@@ -13,6 +13,7 @@ export interface StoredEvent {
   readonly payload: string
   readonly state: DispatchState
   readonly generation: number
+  readonly dispatch: number | null
 }
 
 export interface EventRef {
@@ -67,11 +68,13 @@ export async function unsentEvents(db: Db, site: string, before: string, limit =
 
 const OPEN = ['pending', 'queued'] as const
 
-function at(site: string, event: EventRef) {
+function at(site: string, event: EventRef, settle = false) {
   return and(
     eq(outbox.siteId, site),
     eq(outbox.id, event.id),
-    eq(outbox.generation, event.generation),
+    settle
+      ? sql`${event.generation} between coalesce(${outbox.dispatch},${outbox.generation}) and ${outbox.generation}`
+      : eq(outbox.generation, event.generation),
   )
 }
 
@@ -157,7 +160,7 @@ function done(
       abandonedAt: null,
       updatedAt: now,
     })
-    .where(and(at(site, event), ...from))
+    .where(and(at(site, event, true), ...from))
     .returning({ id: outbox.id })
 }
 
@@ -190,7 +193,7 @@ export async function abandonEvent(
   version?: number,
 ): Promise<Settled> {
   const held = holding(site, version)
-  const open = and(at(site, event), oneOf(outbox.state, OPEN), held)
+  const open = and(at(site, event, true), oneOf(outbox.state, OPEN), held)
   const missing = undelivered(site, event.id, wanted.subscribers)
   const settled = await db.batch([
     done(db, site, event, now, eq(outbox.state, 'abandoned'), held, sql`not ${missing}`),

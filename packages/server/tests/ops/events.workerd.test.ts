@@ -3,7 +3,7 @@ import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { connect } from '../../src/db/d1.ts'
-import { abandonEvent, completeEvent, recordAttempt } from '../../src/db/events.ts'
+import { abandonEvent, completeEvent, pendEvent, recordAttempt } from '../../src/db/events.ts'
 import {
   deliverEvent,
   INDEXNOW_ENDPOINT,
@@ -307,6 +307,44 @@ describe('deliveries', () => {
 })
 
 describe('the dead-letter queue of the events', () => {
+  it('recovers the last webhook across automatic deferral and an earlier dead letter', async () => {
+    const world = await newWorld(env.DB, 'late-deferral')
+    await published(world)
+    const id = (await outboxOf(world))[0]?.id ?? ''
+    const site = world.tenant.key
+    const db = connect(world.db)
+    const recovered: string[] = []
+    const gaveUp: string[] = []
+    const base = deps(world, async () => {
+      await pendEvent(db, site, { id, generation: 0 }, START)
+      await consume(true)
+      return new Response(null, { status: 200 })
+    })
+    const serve = async () => ({
+      ...base,
+      site: { ...base.site, events: { ...base.site.events, indexNow: null } },
+      recovered: async () => {
+        recovered.push(id)
+      },
+    })
+    const consume = async (dead: boolean) =>
+      consumeEvents(
+        [{ body: { id, site }, ack: () => {}, retry: () => {} }],
+        serve,
+        () => {},
+        async () => {
+          gaveUp.push(id)
+        },
+        dead,
+      )
+    await consume(false)
+    const state = await world.db
+      .prepare('SELECT state FROM outbox WHERE id=?1')
+      .bind(id)
+      .first('state')
+    expect([gaveUp, recovered, state]).toEqual([[id], [id], 'delivered'])
+  })
+
   it('marks the event the Queue gave up on, the first time only, and acks every message', async () => {
     const world = await newWorld(env.DB, 'dead-letters')
     await published(world)

@@ -245,6 +245,29 @@ describe('hollware import of an export edited outside Hollware', () => {
     expect(stub.entries.get('blog/en/guide')?.revisions).toHaveLength(3)
   })
 
+  it('does not adopt a later edit as the base of a replayed import', async () => {
+    const stub = await site()
+    const dir = await exported(stub)
+    const path = join(dir, '_export.json')
+    const before = readFileSync(path, 'utf8')
+    edit(dir, 'blog/en/guide.md', EDITED)
+    await importOf(dir, stub.url)
+    writeFileSync(path, before)
+    const guide = stub.entries.get('blog/en/guide')
+    guide?.revisions.push(GUIDE + 'Theirs.\n')
+    if (guide) guide.version = 4
+    const retry = await importOf(dir, stub.url)
+    const kept = readFileSync(path, 'utf8')
+    edit(dir, 'blog/en/guide.md', EDITED + 'Another edit.\n')
+    const later = await importOf(dir, stub.url)
+    expect([
+      retry.code,
+      JSON.parse(kept).entries['blog/en/guide.md'].version,
+      later.code,
+      guide?.revisions.at(-1),
+    ]).toEqual([1, 2, 1, GUIDE + 'Theirs.\n'])
+  })
+
   it('leaves an entry the site changed since the export as the site has it, writes the rest, and says what to do', async () => {
     const stub = await site()
     const dir = await exported(stub)

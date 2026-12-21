@@ -1047,10 +1047,22 @@ async function writeDrafts(
     failed: 0,
     entries: [],
   }
-  const record = async (file: ContentFile): Promise<void> => {
+  const record = async (
+    file: ContentFile,
+    written: EntrySummary | undefined,
+    markdown: string | undefined,
+  ): Promise<void> => {
     if (manifest === undefined) return
     const { entry } = await findEntry(session, file, changeset)
-    if (entry !== undefined) synced.set(file.path, recordOf(entry, file.markdown))
+    if (
+      !entry ||
+      !written ||
+      entry.id !== written.id ||
+      entry.version !== written.version ||
+      entry.markdown !== (markdown ?? file.markdown)
+    )
+      throw new Conflict('the entry changed before the import could record its revision')
+    synced.set(file.path, recordOf(entry, file.markdown))
   }
   const fresh = new Map(checks.map((check) => [check.file, check.verdict]))
   const known = new Map(checks.map((check) => [check.file, check.found]))
@@ -1081,7 +1093,7 @@ async function writeDrafts(
         if (created.outcome !== 'saved' || created.entry === undefined) {
           throw new ToolFailure(`create_draft ${created.outcome}${refusalReasons(created.verdict)}`)
         }
-        await record(file)
+        await record(file, created.entry, created.markdown)
         drafts.created += 1
         drafts.entries.push({ file, summary: created.entry })
         out(draftLine('created', label, created.entry, created.verdict))
@@ -1122,7 +1134,7 @@ async function writeDrafts(
         )
       }
       if (updated.outcome === 'saved' || updated.outcome === 'unchanged') {
-        await record(file)
+        await record(file, updated.entry, updated.markdown)
         const entry = updated.entry ?? current
         const kind = updated.outcome === 'saved' ? 'updated' : 'unchanged'
         drafts[kind] += 1
