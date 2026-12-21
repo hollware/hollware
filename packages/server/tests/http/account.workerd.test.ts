@@ -906,7 +906,14 @@ describe("a person's sessions", () => {
     )
     expect(await mcpStatus(worker, current.access)).toBe(200)
     expect(await refreshStatus(worker, current.clientId, current.refresh)).toBe(200)
-    expect(await mcpStatus(worker, app.access)).toBe(500)
+    const denied = await callRaw(
+      worker.endpoint(app.access),
+      'modern',
+      'list_entries',
+      INPUTS.list_entries,
+    )
+    expect([denied.status, denied.headers.get('retry-after')]).toEqual([503, '60'])
+    expect(await refreshStatus(worker, app.clientId, app.refresh)).toBe(503)
     const pending = () =>
       env.DB.prepare('SELECT origins,pass FROM admin_sign_outs WHERE user_id=?1')
         .bind(me.userId)
@@ -927,6 +934,7 @@ describe("a person's sessions", () => {
     expect(await pending()).toEqual({ origins: null, pass: 0 })
     await env.OAUTH_KV.delete(key)
     expect(await mcpStatus(worker, app.access)).toBe(200)
+    expect(await refreshStatus(worker, app.clientId, app.refresh)).toBe(200)
     await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
     expect([await pending(), (await adminClientIds(env.DB)).has('returned-client')]).toEqual([
       { origins: null, pass: 1 },

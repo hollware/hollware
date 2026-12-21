@@ -1,3 +1,4 @@
+import { HollwareError } from '@hollware/core'
 import type { HollwareEnv } from '../index.ts'
 import type { OAuth } from './server.ts'
 
@@ -101,7 +102,11 @@ export async function registeredClients(
     .bind(user)
     .first<{ id: string; origins: string }>()
   if (!job) return adminClientIds(db)
-  await rememberClients(db, kv, job.origins)
+  try {
+    await rememberClients(db, kv, job.origins)
+  } catch {
+    throw new HollwareError('unavailable', 'Admin registration pending.', 'Retry in a minute.')
+  }
   const written = await db
     .prepare('UPDATE admin_sign_outs SET origins=NULL WHERE id=?1 AND origins=?2')
     .bind(job.id, job.origins)

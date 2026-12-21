@@ -73,7 +73,7 @@ describe('a route that throws', () => {
 
       expect(await wire(response)).toEqual({
         status,
-        headers: HEADERS,
+        headers: code === 'unavailable' ? { ...HEADERS, 'retry-after': '60' } : HEADERS,
         body: { code, message: 'It refused.', fix: 'Do what the fix says.' },
       })
     },
