@@ -20,7 +20,7 @@ import {
   sweepOutbox,
   type Standing,
 } from './events/run.ts'
-import { backupBucketOf, backUpSite } from './backup/run.ts'
+import { backupBucketOf, backupScope, backUpSite } from './backup/run.ts'
 import { reparseRevisions } from './derived/reparse.ts'
 import { backfillSections } from './derived/sections.ts'
 import { fillFieldIndex, indexedFieldsOf } from './derived/field-index.ts'
@@ -268,7 +268,8 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
             run: async () => {
               const backups = backupBucketOf(env)
               const one = backups === undefined ? null : await current()
-              if (backups === undefined || one === null) return
+              const created = one && creationOf(one)
+              if (backups === undefined || one === null || !created) return
               const at = new Date(controller.scheduledTime)
               const backup = await backUpSite(
                 content,
@@ -276,6 +277,7 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
                 one,
                 at,
                 async () => (await current()) === one,
+                backupScope(one.key, created),
               )
               if (backup === 'made') writeLog({ kind: 'backup', site: site.key, outcome: backup })
             },

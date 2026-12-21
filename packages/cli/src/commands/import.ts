@@ -1,4 +1,5 @@
 import {
+  assetIdOf,
   EXTENSIONS,
   isRefusal,
   createDraft,
@@ -546,7 +547,13 @@ async function importFiles({
     const manifest = saved?.manifest
     const changeset = asked === undefined ? undefined : await openChangeset(session, asked)
     if (dryRun && images) out(`Would upload ${count(images.list.length, 'image')} ${images.from}.`)
-    const checks = await validateAll(session, corpus.files, changeset)
+    const planned = new Map<string, string>()
+    for (const image of images?.list ?? []) {
+      const id = await assetIdOf(site.key, sha256(image.data()))
+      planned.set(image.key, id)
+    }
+    const files = withAssetIds(corpus.files, planned)
+    const checks = await validateAll(session, files, changeset)
     if (changeset !== undefined) checkRoots(checks, changeset)
     if (dryRun) out(dryRunReport(checks))
     const refused = checks.filter(
@@ -559,9 +566,7 @@ async function importFiles({
       )
       return 0
     }
-    const moved = await uploadImages(session, images, changeset, out)
-    const files = withAssetIds(corpus.files, moved)
-    for (const [i, check] of checks.entries()) check.file = files[i] ?? check.file
+    await uploadImages(session, images, changeset, out, planned)
     out(`Validated ${count(checks.length, 'file')}: none would be refused.`)
 
     const synced = new Map<string, Exported>()
@@ -1385,6 +1390,7 @@ export async function uploadImages(
   images: Images | undefined,
   changeset: string | undefined,
   out: (message: string) => void,
+  planned?: ReadonlyMap<string, string>,
 ): Promise<Map<string, string>> {
   const moved = new Map<string, string>()
   if (images === undefined) return moved
@@ -1407,6 +1413,10 @@ export async function uploadImages(
     if (answer.asset === undefined) {
       throw new CliError(`could not upload ${printable(image.name)}: Hollware answered no asset.`)
     }
+    if (planned && planned.get(image.key) !== answer.asset.id)
+      throw new CliError(
+        `The uploaded file ${printable(image.name)} differs from the one validated. Check the file and run the import again.`,
+      )
     if (answer.asset.id !== image.key) moved.set(image.key, answer.asset.id)
     for (const [locale, alt] of Object.entries(image.alts ?? {})) {
       if (answer.asset.alts?.[locale] === alt) continue

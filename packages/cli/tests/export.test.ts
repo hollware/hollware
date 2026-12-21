@@ -698,6 +698,9 @@ describe('hollware export and its images', () => {
       { filename: 'stage.png', alt: 'The stage', data: Buffer.from(PNG).toString('base64') },
     ])
     const moved = 'ast_d77cb4e3ded5aebde6b153c416'
+    expect(calls(other, 'validate').map((call) => call['markdown'])).toEqual([
+      `---\ntitle: Talk\nimg: asset:${moved}\n---\n\n![The stage](asset:${moved})\n`,
+    ])
     expect([...other.assets.keys()]).toEqual([moved])
     expect(other.assets.get(moved)?.alts).toEqual({ es: 'El escenario' })
     expect(calls(other, 'create_draft').map((call) => call['markdown'])).toEqual([
@@ -756,7 +759,7 @@ describe('hollware export and its images', () => {
   })
 
   it('streams a large MP4 to the original site endpoint without a base64 tool call', async () => {
-    const id = 'ast_' + 'a'.repeat(26)
+    const id = 'ast_6bc270dfdf62a13d9abc52fe9e'
     const bytes = Buffer.alloc(3 * 1024 * 1024, 7)
     const root = temp.make({
       'blog/en/video.md': post('Video'),
@@ -769,7 +772,8 @@ describe('hollware export and its images', () => {
     const target = await serve({
       respond(request) {
         const url = new URL(request.url)
-        if (url.pathname !== '/v1/assets') return
+        if (url.pathname !== '/cms/v1/assets') return
+        if (seen.length) return new Response('<html>Too large</html>', { status: 413 })
         seen.push(
           request.method,
           request.headers.get('authorization') === 'Bearer ' + TOKEN,
@@ -799,7 +803,7 @@ describe('hollware export and its images', () => {
         )
       },
     })
-    const result = await run(['import', root, '--url', target.url], {
+    const result = await run(['import', root, '--url', target.url + '/cms'], {
       readStdin: async () => TOKEN,
     })
     expect([result.code, result.err, seen, calls(target, 'upload_asset').length]).toEqual([
@@ -808,6 +812,10 @@ describe('hollware export and its images', () => {
       ['PUT', true, 'a b.mp4', 'A & B', String(bytes.length)],
       0,
     ])
+    const tooLarge = await run(['import', root, '--url', target.url + '/cms'], {
+      readStdin: async () => TOKEN,
+    })
+    expect(tooLarge.err.join(' ')).toContain('Could not upload a b.mp4 (HTTP 413)')
   })
 
   it('leaves live translations of asset alt text alone while staging Markdown', async () => {

@@ -1,6 +1,6 @@
 import { matchingSite } from '../structure/store.ts'
 import { creationOf } from '../structure/compiling.ts'
-import { backupBucketOf, backupKey } from '../backup/run.ts'
+import { backupBucketOf, backupKey, backupScope } from '../backup/run.ts'
 import { isSiteKey, type ResolvedAdmin, type ResolvedAuth, type ResolvedSite } from '@hollware/core'
 import { insufficientScope } from '../auth/index.ts'
 import { missingScopes } from '../auth/scopes.ts'
@@ -486,8 +486,8 @@ export function createGateway(options: GatewayOptions): Gateway {
   const checkedStore = async (env: HollwareEnv, key: string) => {
     const content = siteDb(env, key)
     const site = sites.get(key)
-    await matchingSite(env.DB, content, key, site && creationOf(site))
-    return content
+    const created = await matchingSite(env.DB, content, key, site && creationOf(site))
+    return { content, created }
   }
 
   app.get('/v1/backups/:date', (c) =>
@@ -495,13 +495,13 @@ export function createGateway(options: GatewayOptions): Gateway {
       if (missingScopes(principal, ['site:owner']).length > 0) {
         return insufficientScope(['site:owner'], oauth(c.env.HOLLWARE_PUBLIC_URL).metadataUrls.v1)
       }
-      await checkedStore(c.env, principal.site)
+      const { created } = await checkedStore(c.env, principal.site)
       const date = c.req.param('date')
       const bucket = backupBucketOf(c.env)
       const object =
         bucket === undefined || !/^\d{4}-\d{2}-\d{2}$/.test(date)
           ? null
-          : await bucket.get(backupKey(principal.site, date))
+          : await bucket.get(backupKey(backupScope(principal.site, created), date))
       if (object === null) {
         return Response.json(
           {
@@ -527,7 +527,7 @@ export function createGateway(options: GatewayOptions): Gateway {
       const refused = refusedWholeSite(principal, oauth(c.env.HOLLWARE_PUBLIC_URL).metadataUrls.v1)
       if (refused !== null) return refused
       const id = c.req.param('id')
-      const media = mediaOfEnv(c.env, await checkedStore(c.env, principal.site))
+      const media = mediaOfEnv(c.env, (await checkedStore(c.env, principal.site)).content)
       const row =
         media === null || !ASSET_ID.test(id) ? null : await media.catalog.byId(principal.site, id)
       const file =

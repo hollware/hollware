@@ -50,8 +50,9 @@ export async function copyAssets(
         `an entry of the source shows the image ${id}, which the source does not have. Nothing was written.`,
       )
     }
-    const original = new URL(`/v1/assets/${id}/original`, from.endpoint)
+    const original = new URL(`v1/assets/${id}/original`, from.endpoint)
     const response = await fetch(original, {
+      redirect: 'error',
       headers: { authorization: `Bearer ${from.token}` },
     })
     if (!response.ok) {
