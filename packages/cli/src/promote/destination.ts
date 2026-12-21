@@ -59,7 +59,7 @@ export async function copyAssets(
         `could not download the image ${id} from the source (${response.status} from ${original.pathname}). Nothing was written.`,
       )
     }
-    const data = Buffer.from(await response.arrayBuffer()).toString('base64')
+    const data = Buffer.from(await response.arrayBuffer())
     list.push({
       name: id,
       key: id,
@@ -68,7 +68,7 @@ export async function copyAssets(
       data: () => data,
     })
   }
-  copy.moved = await uploadImages(to, { from: 'from the source', list }, false, () => undefined)
+  copy.moved = await uploadImages(to, { from: 'from the source', list }, undefined, () => undefined)
   return copy
 }
 

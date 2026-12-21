@@ -185,6 +185,17 @@ describe('GET /v1/assets/<id>/original', () => {
     expect(mine.headers.get('cache-control')).toBe('private, no-store')
     expect([none.status, read.status, theirs.status, unscoped.status]).toEqual([401, 403, 401, 403])
     expect(unscoped.headers.get('www-authenticate')).toContain('scope="content:read"')
+    const created = await env.DB.prepare('SELECT created_at FROM sites WHERE id=?1')
+      .bind(SITE_KEY)
+      .first<string>('created_at')
+    const stamp = (at: string | null) =>
+      env.DB.prepare('UPDATE sites SET created_at=?1 WHERE id=?2').bind(at, SITE_KEY).run()
+    await stamp(LATER)
+    try {
+      expect((await worker.send(path, { token: owner.token })).status).toBe(503)
+    } finally {
+      await stamp(created)
+    }
   })
 })
 
