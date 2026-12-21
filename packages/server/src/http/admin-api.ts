@@ -35,6 +35,8 @@ import { refusalOf } from '../db/refusals.ts'
 import { previewGrantsOf } from '../preview/grants.ts'
 import { pageUrlOf } from '../ops/preview-entry.ts'
 import { enqueue } from '../events/run.ts'
+import { creationOf } from '../structure/compiling.ts'
+import { matchingSite } from '../structure/store.ts'
 import { contentStore, siteDb } from '../site/content.ts'
 import { editorById, leavePresence, touchPresence } from '../db/presence.ts'
 import { collectionOfEntry } from '../ops/collections.ts'
@@ -261,6 +263,18 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
           }
           if (owner && !principal.scopes.includes('site:owner')) {
             return insufficientScope(['site:owner'], options.metadataUrl(c))
+          }
+          if (!c.req.path.startsWith('/v1/admin/account')) {
+            const site = options.site(principal.site)
+            const created = site && creationOf(site)
+            if (created !== undefined)
+              try {
+                await matchingSite(c.env.DB, siteDb(c.env, principal.site), principal.site, created)
+              } catch (error) {
+                if (error instanceof HollwareError)
+                  return json({ code: error.code, message: error.message, fix: error.fix }, 503)
+                throw error
+              }
           }
           return handle(c, principal, note)
         })()

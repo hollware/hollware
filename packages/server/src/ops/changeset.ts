@@ -182,8 +182,7 @@ export async function checkChangeset(
     const found = await context.store.findEntryById(site, member.id, 'head')
     if (found === null) return { outcome: 'not_found' as const, failedEntry: member.id }
     const { entry, revision } = found
-    if (leaving.size && entry.status !== 'published')
-      arriving.set(entry.id, { ...found, entry: { ...entry, status: 'published' } })
+    if (leaving.size) arriving.set(entry.id, { ...found, entry: { ...entry, status: 'published' } })
     if (
       (member.version !== undefined && entry.version !== member.version) ||
       (member.revision !== undefined && entry.headRevision !== member.revision)

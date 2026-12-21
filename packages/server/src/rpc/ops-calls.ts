@@ -128,14 +128,14 @@ export function opsCalls(deps: OpsDeps): OpsCalls {
     }
     const site = siteOf(principal)
     const audit = auditOf(env, principal, requestId)(CLIENT)
-    const context: OperationContext = {
-      ...(await operationContext(deps, env, ctx, site, requestId)),
-      principal,
-      view: 'head',
-      client: CLIENT,
-      requestId,
-    }
     try {
+      const context: OperationContext = {
+        ...(await operationContext(deps, env, ctx, site, requestId)),
+        principal,
+        view: 'head',
+        client: CLIENT,
+        requestId,
+      }
       return await cross(
         {
           handlers: deps.handlers,
@@ -181,6 +181,11 @@ export function opsCalls(deps: OpsDeps): OpsCalls {
         },
       })
     } catch (error) {
+      if (error instanceof HollwareError && error.code === 'unavailable')
+        return Response.json(
+          { code: error.code, message: error.message, fix: error.fix },
+          { status: 503, headers: { 'cache-control': 'no-store' } },
+        )
       deps.log({
         kind: 'rpc_error',
         requestId,

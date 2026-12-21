@@ -39,7 +39,8 @@ const away = (method: 'batch' | 'prepare') => (site: string) =>
   new Proxy(siteDb(env, site), {
     get: (db, name) => {
       if (name === method) {
-        return () => {
+        return (query: string) => {
+          if (method === 'prepare' && query.startsWith('SELECT')) return db.prepare(query)
           throw new Error('the store of the site is away')
         }
       }

@@ -9,7 +9,13 @@ import { seedSite, type SeededSite } from '../support/sites.ts'
 import type { HollwareEnv } from '../../src/index.ts'
 import { enqueue, isEventMessage, type EventMessage } from '../../src/events/run.ts'
 import { connect } from '../../src/db/d1.ts'
-import { markSent, failedDeliveries, sendAgain, unsentEvents } from '../../src/db/events.ts'
+import {
+  recordAttempt,
+  markSent,
+  failedDeliveries,
+  sendAgain,
+  unsentEvents,
+} from '../../src/db/events.ts'
 import { siteDb } from '../../src/site/content.ts'
 import type { SiteStore } from '../../src/site/object.ts'
 import { routed, siteSql } from '../support/store.ts'
@@ -620,7 +626,7 @@ describe('the consumer of the events Queue', () => {
     [
       'later, as another message, while D1 does not answer',
       'unread',
-      { sent: 0, verdicts: ['ack'], again: 1 },
+      { sent: 0, verdicts: ['ack'], again: 2 },
     ],
     [
       'later, by a retry, when the Queue takes no message',
@@ -727,7 +733,11 @@ describe('the consumer of the events Queue', () => {
 
       expect({ sent, verdicts, again: again.length }).toEqual(expected)
       expect(healthy).toEqual(['ack'])
-      expect(again).toEqual(again.map(() => ({ body: { site: made, id }, delaySeconds: 60 })))
+      expect(again).toEqual(
+        (mirrored === 'unread' ? [message, other] : expected.again ? [message] : []).map(
+          ({ body }) => ({ body, delaySeconds: 60 }),
+        ),
+      )
     },
   )
 
@@ -1001,6 +1011,33 @@ describe('the consumer of the events Queue', () => {
       verdicts: [`ack ${id}`],
       again: [{ body: { site, id }, delaySeconds: 60 }],
     })
+  })
+
+  it('retains a late success and a dead letter after ordinary deferral but isolates an explicit redispatch', async () => {
+    const worker = boot()
+    await worker.ready()
+    const { id, site } = await missingSite('queued')
+    const db = connect(routed(env.DB, site))
+    await consumed(worker, [{ id, site }], {}, async () => undefined)
+    await consumed(worker, [{ id, site }], {}, async () => undefined, 'hollware-events-dlq')
+    const late = { site, eventId: id, generation: 0, subscriber: 'hook', now: NOW, error: null }
+    const pending = await unsentEvents(db, site, NOW)
+    const success = await recordAttempt(db, late)
+    await recordAttempt(db, {
+      ...late,
+      generation: pending[0]?.generation ?? 0,
+      subscriber: 'failed',
+      error: 'failed',
+    })
+    const next = await sendAgain(db, site, id, NOW)
+    const stale = await recordAttempt(db, { ...late, subscriber: 'failed' })
+    await consumed(worker, [{ id, site }], {}, async () => undefined, 'hollware-events-dlq')
+    expect([pending, success, stale, await unsentEvents(db, site, NOW)]).toEqual([
+      [{ id, generation: 2, abandon: true }],
+      true,
+      false,
+      [{ id, generation: next?.generation }],
+    ])
   })
 
   it('keeps the intent of a dead letter during a restore and drops an obsolete copy', async () => {

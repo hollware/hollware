@@ -723,6 +723,8 @@ export interface MenuTargetRow {
 
 /** Pages of other versions, by where a link puts them, to find in one version. */
 export interface LinkedPagesQuery {
+  readonly publishing?: readonly string[]
+  readonly retiring?: readonly string[]
   readonly changeset?: string
   readonly collection: string
   readonly pages: readonly {

@@ -86,8 +86,7 @@ export class SiteStore extends DurableObject<SiteStoreEnv> {
     const { pendEvent, findEvent } = await import('../db/events.ts')
     const db = connect(this.#db)
     const row = await findEvent(db, site, event.id)
-    if (row?.generation !== event.generation) return false
-    if (row.state === 'abandoned') return true
+    if (row?.state === 'abandoned') return row.generation === event.generation
     await pendEvent(db, site, { ...event, abandon }, now)
     return false
   }

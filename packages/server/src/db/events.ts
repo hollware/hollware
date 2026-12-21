@@ -124,12 +124,22 @@ export function pendEvent(db: Db, site: string, event: EventRef, now: string) {
     .update(outbox)
     .set({
       state: 'pending',
-      abandon: event.abandon ?? false,
+      dispatch: sql`coalesce(${outbox.dispatch},${outbox.generation})`,
+      abandon: event.abandon ? true : outbox.abandon,
       sentAt: null,
       updatedAt: now,
       generation: sql`${outbox.generation} + 1`,
     })
-    .where(and(at(site, event), or(eq(outbox.state, 'queued'), eq(outbox.state, 'pending'))))
+    .where(
+      and(
+        eq(outbox.siteId, site),
+        eq(outbox.id, event.id),
+        event.abandon
+          ? sql`${event.generation} between coalesce(${outbox.dispatch},${outbox.generation}) and ${outbox.generation} and (not ${outbox.abandon} or ${event.generation}=${outbox.generation})`
+          : eq(outbox.generation, event.generation),
+        or(eq(outbox.state, 'queued'), eq(outbox.state, 'pending')),
+      ),
+    )
 }
 
 function done(
@@ -222,6 +232,7 @@ export async function sendAgain(db: Db, site: string, id: string, now: string) {
     .update(outbox)
     .set({
       state: 'pending',
+      dispatch: null,
       abandon: false,
       abandonedAt: null,
       sentAt: null,
@@ -312,7 +323,7 @@ export async function recordAttempt(
   const written = await db.run(
     sql`INSERT INTO deliveries (id, site_id, event_id, subscriber, attempts, delivered_at, last_error, created_at, updated_at)
       SELECT ${newId('dlv')}, ${site}, ${eventId}, ${input.subscriber}, 1, ${error === null ? now : null}, ${error}, ${now}, ${now}
-      WHERE EXISTS (SELECT 1 FROM outbox WHERE site_id = ${site} AND id = ${eventId} AND generation = ${input.generation}${open})
+      WHERE EXISTS (SELECT 1 FROM outbox WHERE site_id = ${site} AND id = ${eventId} AND ${input.generation} BETWEEN coalesce(dispatch,generation) AND generation${open})
       ON CONFLICT (event_id, subscriber) DO UPDATE SET attempts = attempts + 1, delivered_at = excluded.delivered_at,
         last_error = excluded.last_error, updated_at = excluded.updated_at
       WHERE delivered_at IS NULL`,
