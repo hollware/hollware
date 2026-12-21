@@ -1,4 +1,5 @@
 import type { ComarkPlugin, MarkdownDocument } from 'comark'
+import type * as Yaml from 'js-yaml'
 import { LEFT_OUT_TAG, LINE_KEY, OPEN_KEY, RAW_HTML_PREFIX } from './policy.ts'
 
 interface Token {
@@ -257,18 +258,39 @@ export interface Parser {
   parseBody(markdown: string): Promise<MarkdownDocument>
 }
 
+const FENCE = '---'
+
+function frontmatterSplitter(yaml: typeof Yaml): Parser['splitFrontmatter'] {
+  return (markdown) => {
+    if (!markdown.startsWith(FENCE)) return { content: markdown, data: {} }
+    const end = markdown.indexOf(`\n${FENCE}`)
+    if (end === -1) return { content: markdown, data: {} }
+    const crlf = markdown[end - 1] === '\r' ? 1 : 0
+    const text = markdown.slice(FENCE.length + 1, end - crlf)
+    if (text === '') return { content: markdown, data: {} }
+    const documents = yaml.loadAll(text, { schema: yaml.JSON_SCHEMA })
+    if (documents.length > 1) {
+      throw new yaml.YAMLException('expected a single document in the stream, but found more')
+    }
+    return {
+      content: markdown.slice(end + FENCE.length + 1 + crlf),
+      data: documents[0] ?? {},
+    }
+  }
+}
+
 async function createParser(own: ComarkPlugin): Promise<Parser> {
-  const [comark, components, attributes, taskList, alert, linkify] = await Promise.all([
-    import('comark'),
-    import('comark/plugins/components'),
-    import('comark/plugins/attributes'),
-    import('comark/plugins/task-list'),
-    import('comark/plugins/alert'),
-    import('comark/plugins/linkify'),
-  ])
-  const parse = comark.createMarkdownParser({
-    autoClose: false,
-    registerDefaultPlugins: false,
+  const [{ createMarkdownParser }, yaml, components, attributes, taskList, alert, linkify] =
+    await Promise.all([
+      import('comark/core'),
+      import('js-yaml'),
+      import('comark/plugins/components'),
+      import('comark/plugins/attributes'),
+      import('comark/plugins/task-list'),
+      import('comark/plugins/alert'),
+      import('comark/plugins/linkify'),
+    ])
+  const parse = createMarkdownParser({
     headingIds: false,
     plugins: [
       components.default(),
@@ -280,7 +302,7 @@ async function createParser(own: ComarkPlugin): Promise<Parser> {
     ],
   })
   return {
-    splitFrontmatter: (markdown) => comark.parseFrontmatter(markdown),
+    splitFrontmatter: frontmatterSplitter(yaml),
     parseBody: (markdown) => parse(markdown),
   }
 }
