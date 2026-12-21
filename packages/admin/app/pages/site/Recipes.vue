@@ -74,7 +74,7 @@ const parsed = computed(() => recipeNodes(source.value))
 const kept = useKept(() => (site.value?.collections ?? []).map((one) => one.name))
 const layoutsQuery = useQuery(() => ({
   key: ['layouts', chosen.value],
-  query: () => readLayouts(api, chosen.value),
+  query: () => readLayouts(api, chosen.value, m.value),
   enabled: chosen.value !== NEW_CHANGESET,
   staleTime: 0,
 }))

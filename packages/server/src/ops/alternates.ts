@@ -8,7 +8,7 @@ import type { AlternatesQuery, EntryView, LinkedPagesQuery } from '../ports.ts'
 import { entryPath } from './event.ts'
 import { wholeSite } from './readers.ts'
 import { routesOf } from './resolve.ts'
-import type { OperationContext } from './types.ts'
+import type { OperationContext, Reading } from './types.ts'
 
 export async function alternatesOf(
   context: Pick<OperationContext, 'site' | 'store'>,
@@ -102,14 +102,35 @@ export async function linksInVersion(
   collection: ResolvedCollection,
   found: EntryView,
 ): Promise<EntryView> {
+  const document = found.revision.document
+  if (collection.edition?.default !== false) return found
+  const hrefs = await versionHrefs(context, collection, hrefsIn(document.nodes, new Set()))
+  if (hrefs.size === 0) return found
+  return {
+    ...found,
+    revision: {
+      ...found.revision,
+      document: {
+        ...document,
+        nodes: document.nodes.map((node) => withHrefs(node, hrefs)),
+      },
+    },
+  }
+}
+
+export async function versionHrefs(
+  context: Pick<Reading, 'site' | 'store'>,
+  collection: ResolvedCollection,
+  links: Iterable<string>,
+) {
   const site = context.site
   const family = collection.edition?.family
-  if (family === undefined || collection.edition?.default !== false) return found
-  const document = found.revision.document
+  if (family === undefined || collection.edition?.default !== false)
+    return new Map<string, string>()
   const everyVersion = wholeSite(site)
   const routes = routesOf(everyVersion)
   const named = new Map<string, { page: LinkedPagesQuery['pages'][number]; rest: string }>()
-  for (const href of hrefsIn(document.nodes, new Set())) {
+  for (const href of links) {
     const end = href.search(/[?#]/)
     const matched = matchRoute(end === -1 ? href : href.slice(0, end), routes)
     if (
@@ -126,7 +147,7 @@ export async function linksInVersion(
       rest: end === -1 ? '' : href.slice(end),
     })
   }
-  if (named.size === 0) return found
+  if (named.size === 0) return new Map<string, string>()
   const pages = await context.store.linkedPages(site.key, {
     collection: collection.name,
     pages: [...named.values()].map(({ page }) => page),
@@ -142,15 +163,5 @@ export async function linksInVersion(
     const path = same === undefined ? null : entryPath(collection, page.locale, same.to)
     if (path !== null) hrefs.set(href, `${path}${rest}`)
   }
-  if (hrefs.size === 0) return found
-  return {
-    ...found,
-    revision: {
-      ...found.revision,
-      document: {
-        ...document,
-        nodes: document.nodes.map((node) => withHrefs(node, hrefs)),
-      },
-    },
-  }
+  return hrefs
 }

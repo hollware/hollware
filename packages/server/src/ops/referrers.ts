@@ -15,7 +15,7 @@ import { entrySummary, publishedSummary, verdictView } from './answers.ts'
 import { fallbacksOf } from './collections.ts'
 import { readable, servedIn } from './layout-breaks.ts'
 import { processFor } from './markdown-for.ts'
-import { asReader } from './readers.ts'
+import { asReader, wholeSite } from './readers.ts'
 import { linkTarget, reached } from './reached.ts'
 import { routesOf } from './resolve.ts'
 import type { OperationContext, Reading } from './types.ts'
@@ -72,7 +72,12 @@ async function paged<Row extends { readonly id: string }>(
 }
 
 export function linkKey(site: ResolvedSite, parser = `${PIPELINE_VERSION} ${COMARK_VERSION}`) {
-  return sha256Hex(JSON.stringify([routesOf(site), parser]))
+  const routes = routesOf(site)
+  return sha256Hex(
+    JSON.stringify(
+      site.families.size ? [routes, parser, routesOf(wholeSite(site))] : [routes, parser],
+    ),
+  )
 }
 
 async function heldLinks(context: Reading, collections: readonly string[]) {
@@ -94,15 +99,28 @@ async function heldLinks(context: Reading, collections: readonly string[]) {
     await context.store.recordLinks(
       context.site.key,
       routes,
-      read.map(({ id, revision, pipeline }, index) => ({
+      read.map(({ id, collection, revision, pipeline }, index) => ({
         id,
         revision,
         pipeline,
         links: [...new Set(parsed[index])].flatMap((href) => {
           const to = linkTarget(context.site, href)
-          return to === undefined
-            ? []
-            : [{ target: keyOf(to.slug.includes('/') ? { ...to, slug: to.slugPath } : to), href }]
+          const links =
+            to === undefined
+              ? []
+              : [{ target: keyOf(to.slug.includes('/') ? { ...to, slug: to.slugPath } : to), href }]
+          const site = wholeSite(context.site)
+          const family = site.collections.get(collection)?.edition?.family
+          if (family) {
+            const raw = linkTarget(site, href)
+            if (
+              raw &&
+              raw.collection !== collection &&
+              site.collections.get(raw.collection)?.edition?.family === family
+            )
+              links.push({ target: '@' + collection, href })
+          }
+          return links
         }),
       })),
     )
@@ -169,6 +187,14 @@ function linksOf(collections: Iterable<ResolvedCollection>) {
   )
 }
 
+async function rendered(context: Reading, name: string, hrefs: readonly string[]) {
+  const collection = context.site.collections.get(name)
+  const links = new Set(hrefs)
+  if (collection?.edition?.default !== false) return new Map<string, string>()
+  const { versionHrefs } = await import('./alternates.ts')
+  return versionHrefs(context, collection, links)
+}
+
 async function linkBreaks(
   context: OperationContext,
   plan: WritePlan,
@@ -212,6 +238,10 @@ async function linkBreaks(
         : [key + slug]
     }),
   )
+  for (const collection of new Set(retiring.map((entry) => entry.collection))) {
+    if (published.site.collections.get(collection)?.edition?.default === false)
+      keys.push('@' + collection)
+  }
   await settled(published, [...linking.keys()], found, (routes, into) =>
     paged(
       (after) =>
@@ -227,10 +257,13 @@ async function linkBreaks(
         const contracts = linking.get(collection)
         if (contracts === undefined || skipped.has(id) || !context.site.locales.includes(locale))
           return
-        for (const href of new Set(hrefs)) {
+        const rewritten = await rendered(published, collection, hrefs)
+        for (const original of new Set(hrefs)) {
+          const href = rewritten.get(original) ?? original
           const at = await reached(published, href)
           if (at === null || (!ids.has(at.id) && plan.dropped.size === 0)) continue
-          if ((await reached(after, href)) !== null) continue
+          const next = ids.has(at.id) ? original : href
+          if ((await reached(after, next)) !== null) continue
           const lasting =
             published.site.collections.get(at.matched.collection)?.edition?.state !== 'deleted'
           const reaching = lasting
@@ -591,7 +624,9 @@ async function openedBreaks(context: Reading, plan: WritePlan, lookup: EntryLook
   const collections = [...linking.keys()]
   const check = async ({ id, collection, locale, hrefs }: Linked, into: Found) => {
     if (!kept(locale)) return
-    for (const href of new Set(hrefs)) {
+    const rewritten = await rendered(reader, collection, hrefs)
+    for (const original of new Set(hrefs)) {
+      const href = rewritten.get(original) ?? original
       const to = linkTarget(context.site, href)
       if (to === undefined || (await reached(reader, href)) !== null) continue
       const entry = keyOf(to)

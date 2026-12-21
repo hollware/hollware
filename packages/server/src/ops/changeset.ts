@@ -5,7 +5,7 @@ import {
   type EntryLookup,
   type Verdict,
 } from '@hollware/core'
-import type { PublishWrite, UnpublishWrite } from '../ports.ts'
+import type { EntryView, PublishWrite, UnpublishWrite } from '../ports.ts'
 import { actorOf } from './actor.ts'
 import {
   conflictAt,
@@ -20,7 +20,7 @@ import { processFor } from './markdown-for.ts'
 import { eventFor } from './event.ts'
 import { productionBasis } from './layout-basis.ts'
 import { menusLinking } from './menu-read.ts'
-import { brokenReferrers, type Retiring } from './referrers.ts'
+import { brokenReferrers, unwritten, type Retiring } from './referrers.ts'
 import { treeOf } from './tree.ts'
 import type { OperationContext } from './types.ts'
 
@@ -117,14 +117,12 @@ export async function checkChangeset(
   const now = context.clock.now().toISOString()
   const whole = await productionBasis(context)
   const basis = { version: whole.version }
-  const lookup = lookupFor(
-    context.store.lookup(site),
-    new Set(input.publish.map((member) => member.id)),
-    new Set(input.unpublish.map((member) => member.id)),
-  )
+  const publishing = new Set(input.publish.map(({ id }) => id))
+  const leaving = new Set(input.unpublish.map(({ id }) => id))
+  const lookup = lookupFor(context.store.lookup(site), publishing, leaving)
   const unpublishes: UnpublishWrite[] = []
   const retiring: Retiring[] = []
-  const leaving = new Set(input.unpublish.map((member) => member.id))
+  const arriving = new Map<string, EntryView>()
   for (const member of input.unpublish) {
     const found = await context.store.findEntryById(site, member.id, 'head')
     if (found === null) return { outcome: 'not_found' as const, failedEntry: member.id }
@@ -179,11 +177,13 @@ export async function checkChangeset(
     })
   }
   const checked: Checked[] = []
-  const changing = new Set([...leaving, ...input.publish.map((member) => member.id)])
+  const changing = new Set([...leaving, ...publishing])
   for (const member of input.publish) {
     const found = await context.store.findEntryById(site, member.id, 'head')
     if (found === null) return { outcome: 'not_found' as const, failedEntry: member.id }
     const { entry, revision } = found
+    if (leaving.size && entry.status !== 'published')
+      arriving.set(entry.id, { ...found, entry: { ...entry, status: 'published' } })
     if (
       (member.version !== undefined && entry.version !== member.version) ||
       (member.revision !== undefined && entry.headRevision !== member.revision)
@@ -281,12 +281,10 @@ export async function checkChangeset(
       failedEntry: pending.write.entryId,
     }
   }
-  const referrers = await brokenReferrers(
-    context,
-    retiring,
-    lookup,
-    new Set(input.publish.map((member) => member.id)),
-  )
+  const referrers = await brokenReferrers(context, retiring, lookup, publishing, {
+    ...unwritten(context.site, context.site),
+    arriving,
+  })
   const broken =
     referrers.find(({ verdict }) => !verdict.ok) ??
     referrers.find(({ verdict }) =>

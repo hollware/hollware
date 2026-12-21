@@ -446,7 +446,7 @@ export async function summariesBySlug(
 export async function redirectOf(
   db: Db,
   site: string,
-  ref: EntryRef & { readonly slugPath: string },
+  ref: Parameters<ContentStore['redirectOf']>[1],
 ): ReturnType<ContentStore['redirectOf']> {
   const [row] = await db
     .select({
@@ -460,6 +460,7 @@ export async function redirectOf(
         eq(redirects.siteId, site),
         eq(redirects.collection, ref.collection),
         eq(redirects.locale, ref.locale),
+        ref.excluding?.length ? sql`not ${oneOf(redirects.fromPath, ref.excluding)}` : undefined,
         or(eq(redirects.fromPath, ref.slugPath), eq(redirects.fromSlug, ref.slug)),
       ),
     )

@@ -1616,7 +1616,7 @@ export interface ContentStore {
    */
   redirectOf(
     site: string,
-    ref: EntryRef & { readonly slugPath: string },
+    ref: EntryRef & { readonly slugPath: string; readonly excluding?: readonly string[] },
   ): Promise<{
     readonly entryId: string
     readonly exact: boolean

@@ -10,6 +10,7 @@ import { generationOf } from '../../src/ops/changesets.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import { previewGrantsOf } from '../../src/preview/grants.ts'
+import { plannedReading, writePlan } from '../../src/ops/write-plan.ts'
 import { resolvePath } from '../../src/ops/resolve.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
 import type { ContentStore } from '../../src/ports.ts'
@@ -1142,6 +1143,83 @@ describe('a ChangeSet that promotes a content version', () => {
       'unpublished',
       ['saved', 'activated', null],
     ])
+  })
+
+  it('opens a public copy with a link to a private sibling and protects the copy readers follow', async () => {
+    const world = await setUp()
+    await versionedNotes(world, 'private')
+    const page = await world.writer().createDraft({
+      collection: 'notes@2',
+      locale: 'en',
+      slug: 'guide',
+      markdown: '---\ntitle: Guide\n---\n\nRead [naming](/notes/2.x/naming/).\n',
+    })
+    const saved = await world
+      .writer()
+      .publish({ id: page.entry?.id ?? '', version: page.entry?.version ?? 0 })
+    expect(saved.outcome).toBe('published')
+    if (CREATE === undefined) throw new Error('no create_content_version')
+    await invoke(
+      handlers,
+      CREATE,
+      CREATE.input.parse({
+        collection: 'notes',
+        key: '3.x',
+        from: '2.x',
+        mode: 'published',
+        visibility: 'public',
+      }),
+      world.context(undefined, true),
+    )
+    const stub = env.SITES.get(env.SITES.idFromName(world.key))
+    while (
+      (await runInDurableObject(stub, (_: SiteStore, state) =>
+        jobStep(state.storage, env.DB, NOW),
+      )) !== null
+    );
+    await world.registry.refresh(env.DB, { force: true })
+    const structure = await handlers.get_structure({}, world.context())
+    expect(structure.definition.contentVersions?.['notes']?.versions['notes@3']?.state).toBe(
+      'ready',
+    )
+    const read = await world
+      .writer()
+      .getEntry({ collection: 'notes@3', locale: 'en', slug: 'guide', formats: ['html'] })
+    expect(read.entry?.html).toContain('/notes/3.x/naming/')
+    const sibling = await world
+      .writer()
+      .getEntry({ collection: 'notes@3', locale: 'en', slug: 'naming' })
+    const off = await world.writer().unpublish({ id: sibling.entry?.id ?? '' })
+    expect([off.outcome, off.referrers?.map(({ entry }) => entry.slug)]).toEqual([
+      'blocked',
+      ['guide'],
+    ])
+  })
+
+  it('falls back to the next redirect by slug after a move drops the exact path', async () => {
+    const world = await setUp()
+    for (const path of ['one/old', 'two/old', 'three/old']) {
+      await world.sql
+        .prepare(
+          "INSERT INTO redirects (id,site_id,collection,locale,from_slug,from_path,entry_id,created_at,updated_at) VALUES (?1,?2,'docs','en','old',?3,?4,?5,?5)",
+        )
+        .bind(crypto.randomUUID(), world.key, path, world.intro, NOW.toISOString())
+        .run()
+    }
+    const context = world.reader()
+    const plan = writePlan({ was: context.site, site: context.site, view: 'published' })
+    const reader = plannedReading(context, {
+      ...plan,
+      dropped: new Set(['docs/en/path:one/old', 'docs/en/path:two/old']),
+    })
+    expect(
+      await reader.store.redirectOf(world.key, {
+        collection: 'docs',
+        locale: 'en',
+        slug: 'old',
+        slugPath: 'one/old',
+      }),
+    ).toMatchObject({ exact: false, fromPath: 'three/old' })
   })
 
   it('shows a version only while its links and references reach versions readers can open', async () => {

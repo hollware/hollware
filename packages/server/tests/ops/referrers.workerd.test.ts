@@ -806,6 +806,22 @@ describe('a published entry another published entry links to or names', () => {
     ])
   })
 
+  it('follows the redirect to a page republished by the same review', async () => {
+    const { world, pagos, live } = await linked('referrers-republish')
+    await world.writer.moveEntry({ id: pagos.id, version: pagos.version, slug: 'cobros' })
+    const replacement = await world.page('pagos')
+    const taken = await world.writer.publish({ id: replacement.id, version: replacement.version })
+    const retired = await world.writer.unpublish({ id: pagos.id })
+    expect([taken.outcome, retired.outcome]).toEqual(['published', 'unpublished'])
+    const cobros = await live('help', 'cobros')
+    const asked = await world.writer.requestReview({
+      id: pagos.id,
+      version: cobros?.version ?? 0,
+      unpublish: [{ id: replacement.id, version: taken.entry?.version ?? 0 }],
+    })
+    expect(asked.outcome).toBe('pending_review')
+  })
+
   it('unpublishes a page that took the path a renamed page left, past links the redirect of that path keeps', async () => {
     const { world, pagos } = await linked('referrers-redirect-kept')
     const moved = await world.writer.moveEntry({

@@ -1,4 +1,5 @@
 import { recipeName } from '@hollware/core'
+import type { Messages } from '../i18n/en.ts'
 import type { Api, Input, Output } from './api.ts'
 import type { Held } from './draft.ts'
 
@@ -123,26 +124,23 @@ function layoutOf(value: unknown): CollectionLayout | null {
 export async function readLayouts(
   api: Api,
   changeset: string,
+  text: Messages,
 ): Promise<Readonly<Record<string, CollectionLayout | null>>> {
   const read = await api.call('get_changeset', { id: changeset })
-  const { hash } = read
-  const generation = read.changeset?.generation
-  if (hash === undefined || generation === undefined) {
-    throw new Error(`The ChangeSet ${changeset} was not read: ${read.outcome}`)
-  }
-  if (read.changeset?.status !== 'open') {
-    throw new Error(
-      `The ChangeSet ${changeset} is no longer open: it is ${String(read.changeset?.status)}.`,
-    )
-  }
+  const errors = text.changesets.rebase
+  const { hash, changeset: summary } = read
+  if (summary === undefined) throw new Error(errors.not_found)
+  if (summary.status !== 'open') throw new Error(errors.not_open)
+  const { generation } = summary
+  if (hash === undefined || generation === undefined) throw new Error(errors.conflict)
   const layouts = await Promise.all(
     (read.layouts ?? []).map(async ({ name, stale }) => {
       const one = await api.call('get_changeset', {
         id: changeset,
         definition: { kind: 'layouts', name, generation, hash },
       })
-      if (one.outcome !== 'ok' || one.changeset?.status !== 'open')
-        throw new Error(`The ChangeSet ${changeset} changed as it was read`)
+      if (one.outcome !== 'ok' || !one.changeset) throw new Error(errors.conflict)
+      if (one.changeset.status !== 'open') throw new Error(errors.not_open)
       const proposed = layoutOf(one.definition?.value)
       if (!stale) return [name, proposed] as const
       const live = layoutOf(one.definition?.was)

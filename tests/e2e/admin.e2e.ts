@@ -74,6 +74,7 @@ test('the owner reads the history of an entry and goes back to an earlier versio
   const stale = owner.waitForResponse(entry)
   await saveNow(owner)
   await (await stale).finished()
+  await expect(owner.locator('dd').filter({ hasText: /^v3$/ })).toBeVisible()
   await owner.getByRole('tab', { name: 'History' }).click()
   const history = owner.getByRole('list', { name: 'History of the entry' })
   await expect(history.getByRole('button').first()).toContainText('Latest')
@@ -1980,7 +1981,16 @@ test('a form the owner types in keeps their words when an agent changes the same
     await agent.call('abandon_changeset', { id: closed })
     await picker.click()
     await owner.getByRole('option', { name: 'Closed elsewhere' }).click()
-    await expect(owner.getByText('The layouts of the ChangeSet were not read')).toBeVisible()
+    const unreadLayouts = owner.getByRole('region', { name: 'Layouts', exact: true })
+    await expect(
+      unreadLayouts.getByText('The layouts of the ChangeSet were not read'),
+    ).toBeVisible()
+    const retried = owner.waitForRequest(
+      (request) =>
+        request.url().endsWith('/v1/ops/get_changeset') && request.postDataJSON().id === closed,
+    )
+    await unreadLayouts.getByRole('button', { name: 'Try again' }).click()
+    await retried
     await expect(reports.getByRole('button', { name: 'Save the layout' })).toBeDisabled()
     const behind = await layouts('A layout that waits', 'description')
     const ahead = await layouts('A layout that goes first', 'title')
