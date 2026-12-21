@@ -270,30 +270,21 @@ export async function checkChangeset(
     })
   }
   const acknowledged = new Set(input.acknowledgeWarnings.map(warningKey))
-  const pending = checked.find(({ verdict }) =>
-    verdict.warnings.some((warning) => !acknowledged.has(warningKey(warning))),
-  )
-  if (pending !== undefined) {
-    return {
-      outcome: 'needs_acknowledgement' as const,
-      entry: pending.summary,
-      verdict: verdictView(pending.verdict),
-      failedEntry: pending.write.entryId,
-    }
-  }
   const referrers = await brokenReferrers(context, retiring, lookup, publishing, {
     ...unwritten(context.site, context.site),
     arriving,
   })
   const broken =
     referrers.find(({ verdict }) => !verdict.ok) ??
-    referrers.find(({ verdict }) =>
-      verdict.warnings.some((warning) => !acknowledged.has(warningKey(warning))),
+    referrers.find(
+      ({ entry, verdict }) =>
+        !publishing.has(entry.id) &&
+        verdict.warnings.some((warning) => !acknowledged.has(warningKey(warning))),
     )
   if (broken !== undefined) {
     return {
       outcome: broken.verdict.ok ? ('needs_acknowledgement' as const) : ('blocked' as const),
-      entry: broken.entry,
+      entry: checked.find(({ summary }) => summary.id === broken.entry.id)?.summary ?? broken.entry,
       verdict: broken.verdict,
       failedEntry: broken.entry.id,
     }
@@ -307,6 +298,17 @@ export async function checkChangeset(
       const verdict = { ...item.verdict, warnings }
       const acknowledged = warnings.map(({ contract, path }) => ({ contract, path }))
       checked[index] = { ...item, verdict, write: { ...item.write, verdict, acknowledged } }
+    }
+  }
+  const pending = checked.find(({ verdict }) =>
+    verdict.warnings.some((warning) => !acknowledged.has(warningKey(warning))),
+  )
+  if (pending !== undefined) {
+    return {
+      outcome: 'needs_acknowledgement' as const,
+      entry: pending.summary,
+      verdict: verdictView(pending.verdict),
+      failedEntry: pending.write.entryId,
     }
   }
   return { outcome: 'checked' as const, checked, unpublishes, basis: whole }
