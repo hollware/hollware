@@ -8,15 +8,15 @@ packages:
 catalogMode: prefer
 
 catalog:
-  '@anthropic-ai/sdk': 1.22.0
+  '@anthropic-ai/sdk': 1.23.0
   '@astrojs/cloudflare': 14.4.11
   '@axe-core/playwright': 4.14.1
   '@cfworker/json-schema': 4.1.9
   '@changesets/changelog-github': 2.0.1
   '@changesets/cli': 3.2.0
   '@cloudflare/vite-plugin': 1.72.3
-  '@cloudflare/vitest-plugin': 1.12.1
-  '@cloudflare/workers-oauth-provider': 1.4.2
+  '@cloudflare/vitest-plugin': 1.13.0
+  '@cloudflare/workers-oauth-provider': 1.5.0
   '@codemirror/commands': 6.11.2
   '@codemirror/lang-markdown': 6.5.3
   '@codemirror/language': 6.13.1
@@ -33,13 +33,13 @@ catalog:
   '@iconify/vue': 5.0.6
   '@levischuck/tiny-cbor': 0.4.2
   '@lezer/highlight': 1.2.5
-  '@modelcontextprotocol/client': 2.4.0
+  '@modelcontextprotocol/client': 2.6.0
   '@modelcontextprotocol/conformance': 0.2.0
-  '@modelcontextprotocol/server': 2.4.0
+  '@modelcontextprotocol/server': 2.6.0
   '@nuxt/kit': 4.7.1
   '@nuxt/ui': 4.12.0
   '@pinia/colada': 2.0.3
-  '@playwright/test': 1.66.0
+  '@playwright/test': 1.66.1
   '@react-router/dev': 8.5.5
   '@simplewebauthn/server': 14.2.1
   '@standard-schema/spec': 1.1.0
@@ -51,7 +51,7 @@ catalog:
   '@tiptap/pm': 3.35.0
   '@tiptap/starter-kit': 3.35.0
   '@tiptap/vue-3': 3.35.0
-  '@types/node': 24.19.5
+  '@types/node': 26.6.12
   '@types/react': 19.3.4
   '@types/react-dom': 19.3.0
   '@vitejs/plugin-vue': 6.1.1
@@ -65,23 +65,23 @@ catalog:
   h3: 1.15.11
   happy-dom: 21.0.4
   hono: 5.0.3
-  js-yaml: 5.5.0
+  js-yaml: 5.6.1
   nitropack: 2.14.0
   nuxt: 4.7.1
   pinia: 4.1.1
-  pkg-pr-new: 0.0.95
+  pkg-pr-new: 0.0.96
   publint: 0.3.25
   react: 19.3.1
   react-dom: 19.3.1
   react-router: 8.5.5
   tailwindcss: 4.3.5
-  typescript: 7.0.2
-  vite: npm:@voidzero-dev/vite-plus-core@8.4.4000
-  vite-plus: 1.11.0
+  typescript: 7.1.2
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
+  vite-plus: 1.11.1
   vitest: 5.1.2
   vue: 3.5.47
   vue-router: 5.7.2
-  wrangler: 4.175.0
+  wrangler: 4.176.0
   yaml: 2.9.1
   zod: 4.6.7
 
@@ -100,13 +100,12 @@ overrides:
   semver@>=7.0.0 <7.8.6: 7.8.6
   vite@*: 'catalog:'
   zod@4.6.6: 'catalog:'
-  js-yaml@5.6.0: 'catalog:'
 
 peerDependencyRules:
   allowAny:
     - vite
   allowedVersions:
-    vite: npm:@voidzero-dev/vite-plus-core@8.4.4000
+    vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
 
 minimumReleaseAge: 1440
 trustPolicy: no-downgrade

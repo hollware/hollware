@@ -11,12 +11,14 @@ const RESOLVE = `  resolve: {
       '@modelcontextprotocol/server/_shims': fileURLToPath(
         import.meta.resolve('@hollware/server/mcp-shims'),
       ),
+      '@opentelemetry/api': fileURLToPath(import.meta.resolve('@hollware/server/otel-shims')),
     },
   },
 `
 
 const ALIAS = `  "alias": {
     "@modelcontextprotocol/server/_shims": "@hollware/server/mcp-shims",
+    "@opentelemetry/api": "@hollware/server/otel-shims",
   },
 `
 
@@ -200,7 +202,7 @@ describe('worker build', () => {
       ])
     })
 
-    it('reports a Worker that bundles the copy of JSON Schema the MCP SDK inlines', () => {
+    it('reports a Worker that bundles the copy of JSON Schema the MCP SDK inlines, or its OpenTelemetry API', () => {
       for (const resolve of [
         '',
         RESOLVE.replace('@hollware/server/mcp-shims', '@modelcontextprotocol/server/_shims'),
@@ -208,13 +210,18 @@ describe('worker build', () => {
         RESOLVE.replace("_shims'", "_shims '"),
         RESOLVE.replace("mcp-shims'", "mcp-shims '"),
         RESOLVE.replace('    },\n  },', "    },\n    conditions: ['node'],\n  },"),
+        RESOLVE.replace(
+          "      '@opentelemetry/api': fileURLToPath(import.meta.resolve('@hollware/server/otel-shims')),\n",
+          '',
+        ),
+        RESOLVE.replace("'@hollware/server/otel-shims'", "'@opentelemetry/api'"),
       ]) {
         expect(
           check({
             playground: config('p/vite.config.ts', STARTUP, resolve),
             starter: config('s/vite.config.ts', STARTUP, resolve),
           }).map(({ rule, file }) => [rule, file]),
-        ).toEqual([['worker-build/one-json-schema', 'p/vite.config.ts']])
+        ).toEqual([['worker-build/mcp-shims', 'p/vite.config.ts']])
       }
     })
 
@@ -232,6 +239,7 @@ describe('worker build', () => {
         '',
         ALIAS.replace('@hollware/server/mcp-shims', '@modelcontextprotocol/server/_shims'),
         ALIAS.replace('mcp-shims",', 'mcp-shims",\n    "zod": "zod/mini",'),
+        ALIAS.replace('    "@opentelemetry/api": "@hollware/server/otel-shims",\n', ''),
       ]) {
         expect(
           check({

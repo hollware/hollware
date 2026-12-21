@@ -11,6 +11,7 @@
   "send_metrics": false,
   "alias": {
     "@modelcontextprotocol/server/_shims": "@hollware/server/mcp-shims",
+    "@opentelemetry/api": "@hollware/server/otel-shims",
   },
   "vars": {
     "HOLLWARE_PUBLIC_URL": "http://127.0.0.1:8790",

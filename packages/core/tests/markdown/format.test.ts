@@ -38,6 +38,14 @@ describe('the canonical Markdown', () => {
     )
   })
 
+  it('quotes an empty string of the frontmatter, so a reader with any YAML schema reads a string', async () => {
+    const canonical = await canonicalMarkdown(
+      '---\ntitle: Hi\nsubtitle: ""\ntags: [""]\n---\n\nText\n',
+    )
+    expect(canonical).toBe("---\ntitle: Hi\nsubtitle: ''\ntags:\n  - ''\n---\n\nText\n")
+    expect(await canonicalMarkdown(canonical)).toBe(canonical)
+  })
+
   it('drops a byte order mark, inlines references and fences code that holds backticks', async () => {
     expect(
       await canonicalMarkdown(

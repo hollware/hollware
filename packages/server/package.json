@@ -20,6 +20,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./mcp-shims": "./src/mcp-shims.ts",
+    "./otel-shims": "./src/otel-shims.ts",
     "./package.json": "./package.json"
   },
   "publishConfig": {
@@ -31,6 +32,10 @@
       "./mcp-shims": {
         "types": "./dist/mcp-shims.d.mts",
         "default": "./dist/mcp-shims.mjs"
+      },
+      "./otel-shims": {
+        "types": "./dist/otel-shims.d.mts",
+        "default": "./dist/otel-shims.mjs"
       },
       "./package.json": "./package.json"
     },
