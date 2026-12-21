@@ -45,7 +45,7 @@ export async function adminClient(oauth: OAuth, env: HollwareEnv): Promise<Admin
 export async function rememberClients(env: HollwareEnv) {
   const issuers = new Set(
     [env.HOLLWARE_PUBLIC_URL, ...(env.HOLLWARE_PREVIOUS_ADMIN_ORIGINS ?? '').split(/\s+/)]
-      .filter(Boolean)
+      .filter((value) => /^https?:\/\//i.test(value) && URL.canParse(value))
       .map((value) => new URL(value).origin),
   )
   const known = await adminClientIds(env.DB)

@@ -1451,14 +1451,17 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
     admin(
       'session.end_all',
       async (c, person, note) => {
-        await rememberClients(c.env)
         const ended = await signOutEverywhere(connect(c.env.DB), {
           userId: person.userId,
           site: person.site,
           at: options.clock.now().toISOString(),
         })
         note.target = { type: 'user', id: person.userId }
-        note.detail = { sessions: ended }
+        const deferred = await rememberClients(c.env).then(
+          () => false,
+          () => true,
+        )
+        note.detail = { sessions: ended, ...(deferred ? { registrationDeferred: true } : {}) }
         return json({ outcome: 'ended', sessions: ended })
       },
       { anyone: true, everySite: true },

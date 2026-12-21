@@ -86,7 +86,8 @@ export function installAdmin(
   app.get('/admin/config.json', async (c) => {
     const oauth = options.oauth(c.env.HOLLWARE_PUBLIC_URL)
     const client = await adminClient(oauth, c.env)
-    if (c.env.HOLLWARE_PREVIOUS_ADMIN_ORIGINS) await rememberClients(c.env)
+    if (c.env.HOLLWARE_PREVIOUS_ADMIN_ORIGINS)
+      await rememberClients(c.env).catch(() => c.header('X-Hollware-Admin-Migration', 'retry'))
     return c.json(
       {
         issuer: oauth.issuer,

@@ -839,7 +839,11 @@ describe("a person's sessions", () => {
     const first = older + '/admin/callback'
     const second = older + '/callback'
     const current = 'hollware:admin-client:' + PUBLIC_URL + '/admin/callback'
-    Reflect.set(worker.env, 'HOLLWARE_PREVIOUS_ADMIN_ORIGINS', 'https://former.example/')
+    Reflect.set(
+      worker.env,
+      'HOLLWARE_PREVIOUS_ADMIN_ORIGINS',
+      'former.example https://former.example/',
+    )
     await env.OAUTH_KV.put(first, 'previous-admin')
     const config = async () =>
       (await (await worker.send('/admin/config.json')).json<{ clientId: string }>()).clientId
@@ -856,6 +860,41 @@ describe("a person's sessions", () => {
       await config(),
       ...['previous-admin', 'previous-root', 'previous-current'].map((id) => clients.has(id)),
     ]).toEqual([200, me.adminClient, true, true, true])
+  })
+
+  it('keeps sign-in and the sign-out cutoff available while legacy KV registrations are unavailable', async () => {
+    const worker = boot()
+    const me = await person(worker)
+    Reflect.set(worker.env, 'HOLLWARE_PREVIOUS_ADMIN_ORIGINS', 'https://old.example')
+    Reflect.set(
+      worker.env,
+      'OAUTH_KV',
+      new Proxy(env.OAUTH_KV, {
+        get(target, name) {
+          if (name === 'get')
+            return (key: string, ...args: unknown[]) => {
+              if (key.startsWith('hollware:admin-client:'))
+                return Promise.reject(new Error('KV unavailable'))
+              return Reflect.apply(target.get, target, [key, ...args])
+            }
+          const value: unknown = Reflect.get(target, name)
+          return typeof value === 'function' ? value.bind(target) : value
+        },
+      }),
+    )
+    const config = await worker.send('/admin/config.json')
+    const ended = await call(worker, me.access, '/v1/admin/account/sessions/end', {})
+    const cutoff = await env.DB.prepare(
+      'SELECT admin_sign_ins_since AS cutoff FROM users WHERE id=?1',
+    )
+      .bind(me.userId)
+      .first<string>('cutoff')
+    expect([
+      config.status,
+      config.headers.get('X-Hollware-Admin-Migration'),
+      ended.status,
+      cutoff,
+    ]).toEqual([200, 'retry', 200, NOW])
   })
 
   it('finds an unmarked grant of an older D1 registration even when KV lists no callbacks', async () => {
