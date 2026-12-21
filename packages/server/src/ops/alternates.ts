@@ -98,7 +98,7 @@ function withHrefs(node: DocumentNode, hrefs: ReadonlyMap<string, string>): Docu
 }
 
 export async function linksInVersion(
-  context: Pick<OperationContext, 'site' | 'store'>,
+  context: Pick<OperationContext, 'site' | 'store' | 'view'>,
   collection: ResolvedCollection,
   found: EntryView,
 ): Promise<EntryView> {
@@ -119,7 +119,7 @@ export async function linksInVersion(
 }
 
 export async function versionHrefs(
-  context: Pick<Reading, 'site' | 'store'>,
+  context: Pick<Reading, 'site' | 'store' | 'view'>,
   collection: ResolvedCollection,
   links: Iterable<string>,
 ) {
@@ -149,6 +149,9 @@ export async function versionHrefs(
   }
   if (named.size === 0) return new Map<string, string>()
   const pages = await context.store.linkedPages(site.key, {
+    ...(typeof context.view === 'object' && 'changeset' in context.view
+      ? { changeset: context.view.changeset }
+      : {}),
     collection: collection.name,
     pages: [...named.values()].map(({ page }) => page),
   })

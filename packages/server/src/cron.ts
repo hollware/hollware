@@ -28,9 +28,9 @@ import { mayActivate, scopesNow } from './schedule/standing.ts'
 import { runDueActivations, runDueSchedules, runDueUnpublishes } from './schedule/run.ts'
 import { semanticOfEnv } from './semantic/cloudflare.ts'
 import { healVectors, refreshRelated } from './semantic/index-entry.ts'
-import { definitionVersionOf } from './structure/compiling.ts'
+import { creationOf, definitionVersionOf } from './structure/compiling.ts'
 import type { SiteRegistry } from './structure/registry.ts'
-import { heldVersion, listedSite, repairDefinition } from './structure/repair.ts'
+import { holdsSite, listedSite, repairDefinition } from './structure/repair.ts'
 import { openSealed } from './structure/seal.ts'
 import { createSecretStore, createStructureStore } from './structure/store.ts'
 
@@ -183,8 +183,13 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
         const current = async (): Promise<ResolvedSite | null> => {
           const one = sites.get(site.key)
           if (one === undefined) return null
-          const held = await heldVersion(content, site.key)
-          if (held <= (definitionVersionOf(one) ?? 0) && sites.get(site.key) === one) return one
+          const held = await holdsSite(
+            content,
+            site.key,
+            definitionVersionOf(one) ?? 0,
+            creationOf(one),
+          )
+          if (held && sites.get(site.key) === one) return one
           deferred()
           return null
         }
@@ -385,8 +390,13 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
         const site = sites.get(key)
         if (site === undefined) return (await listedSite(env.DB, key)) === null ? null : 'wait'
         const holds = async () => {
-          const held = await heldVersion(siteDb(env, key), key)
-          return held <= (definitionVersionOf(site) ?? 0) && sites.get(key) === site
+          const held = await holdsSite(
+            siteDb(env, key),
+            key,
+            definitionVersionOf(site) ?? 0,
+            creationOf(site),
+          )
+          return held && sites.get(key) === site
         }
         const held = () =>
           holds().catch((error: unknown) => {
@@ -416,11 +426,12 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
         },
         (site, event) => told(env, site, event.id, 'event.abandon'),
         dead,
-        async ({ site, id, generation = 0 }) => {
-          await env.SITES.get(env.SITES.idFromName(site)).deferEvent(
+        async ({ site, id, generation = 0, abandon }) => {
+          return env.SITES.get(env.SITES.idFromName(site)).deferEvent(
             site,
             { id, generation },
             clock.now().toISOString(),
+            dead || abandon === true,
           )
         },
       )

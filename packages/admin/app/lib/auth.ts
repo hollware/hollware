@@ -105,7 +105,10 @@ export function createAuth(deps: AuthDeps) {
         deps.wait(Number.isNaN(delay) ? 1000 : Math.max(0, Math.min(delay, 30000))),
         retry,
       ])
-      return cancelRetry ? exchange(body) : null
+      if (cancelRetry) return exchange(body)
+      if (tokens !== null && leaving?.weight !== WEIGHT.out)
+        throw new SignInError(text().unavailable)
+      return null
     }
     if (renewing) throw new SignInError(text().unavailable)
     if (!response.ok) return null
