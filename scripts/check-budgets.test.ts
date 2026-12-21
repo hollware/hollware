@@ -139,7 +139,7 @@ describe('budgets.json', () => {
       'packages/server/src/ops/port-plan.ts',
       'packages/server/src/versions/port.ts',
       'packages/server/src/ops/menus.ts',
-      'packages/server/src/db/menus.ts',
+      'packages/server/src/db/menu-targets.ts',
       'packages/core/src/menus/stored.ts',
       'packages/core/src/menus/tree.ts',
       'packages/server/src/ops/menu-read.ts',
@@ -150,7 +150,7 @@ describe('budgets.json', () => {
       'packages/server/src/db/fallbacks.ts',
       'packages/server/src/ops/translation-source.ts',
       'packages/server/src/ops/translation-compare.ts',
-      'packages/server/src/db/translations.ts',
+      'packages/server/src/db/translation-states.ts',
       'packages/server/src/boundary.ts',
       'packages/server/src/db/refusals.ts',
       'packages/server/src/db/grants.ts',
@@ -174,7 +174,7 @@ describe('budgets.json', () => {
       'packages/server/src/ops/blocks.ts',
       'packages/server/src/ops/block-types.ts',
       'packages/server/src/ops/block-migrations.ts',
-      'packages/server/src/db/blocks.ts',
+      'packages/server/src/db/block-reads.ts',
       'packages/server/src/derived/blocks.ts',
       'packages/core/src/blocks/stored.ts',
       'packages/core/src/blocks/instances.ts',
@@ -471,6 +471,8 @@ describe('measureBuild', () => {
       return checkBudgets(measureBuild(directory), budget).map((v) => v.rule)
     }
     expect(read('')).toEqual([])
+    expect(read("; type X = typeof import('../ops/where.ts')")).toEqual([])
+    expect(read('; import(`../ops/where.ts`)')).toEqual(['read-imports-write'])
     expect(read("; import('../ops/where.ts')")).toEqual(['read-imports-write'])
   })
 

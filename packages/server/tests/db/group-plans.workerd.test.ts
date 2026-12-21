@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 
 import { connect } from '../../src/db/d1.ts'
 import { holderOfGroup, listTranslations, waitingQuery } from '../../src/db/reads.ts'
-import { translationStates } from '../../src/db/translations.ts'
+import { translationStates } from '../../src/db/translation-states.ts'
 import { groupsHeld } from '../../src/db/writes.ts'
 import { contentDb } from '../support/store.ts'
 

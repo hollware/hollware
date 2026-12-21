@@ -669,6 +669,11 @@ export async function publishGroup(
   }
   try {
     const [first, ...rest]: BatchItem<'sqlite'>[] = [
+      ...basisGuards(
+        db,
+        site,
+        group.map((write) => write.basis),
+      ),
       ...statements,
       guardOf(db, site, publicationsMissing(site, appended)),
       groupsHeld(
@@ -682,11 +687,6 @@ export async function publishGroup(
         db,
         site,
         group.map((write) => write.tree),
-      ),
-      ...basisGuards(
-        db,
-        site,
-        group.map((write) => write.basis),
       ),
     ]
     if (first !== undefined) await db.batch([first, ...rest])

@@ -61,7 +61,10 @@ async function publishAttempt(
   if (found === null) return { outcome: 'not_found' }
   const { entry, revision } = found
   const collection = collectionOfEntry(context.site, entry)
-  if (collection.edition?.default === false)
+  if (
+    context.site.families.size &&
+    collection.contracts.some(({ rule }) => rule?.name === 'internal-links-resolve')
+  )
     return mayPublish
       ? publishGroup(input, context, attempts)
       : askForReview({ ...input, unpublish: [] }, context)

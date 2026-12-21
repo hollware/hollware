@@ -726,12 +726,7 @@ async function openedBreaks(
     ...items.filter((item) => !item.unpublish),
     ...(plan.arriving?.values() ?? []),
   ]) {
-    if (
-      !linking.has(entry.collection) ||
-      (!collections.includes(entry.collection) &&
-        !context.site.collections.get(entry.collection)?.edition)
-    )
-      continue
+    if (!linking.has(entry.collection)) continue
     const staged =
       plan.arriving?.get(entry.id) ??
       (await context.store.findEntryById(context.site.key, entry.id, view))

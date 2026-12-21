@@ -7,7 +7,7 @@ import type { TextFile, Violation } from './types.ts'
 const STARTUP_GROUP = { name: 'startup', tags: ['$initial'] }
 const READ_GROUP = {
   name: 'read',
-  test: /\/(alternates|db\/(?:blocks|menus)|(?:blocks|menus)(?=-[0-9a-f]+\.mjs$)|cloudflare|fallbacks|indexed|layout-read|menu-read|parts|redirects|search|versions|where)(?:\.ts|-[0-9a-f]+\.mjs)$/,
+  test: /\/(alternates|block-reads|menu-targets|revision-reads|translation-states|cloudflare|fallbacks|indexed|layout-read|menu-read|parts|redirects|search|versions|where)(?:\.ts|-[0-9a-f]+\.mjs)$/,
 }
 const LAZY_GROUP = { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 98_304 }
 const CHUNK_NAMES = '[hash].js'
