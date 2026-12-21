@@ -7,14 +7,17 @@ import type { GatewayEnv, GatewayLogEntry } from '../../src/http/types.ts'
 
 const HEADERS = { 'cache-control': 'no-store', 'content-type': 'application/json' }
 
-function appThatThrows(thrown: unknown) {
+function appThatThrows(thrown: unknown, path = '/boom') {
   const logs: GatewayLogEntry[] = []
   const app = new Hono<GatewayEnv>()
   app.use('*', async (c, next) => {
     c.set('requestId', 'req-7')
     await next()
   })
-  app.get('/boom', () => {
+  app.post(path, () => {
+    throw thrown
+  })
+  app.get(path, () => {
     throw thrown
   })
   installErrorHandling(app, (entry) => void logs.push(entry))
@@ -76,6 +79,36 @@ describe('a route that throws', () => {
         headers: code === 'unavailable' ? { ...HEADERS, 'retry-after': '60' } : HEADERS,
         body: { code, message: 'It refused.', fix: 'Do what the fix says.' },
       })
+    },
+  )
+
+  it.each([
+    [
+      'unavailable',
+      503,
+      { ...HEADERS, 'retry-after': '60' },
+      {
+        error: 'temporarily_unavailable',
+        error_description: 'It refused. Do what the fix says.',
+      },
+    ],
+    [
+      'conflict',
+      409,
+      HEADERS,
+      { code: 'conflict', message: 'It refused.', fix: 'Do what the fix says.' },
+    ],
+  ] as const)(
+    'answers a HollwareError %s at the token endpoint with %i and the matching body',
+    async (code, status, headers, body) => {
+      const { app } = appThatThrows(
+        new HollwareError(code, 'It refused.', 'Do what the fix says.'),
+        '/oauth/token',
+      )
+
+      const response = await app.request('/oauth/token', { method: 'POST' })
+
+      expect(await wire(response)).toEqual({ status, headers, body })
     },
   )
 
