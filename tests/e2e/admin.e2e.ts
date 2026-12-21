@@ -225,14 +225,17 @@ test('the owner types in bursts, which this browser keeps until they save, and g
       localStorage.setItem(String(name), JSON.stringify({ markdown, version })),
     [key, `${copy.markdown.trimEnd()} Five.\n`, copy.version],
   )
-  await owner.route('**/v1/admin/me', async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 1_000))
-    await route.continue()
-  })
+  await owner.route(
+    '**/v1/admin/me',
+    async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1_000))
+      await route.continue()
+    },
+    { times: 1 },
+  )
   await owner.reload()
   const offered = owner.getByText(/^This browser kept changes made to version \d+/)
   await expect(offered).toBeVisible()
-  await owner.unroute('**/v1/admin/me')
   await expect(body).not.toContainText('Five.')
   expect(await keptCopies(owner)).toHaveLength(1)
   const elsewhere = await browser.newContext({

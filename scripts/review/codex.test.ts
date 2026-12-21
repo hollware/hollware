@@ -257,5 +257,9 @@ printf '%s' '${JSON.stringify({ is_error: false, structured_output: JSON.parse(A
     }
     writeFileSync(bin, "#!/bin/sh\nprintf 'private output'\n")
     expect(run).toThrow(/^Claude returned invalid JSON$/)
+    rmSync(bin)
+    expect(() => reviewRunner({ ...job(root, head, { PATH: dir }), model })).toThrow(
+      'Claude review failed (ENOENT)',
+    )
   })
 })

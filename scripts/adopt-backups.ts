@@ -31,6 +31,7 @@ export async function adopt(
   if (
     !bucket ||
     !/^([a-z0-9]+-)*[a-z0-9]+$/.test(site) ||
+    Number.isNaN(Date.parse(created)) ||
     new Date(created).toISOString() !== created ||
     !dates.length ||
     dates.some((date) => !/^\d{4}-\d{2}-\d{2}$/.test(date))
@@ -38,24 +39,28 @@ export async function adopt(
     throw new Error(
       'Specify a site, its verified UTC creation timestamp and the backup dates to copy.',
     )
-  const actual = await env.DB.prepare(
-    'SELECT created_at FROM sites WHERE id=?1 AND deleted_at IS NULL',
-  )
+  const actual = await env.DB.prepare('SELECT created_at FROM sites WHERE id=?1')
     .bind(site)
     .first('created_at')
-  if (actual !== created) throw new Error('The active site does not match the verified creation.')
+  if (actual !== created) throw new Error('The D1 site does not match the verified creation.')
   const results = []
   for (const date of dates) {
     const key = `backups/${site}/${date}.json`
     const source = await bucket.get(key)
     if (!source) throw new Error('Missing ' + key)
     const body = await source.text()
-    const backup = JSON.parse(body)
+    let backup
+    try {
+      backup = JSON.parse(body)
+    } catch {
+      throw new Error('Invalid JSON in ' + key)
+    }
     if (
       backup?.hollware !== 'backup/2' ||
       backup.site !== site ||
       typeof backup.at !== 'string' ||
       !backup.at.startsWith(date + 'T') ||
+      Number.isNaN(Date.parse(backup.at)) ||
       new Date(backup.at).toISOString() !== backup.at ||
       backup.at < created
     )
