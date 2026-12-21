@@ -1,88 +1,53 @@
 # AGENTS.md
 
-Hollware is an open-source headless CMS for the agent era, native to Cloudflare
-Workers. Agents write Markdown through MCP, contracts validate every write, SiteStores and
-D1 hold the data, and sites read published content over Workers RPC.
-Its look is the theme that the site and the admin share
-(`apps/web/app/assets/css/main.css`); how it speaks is in `apps/web/AGENTS.md`.
+Hollware is a Markdown CMS on Cloudflare Workers. Agents write through MCP, contracts
+validate writes and sites read published content over RPC. See `apps/web/AGENTS.md` for voice
+and `apps/web/app/assets/css/main.css` for the shared theme.
 
-This file orients. Rules live in tests, lint rules or types: if a test could hold
-a claim, the claim belongs in a test.
+Use the workspace `vp` via `pnpm exec` or a package script. Other versions can break the
+Cloudflare plugin. For supervised servers start the local binary directly. Avoid `pnpm dev`
+because pnpm 12 starts a new process group. Stopping the `vp dev` launcher leaves the listener alive. Stop the listener.
 
 ## Commands
 
-| Command                       | What it does                                                                               |
-| ----------------------------- | ------------------------------------------------------------------------------------------ |
-| `pnpm install`                | Install dependencies (pnpm version comes from `packageManager`)                            |
-| `vp check`                    | Format, lint and type-check the whole repo                                                 |
-| `vp test`                     | Run every test project; `vp test --project <name>` runs one                                |
-| `vp run -r build`             | Build every package                                                                        |
-| `vp run bench`                | Benchmark the Markdown pipeline: fails when a write takes over 3 ms of CPU at p95          |
-| `vp run check:budgets`        | Fails when the built Worker or its startup is over a ceiling of `budgets.json`             |
-| `vp run check:push`           | Check, test, bench, build, budgets, publint, types                                         |
-| `vp run check:local`          | Every check, on a clean tree; the pre-push hook signs the tree it and `vp run review` pass |
-| `vp run test:conformance`     | MCP conformance: the suite against `wrangler dev`, for both revisions                      |
-| `vp run test:acceptance`      | The acceptance suite of the stage, against the built playground and example site           |
-| `vp run e2e:admin`            | Admin in Chromium, virtual passkey and axe (`playwright install chromium` once)            |
-| `vp run e2e:install`          | `create-hollware` from this checkout, then MCP, publish and a read token                   |
-| `vp run e2e:upgrade`          | A project of 0.3.0 (`-- --from <version>`) from npm, moved in 1.15.0, then migrated here   |
-| `vp run e2e:integrations`     | The Nuxt, Astro and React Router examples over the built playground, previews too          |
-| `vp run eval:search`          | Search (`-- --hollware <url>`); MCP: `eval:mcp`, `eval:mcp:compat`                         |
-| `node scripts/api.ts --write` | Writes the public API, `api/`; `api-check.ts --against <ref>`: breaks                      |
+| Command                       | Purpose                                               |
+| ----------------------------- | ----------------------------------------------------- |
+| `pnpm install`                | Install the pinned workspace                          |
+| `vp check`                    | Format, lint and check types                          |
+| `vp test`                     | All projects or `vp test --project <name>`            |
+| `vp run -r build`             | Build all packages                                    |
+| `vp run bench`                | Markdown write CPU, p95 ≤ 3 ms                        |
+| `vp run check:budgets`        | Worker and admin limits in `budgets.json`             |
+| `vp run check:push`           | Check, test, bench, build, budgets, publint, types    |
+| `vp run check:local`          | Full pre-push checks on a clean tree                  |
+| `vp run test:conformance`     | Both MCP revisions against local Wrangler             |
+| `vp run test:acceptance`      | Acceptance against built Workers                      |
+| `vp run e2e:admin`            | Chromium, virtual passkey and axe                     |
+| `vp run e2e:install`          | Scaffold from this checkout, publish via MCP and read |
+| `vp run e2e:upgrade`          | Migrate npm 0.3.0 via 1.15.0 (`-- --from <version>`)  |
+| `vp run e2e:integrations`     | Nuxt, Astro and React Router including previews       |
+| `vp run eval:search`          | Evaluate search with `-- --hollware <url>`            |
+| `node scripts/api.ts --write` | Refresh `api/` after public changes                   |
 
-The mutation probe, `node scripts/break-line.ts --file <f> --find <s> --replace <s> -- <cmd>`,
-prints `CAUGHT`, `NOT CAUGHT` or `ERROR`. `node scripts/pre-push.ts --attest origin` runs
-`check:local` on HEAD, signs its tree and sends only the note: for a commit made elsewhere.
+The hook runs `vp run check:commit` before each commit. Install Chromium once with
+`playwright install chromium`. Run `vp run eval:mcp` and `vp run eval:mcp:compat` for MCP. Use
+`node scripts/api-check.ts --against <ref>` for breaks. The pre-push hook requires
+`vp run review` before signing. For commits made elsewhere,
+`node scripts/pre-push.ts --attest origin` checks HEAD and sends only the note.
 
-Always run the project-local `vp` (`pnpm exec` or package scripts). A
-global `vp` of another version breaks the Cloudflare plugin. Supervised servers are
-started with their local binary, never with `pnpm dev`: pnpm 12 runs scripts in a
-new process group, so the child outlives its supervisor.
+## Workers
 
-## Workers in this repo
-
-- The playground is a Hollware project (`apps/playground/src/index.ts` is `createHollware(config)`),
-  and `examples/worker-site` is the site that reads it over a service binding. The playground has
-  two test projects: `playground:workerd` (inside workerd, through `@cloudflare/vitest-plugin`) and
-  `playground:harness` (Node, wrangler's `createTestHarness` over the built Workers). Run both with
-  `pnpm --filter @hollware/playground run test`.
-- The tests of `packages/core` run in Node and again inside workerd (`core:workerd`), and
-  its `src` type-checks against the web platform only.
-- Tests that import from `vitest` or `cloudflare:test` are named `*.workerd.test.ts`.
-- `vp dev` starts through a launcher: stopping it leaves the dev server and
-  workerd running; stop the process that listens on the port.
-- `compatibility_date` must not be newer than the workerd that wrangler bundles.
-- Workers turn Node.js compatibility on by default from the 2026-08-04 compatibility date.
-  Every `wrangler.jsonc` here opts out with `no_nodejs_compat` and `no_nodejs_compat_v2`,
-  and Hollware's own set `send_metrics: false`.
-- The test runner of `@cloudflare/vitest-plugin` keeps Node.js compatibility on whatever
-  the flags say, so a workerd test never proves that code runs without Node.js; the
-  playground's harness test does, on the built Workers.
-- Harness tests reach Hollware at `http://localhost` and give the Worker that URL as
-  its `HOLLWARE_PUBLIC_URL`: the harness hands a Worker every URL as `http`, and the OAuth
-  server takes `http` only on a loopback host. Build the harness with `createPlaygroundHarness()`
-  from `apps/playground/test/harness/workers.ts`. Hollware is its primary Worker, so
-  `server.fetch('http://localhost/...')` carries the Host its guard compares; a request sent
-  straight to a Worker (`server.getWorker(name).fetch`) carries the harness's own Host, so only the
-  site is reached that way (`siteFetch`). Content is created as an agent creates it, through
-  `agentWith(...)` and MCP; the personal token that lets it in (`seedOwnerToken(...)`, in
-  `apps/playground/test/harness/support.ts`) is the one thing a test writes to D1 itself.
-- Cloudflare's `Service<...>` turns an RPC answer that holds `unknown` (frontmatter, a document)
-  into `never`: read a binding through `HollwareRpc` of `@hollware/server` (see
-  `examples/worker-site/src/env.ts`).
-- The `Probe` entrypoint of the playground (`apps/playground/src/probe.ts`) and of the example
-  (`examples/worker-site/src/probe.ts`), each bound to itself as `PROBE`, is how a Node.js test asks
-  a built Worker for its Node.js globals. It is no route, so the gateway's guard has no exception.
-- `budgets.json` holds the ceilings of the built playground Worker and of the admin, gzipped (a
-  write's CPU is `vp run bench`'s); raising one says why in its `reason`.
-  `scripts/check-budgets.ts` keeps `lazyPackages` and `lazySources` out of the startup modules
-  (read from the source maps), fails a startup over `startup.ms`, and logs the cost of a write.
-- The conformance Worker (`tests/conformance/worker`) runs under `wrangler dev`, never `vp dev`:
-  Vite's host check would answer first and hide a missing DNS-rebinding guard. The run resets
-  its local D1, seeds it with the CLI, and `check:local` runs it.
-- Test content is synthetic and shared: load it with `tests/fixtures/content.ts`, in Node
-  or workerd (`tests/fixtures/README.md`). Rows of a second site, to test that one site
-  cannot reach another, come from `packages/server/tests/support/sites.ts`.
+- Use `*.workerd.test.ts` for tests importing `vitest` or `cloudflare:test`. The Vitest plugin
+  enables Node compatibility. Verify the built Workers without it using
+  `pnpm --filter @hollware/playground run test`. See `apps/playground/AGENTS.md`.
+- Keep both Node compatibility opt-outs, Hollware metrics disabled and compatibility dates within
+  Wrangler's workerd version. For RPC results containing `unknown`, type the binding as
+  `HollwareRpc` (`examples/worker-site/src/env.ts`). `Service` can infer `never`.
+- Test content comes from `tests/fixtures/content.ts`, isolated sites from
+  `packages/server/tests/support/sites.ts`. Conformance uses `wrangler dev` so Vite cannot
+  mask DNS rebinding errors. It resets its local D1 and seeds it with the CLI.
+- A higher budget needs a reason. `scripts/check-budgets.ts` measures startup imports via
+  source maps, startup time and write cost.
 
 ## Layout
 
@@ -137,31 +102,18 @@ new process group, so the child outlives its supervisor.
 
 ## Test bar
 
-- For every test, name the production line that must change for it to fail. If
-  you can't, the test is tautological: strengthen it or delete it.
-- Expected values are literals or worked examples, never recomputed the way the
-  code computes them.
-- An assertion that only checks `toBeDefined()` or `toBeTruthy()` is not a test.
-- Mock only what you don't own. Your own modules and the database stay real (D1
-  runs in Miniflare).
-- Two tests killed by the same mutation are one test.
-- There is no coverage threshold. Mutations are the measure: break the line with
-  `scripts/break-line.ts` and expect `CAUGHT`, which means the command passes as it is and
-  fails with the line broken. Then read which test failed. `NOT CAUGHT` means nothing guards
-  the line. `ERROR` is no verdict: the command already fails, timed out or was interrupted.
-  Fix that and rerun.
-
-## Verification surface
-
-Every invariant this repository claims about itself is bound to a mechanism that
-fails when the claim stops being true. When a change adds a source of truth, an
-invariant or a convention, bind it to a test, a lint rule or a type in the same
-change, and record it: a guard gets its line in the registry of `tests/AGENTS.md`. Never weaken
-or delete a guard to make a change pass.
+- Identify the production line a test protects. If you cannot, strengthen or delete the test.
+  Use literal expectations or worked examples.
+  Definedness or truthiness alone proves nothing. Two tests killed by one mutation count as one.
+- Mock only what we do not own. Keep our modules and D1 (Miniflare) real.
+- Run `node scripts/break-line.ts --file <f> --find <s> --replace <s> -- <cmd>`.
+  Check which test failed. CAUGHT means the baseline passed and the mutation failed.
+  NOT CAUGHT means a missing guard. ERROR gives no verdict. Resolve baseline failures, timeouts or interruptions and rerun. No coverage target.
 
 ## Guards
 
-What each guard binds, and how to write one, is in `tests/AGENTS.md`. A new guard adds its line there.
+Bind every new invariant, convention or source of truth to a test, lint rule or type in the
+same change. Register guards in `tests/AGENTS.md`. Never weaken or delete one to pass.
 
 ## Updating dependencies
 

@@ -1,115 +1,76 @@
 # @hollware/server
 
-The Hollware Worker: one handler per operation spec of `packages/core`, and the adapters that
-serve them. Boundary rules for this package:
+`src/index.ts` imports `cloudflare:workers`. `src/compose.ts` resolves config at module load and
+builds MCP, HTTP and RPC once via `createHollwareWith(config, handlers, { clock })`.
+Invalid config throws ConfigError at load time (`tests/index.workerd.test.ts`). Type-check against the generated runtime without Node.
+Run `*.workerd.test.ts` in `server:workerd` with local D1 and SiteStores.
 
-- It owns the D1 migrations in `migrations/` and ships them (`files` in `package.json`).
-- A shipped migration is never edited or removed: fix forward.
-  The guard `shipped-migrations` compares `migrations/` with every `@hollware/server@*` tag.
-- `src/db/schema.ts` is D1's schema (`site-tables.ts`: a SiteStore's). To change it, edit it and run
-  `pnpm exec drizzle-kit generate --name <what>` here (`drizzle.config.ts`), then commit the SQL
-  and its snapshot in `migrations/meta`. `tests/migrations.test.ts` fails while the schema has a
-  change without its migration.
-- What drizzle-kit does not model (triggers) and every table rebuild go in a hand-written
-  migration, `drizzle-kit generate --custom --name <what>`, without the comment it writes.
-- D1 keeps foreign keys on: a migration cannot drop or rebuild a table that rows point at (D1
-  answers "internal error"). A column of such a table comes by `ADD COLUMN` without a CHECK, and
-  `entries` and `revisions` point at each other with no foreign key.
-- `revisions`, `revision_tags` and `publications` are append-only, through the triggers of
-  `SITE_BASELINE`. A rebuild of one creates its triggers again. A new column goes in its `_immutable` trigger or is listed as derived
-  in `tests/append-only.workerd.test.ts`, and a new unique key goes in its `_no_replace` trigger.
-- `src/ports.ts` is what the handlers need (`ContentStore`, `Clock`).
-  `src/ops/types.ts` pairs one handler with each spec of `@hollware/core`, by type.
-- `src/ops` has one module per operation and exports `handlers`. A handler imports the ports,
-  `@hollware/core` and its siblings, never `src/db`, `src/mcp` or a `cloudflare:` module
-  (`tests/ops/boundary.test.ts`), so an adapter can hand it any store. Adapters build the context; every store call takes
-  `context.site.key` and every read `context.view` (`tests/ops/isolation.workerd.test.ts`).
-- Every call of an operation (MCP, HTTP, HollwareOps, cron) crosses `src/boundary.ts`: authorize,
-  parse, invoke, check the output, audit; MCP's 403 scope challenge asks its `authorize`.
-- A draft is saved whatever its contracts say. Only a file the pipeline cannot store, a slug or
-  translation group another entry holds, and a row over SQLite's limit are `refused`, with
-  `contractsHash: ''`. `update_draft` and `publish` check the version first; `unchanged` writes
-  nothing. `publish` runs the pipeline and the contracts again in the publish phase, blocks on
-  errors, asks for every warning by contract and path, and records them
-  (`tests/ops/publishing.workerd.test.ts`, `tests/ops/flow.workerd.test.ts`).
-- `createHollware(config)` in `src/index.ts` is `createHollwareWith(config, handlers)`. The entry
-  imports `cloudflare:workers`, so whatever imports it runs in workerd
-  (`tests/index.workerd.test.ts`).
-- `src/db/` is the SQL of the store, run in the site's SiteStore. A write is one `db.batch`: the revision or
-  publication is inserted only while the entry is at `expectedVersion`, its tags only `WHERE
-  EXISTS` their revision, and the entry is updated with the same predicate and `RETURNING`; an
-  empty `RETURNING` is followed by one read that tells `conflict` from `not_found`
-  (`tests/db/append-revision.workerd.test.ts` pins the SQL of the batch).
-- Every method of the store takes the site first, and every statement carries `site_id`, follow-up
-  reads included (`tests/db/isolation.workerd.test.ts` runs every method against two seeded sites).
-- SQLite's limits are kept in code: a list is bound as JSON, by the megabyte (`src/db/lists.ts`), rows bind at
-  most 90 (`src/db/chunks.ts`), a compound `SELECT` has at most 5 terms, and a row is under
-  `MAX_ROW_BYTES`, refused as `too_large` before it is written: Miniflare does not enforce D1's 2 MB.
-- Listings read summaries (the revision's id, frontmatter and tags) from an index of `entries`
-  and sort nothing: the published view names the literal `'published'`; the cursor is the
-  row value `(sort key, id) < (?, ?)` (`tests/db/list-plans.workerd.test.ts` reads
-  `EXPLAIN QUERY PLAN`).
-- `tests/support/sites.ts` seeds a whole site with SQL, the same natural keys every time; the
-  tests that check one site cannot reach another seed two.
-- `src/mcp/annotations.ts` maps each effect to its MCP hints, and `src/limits.ts` holds the output
-  cap, the timeouts (10 s; 30 s for the open-world tools there) and the store's limits.
-- `src/auth` is what the gateway runs before the MCP endpoint, in this order:
-  `checkHostAndOrigin` (fails closed: no valid `HOLLWARE_PUBLIC_URL` is a 500; another Host or
-  Origin, port and scheme included, is a 403; `X-Forwarded-Host` counts for nothing),
-  `readBearerToken`, then `checkPersonalToken` on the `D1Database` binding, never a replica
-  session, so a revoked token stops at once. Hand its `touch` to `ctx.waitUntil`. A refused token
-  gets one answer whether it was unknown, expired or revoked: log the reason, never send it.
-  `ROLE_SCOPES` has a role per `members_role`; only `site:owner` parts an owner from an admin.
-- `src/oauth` is the OAuth server, built once per public URL: an
-  `OAuthAuthorizationServer` and an `OAuthResourceServer` each for `/mcp` and `/v1`. The resource
-  server validates a token by its shape: `hw_pat_…` goes to `checkPersonalToken`, anything else to
-  the authorization server, and either way the scopes are intersected with the user's role at that
-  request. `/authorize` is ours (`authorize.ts`): the session cookie, then a consent page that
-  offers only what the role allows. The admin is a registered public client, not a metadata
-  document, which needs an `https` URL the Worker fetches from itself. A validator never throws
-  to the library, which would answer a bare 503: it hands the error to the gateway, which throws
-  it into the error handler.
-- Reviews: `publish` without `content:publish` asks for a review (`src/db/reviews.ts`) of
-  `review_items`, one active per entry; a new revision of one cancels it in its batch.
-  `approve_review` publishes through `publish`, several in one batch.
-- Layouts are judged by the recipe each entry gets: a change is refused only for a break it adds;
-  older ones are `layoutWarnings` (`tests/ops/recipes.workerd.test.ts`).
-- Publications, approvals, activations, rollbacks and restores are written only at the
-  `sites.version` they were judged at (`basisGuards`).
-- Agents: `src/events/agents.ts` delivers a site's `agents` their events with an hour's grant
-  (`hw_agt_`, `src/auth/grant.ts`); an owner may give an agent member a lasting token, an author's scopes at most.
-- Drafts store and answer what `formatMarkdown` gives; `unchanged` compares that canonical form
-  (`tests/ops/drafts.workerd.test.ts`).
-- The trash: `delete_entry` sets `entries.deleted_at` on a draft; every read of the store leaves it
-  out but `listEntries` with `trashed`, and `create_draft` of its slug answers `in_trash`
-  (`tests/ops/trash.workerd.test.ts`).
-- SiteStore triggers refuse every write to an entry of an `archived` content version, as `archived`
-  (`tests/site/archived.workerd.test.ts`).
-- `src/identity` is the sign-in: passkeys, providers (`federation.ts`, `jwt.ts`), invitations and
-  sessions: `/setup`, `/signin`, the ceremonies, `/auth/federate/:provider` and its GET callback, and
-  `POST /authorize/signout`, below the one path the session cookie is sent to. Only a verified email
-  links, invites or provisions (`tests/identity/federation.workerd.test.ts`). A person manages their
-  passkeys, grants and sessions over `/v1/admin/account`; the last passkey goes only with an identity
-  left. `webauthn.ts` checks passkeys and takes any attestation unread.
-- `src/compose.ts`: `createHollwareWith(config, handlers, { clock? })` builds the Worker once,
-  when the user's module loads: it resolves the config (a broken one throws its `ConfigError`
-  there), builds the MCP endpoint, the gateway and the `Hollware` class. Every log line is one
-  JSON line through `console.log`.
-- `src/http` is the gateway, a Hono 5 app: a request id, then `checkHostAndOrigin` before every
-  route, then `GET /health`, `/mcp` and `/v1` behind their resource servers (401 with the
-  protected resource metadata before the endpoint, `touch` to `ctx.waitUntil`, a store on the
-  primary), the authorization server's routes, the identity pages and a JSON 404. What a route throws is a JSON 500 with the request id in its
-  fix, a `HollwareError` its code's status (`src/http/error-statuses.ts`); a D1 failure is never a 401. Hono 5's `onError` and `notFound` stay in `src/http/errors.ts`. A route's error reaches `onError` before any middleware around it, so a
-  route catches what it answers itself (`src/http/read-api.ts`).
-- `src/rpc`, what other Workers of the account call over a service binding: `src/rpc/AGENTS.md`.
-- `src/mcp` is the MCP adapter: `createMcpEndpoint` returns `{ fetch(request, call) }`, which
-  the gateway mounts at `/mcp` once per isolate, passing `{ principal, requestId, context }`.
-  It sets the view (`head`) and the client itself, answers errors as `{ code, message, fix }` without structured content (clients check
-  structured content against the output schema even with `isError`), and asks 2026 clients that
-  declared form elicitation to acknowledge the warnings of `publish` (MRTR). Do not read or
-  rewrite the body or the `Mcp-*` headers before it.
-- `src` type-checks with the Workers runtime types of `wrangler.jsonc`, without Node.js, alone.
-- `*.workerd.test.ts` run in `server:workerd`, on a local D1 and SiteStores; the rest in Node.
+## Operations
+
+- Pair each core spec with a handler in `src/ops` via `src/ops/types.ts`. Use `src/ports.ts`,
+  core and siblings only. Adapters supply the context. Pass the site key to every store call
+  and the view to every read. See `tests/ops/boundary.test.ts` and `tests/ops/isolation.workerd.test.ts`.
+- MCP, HTTP, HollwareOps and cron go through `src/boundary.ts` for authorization, input,
+  invocation, output and audit. MCP uses the same authorization for scope challenges.
+- Store canonical Markdown. Save drafts despite contract errors. Refuse unstoreable input,
+  occupied slugs or translation groups and oversized rows with an empty contractsHash.
+  Check versions first. An unchanged draft writes nothing. See `tests/ops/drafts.workerd.test.ts`.
+- Publishing runs the pipeline again, blocks errors and requires confirmation before recording each warning by contract
+  and path. Without publish scope, request review. A new revision cancels the entry's
+  active review in the same batch. Approvals use publish in one batch.
+- Refuse only new layout breaks. Report older ones as layoutWarnings. Judge publications,
+  approvals, activations, rollbacks and restores at the guarded site version (`basisGuards`).
+- Draft deletion marks deleted_at. Only explicit trash listings include these entries.
+  Reusing a trashed slug returns in_trash. Triggers return archived for writes to archived content versions.
+
+## Storage
+
+- D1 schema lives in `src/db/schema.ts`, SiteStore schema in `src/db/site-tables.ts`.
+  Never edit or remove a shipped migration. From this package run
+  `pnpm exec drizzle-kit generate --name <what>` and commit SQL and snapshot.
+  Use `--custom` for triggers and rebuilds. Remove generated comments.
+- `tests/migrations.test.ts` detects missing migrations. D1 enforces foreign keys
+  and reports “internal error” on rebuilding a referenced table. Add columns to referenced tables without CHECK instead of
+  rebuilding. Entries and revisions refer to each other without a foreign key.
+- Recreate SITE_BASELINE triggers on rebuild. Revisions, tags and publications are append-only.
+  Include new columns in _immutable or list derived ones in `tests/append-only.workerd.test.ts`.
+  Extend _no_replace for new unique keys.
+- Site is the first store argument. Include site_id on every statement, including follow-ups.
+  In one batch gate inserts and update on expectedVersion and tags on revision existence.
+  If RETURNING is empty, read once to distinguish conflict from absence.
+  See `tests/db/append-revision.workerd.test.ts` and `tests/db/isolation.workerd.test.ts`.
+- Use `src/db/lists.ts` for JSON lists, `src/db/chunks.ts` for the 90-binding limit and at
+  most five terms per compound SELECT. Reject rows above MAX_ROW_BYTES before writing.
+  Miniflare misses D1's 2 MB limit.
+- Avoid sort steps. Read indexed summaries with literal 'published' and keyset cursors (sort key, id).
+  Check query plans in `tests/db/list-plans.workerd.test.ts`.
+
+## Adapters and identity
+
+- `src/http` assigns request IDs and checks Host and Origin before every route. Ignore
+  forwarded hosts. Missing or invalid public URL is 500. Wrong origin or host,
+  including scheme or port, is 403.
+  Hono runs `src/http/errors.ts` before surrounding middleware. Catch route-specific
+  answers in the route. Use `src/http/error-statuses.ts` and include request IDs in fixes.
+  A database failure is never a 401. Log one JSON object per line.
+- `src/auth` runs checkHostAndOrigin, readBearerToken then checkPersonalToken for
+  hw_pat_ tokens on primary D1. Other tokens go to the authorization server. Schedule touch with waitUntil.
+  Log refusal reasons privately and return one response for all invalid tokens.
+  Intersect scopes with current membership via ROLE_SCOPES. Only site:owner separates owners from admins.
+- `src/oauth` builds one authorization server per public URL with separate resource servers
+  for MCP and v1. Send validation failures through the gateway to avoid a generic 503.
+  Authorize by session cookie and role-limited consent. The admin is a registered public
+  client to avoid fetching its own HTTPS metadata.
+- `src/identity` owns passkeys, sign-in, setup, invitations, federation and sessions.
+  Keep sign-out under the cookie path. Only verified email links, invites or provisions.
+  Removing the last passkey requires another identity. Attestation is ignored.
+- `src/mcp` sets head view and client. Keep request bodies and Mcp-* headers intact.
+  Return errors as code, message and fix without structured content.
+  Clients validate structured content against outputSchema even on isError. Use form elicitation
+  for publish warnings with capable 2026 clients. See `src/mcp/annotations.ts` for hints,
+  `src/limits.ts` for caps and timeouts and `src/rpc/AGENTS.md` for service bindings.
+- `src/events/agents.ts` grants an hour per delivery. Owners can issue lasting agent tokens
+  with at most author scopes.
 
 ## Decisions
 

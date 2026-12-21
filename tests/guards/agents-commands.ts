@@ -30,6 +30,23 @@ export function commandsOf(text: string): { command: string; line: number }[] {
   return found
 }
 
+export function checkTaskList(docs: readonly TextFile[], tasks: ReadonlySet<string>): Violation[] {
+  const root = docs.find((doc) => doc.path === 'AGENTS.md')
+  const listed = new Set(
+    commandsOf(root?.text ?? '').flatMap(({ command }) => {
+      const words = command.replace(/^pnpm exec (?=vp )/, '').split(/\s+/)
+      return words[0] === 'vp' && words[1] === 'run' ? [vpRunTask(words.slice(2))] : []
+    }),
+  )
+  return [...tasks]
+    .filter((task) => !listed.has(task))
+    .map((task) => ({
+      rule: 'agents-commands/unlisted-task',
+      file: 'AGENTS.md',
+      message: `add \`vp run ${task}\` to the root instructions`,
+    }))
+}
+
 export function checkAgentsCommands(input: AgentsCommandsInput): Violation[] {
   const violations: Violation[] = []
   const everyScript = new Set(input.packages.flatMap((candidate) => [...candidate.scripts]))
