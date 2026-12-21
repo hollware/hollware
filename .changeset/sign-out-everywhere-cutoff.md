@@ -1,6 +1,6 @@
 ---
-'@hollware/server': patch
-'@hollware/admin': patch
+'@hollware/server': minor
+'@hollware/admin': minor
 ---
 
 Signing out everywhere ends earlier admin sessions and stops their renewals and scheduled writes. Other connected apps retain their grants. If KV is unavailable during migration, requests with older unclassified grants can fail temporarily. Retry after recovery. Hollware records admin clients in D1 and clears closed grants in bounded background batches.
