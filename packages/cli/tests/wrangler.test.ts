@@ -1,10 +1,16 @@
-import { chmodSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vite-plus/test'
 
 import { CliError } from '../src/errors.ts'
-import { createWranglerRunner, failureReason, findWrangler, stripAnsi } from '../src/wrangler.ts'
-import { tempDirs } from './support/project.ts'
+import {
+  createProjectWranglerRunner,
+  createWranglerRunner,
+  failureReason,
+  findWrangler,
+  stripAnsi,
+} from '../src/wrangler.ts'
+import { CLOUDFLARE_CONFIG, tempDirs } from './support/project.ts'
 
 const temp = tempDirs()
 
@@ -79,6 +85,68 @@ describe('createWranglerRunner', () => {
         `wrangler is not installed in ${project} or any directory above it. Install it in the project (for example "pnpm add -D wrangler") and run hollware from the project directory.`,
       ),
     )
+  })
+})
+
+describe('createProjectWranglerRunner', () => {
+  const ECHO = 'for arg in "$@"; do echo "$arg"; done; echo "env:${CLOUDFLARE_ENV:-none}"'
+
+  it('hands wrangler the config derived from cloudflare.config.ts, and the state of vp dev on local commands', async () => {
+    const project = temp.make({ 'cloudflare.config.ts': CLOUDFLARE_CONFIG })
+    withWrangler(project, ECHO)
+    const run = createProjectWranglerRunner(project, () => undefined, { PATH: '/usr/bin:/bin' })
+
+    const local = await run(['d1', 'migrations', 'list', 'DB', '--local'])
+    const remote = await run(['secret', 'list'])
+
+    expect(local.stdout.split('\n')).toEqual([
+      'd1',
+      'migrations',
+      'list',
+      'DB',
+      '--local',
+      '--config',
+      join(project, '.wrangler', 'hollware', 'wrangler.local.json'),
+      '--persist-to',
+      join(project, '.cloudflare', 'state'),
+      'env:none',
+      '',
+    ])
+    expect(remote.stdout.split('\n')).toEqual([
+      'secret',
+      'list',
+      '--config',
+      join(project, '.wrangler', 'hollware', 'wrangler.json'),
+      'env:none',
+      '',
+    ])
+  })
+
+  it('derives the config of the mode it is asked for when it runs, not when it is made', async () => {
+    const project = temp.make({
+      'cloudflare.config.ts': CLOUDFLARE_CONFIG.replace(
+        "    name: 'my-hollware',",
+        "    name: mode === 'staging' ? 'my-hollware-staging' : 'my-hollware',",
+      )
+        .replace('defineConfig({\n', 'defineConfig(({ mode }) => ({\n')
+        .replace(/\}\)\n$/, '}))\n'),
+    })
+    withWrangler(project, ECHO)
+    let mode: string | undefined
+    const run = createProjectWranglerRunner(project, () => mode, { PATH: '/usr/bin:/bin' })
+    mode = 'staging'
+    await run(['whoami'])
+    const derived: unknown = JSON.parse(
+      readFileSync(join(project, '.wrangler', 'hollware', 'wrangler.json'), 'utf8'),
+    )
+    expect(derived).toMatchObject({ name: 'my-hollware-staging' })
+  })
+
+  it('runs wrangler as it is in a project without cloudflare.config.ts', async () => {
+    const project = temp.make()
+    withWrangler(project, ECHO)
+    const run = createProjectWranglerRunner(project, () => undefined, { PATH: '/usr/bin:/bin' })
+    expect((await run(['whoami', '--local'])).stdout).toBe('whoami\n--local\nenv:none\n')
   })
 })
 

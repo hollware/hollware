@@ -15,7 +15,7 @@ export function checkWranglerDates(input: WranglerDatesInput): Violation[] {
       rule: 'wrangler-dates/format',
       file: path,
       message:
-        'Worker configs are wrangler.jsonc only: the compatibility date of any other format is not checked',
+        'Worker configs are cloudflare.config.ts, or wrangler.jsonc where Nitro builds the Worker: the compatibility date of any other format is not checked',
     })
   }
   for (const config of input.configs) {

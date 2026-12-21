@@ -102,21 +102,23 @@ async function main(): Promise<void> {
     }
 
     step('The project passes its own checks, as it was made')
-    for (const script of ['check', 'test', 'types:check']) {
+    for (const script of ['check', 'test', 'types']) {
       process.stdout.write(await run(pm, ['run', script], project, env))
     }
 
-    step('Its tests pass once wrangler.jsonc names a public URL, as after a deploy')
-    const config = join(project, 'wrangler.jsonc')
+    step('Its tests pass once cloudflare.config.ts names a public URL, as after a deploy')
+    const config = join(project, 'cloudflare.config.ts')
     const local = readFileSync(config, 'utf8')
     writeFileSync(
       config,
       local.replace(
-        '"HOLLWARE_PUBLIC_URL": "http://localhost:5199"',
-        '"HOLLWARE_PUBLIC_URL": "https://cms.example.com"',
+        "HOLLWARE_PUBLIC_URL: bindings.text('http://localhost:5199')",
+        "HOLLWARE_PUBLIC_URL: bindings.text('https://cms.example.com')",
       ),
     )
-    if (readFileSync(config, 'utf8') === local) fail('wrangler.jsonc has no localhost public URL')
+    if (readFileSync(config, 'utf8') === local) {
+      fail('cloudflare.config.ts has no localhost public URL')
+    }
     process.stdout.write(await run(pm, ['run', 'test'], project, env))
 
     step('The dev server')

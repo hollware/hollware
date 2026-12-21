@@ -35,13 +35,15 @@ describe('the plan of a deployment', () => {
     ])
   })
 
-  it('builds and migrates each Worker in its own environment, and probes what it deployed', () => {
+  it('builds and migrates each Worker in its own environment, deploys its build with cf, and probes what it deployed', () => {
     for (const target of ['staging', 'production'] as const) {
       const environment = target === 'staging' ? 'staging' : 'demo'
-      const cms = planOf(target).steps.filter(
-        (step) => step.cwd === 'apps/playground' && step.env !== undefined,
-      )
-      expect(cms.map((step) => step.env?.['CLOUDFLARE_ENV'])).toEqual([environment, environment])
+      const cms = planOf(target).steps.filter((step) => step.cwd === 'apps/playground')
+      expect(cms.map((step) => step.command)).toEqual([
+        ['./node_modules/.bin/vp', 'build', '--mode', environment],
+        ['node', '../../packages/cli/src/index.ts', '--mode', environment, 'migrate', '--remote'],
+        ['./node_modules/.bin/cf', 'deploy', '--prebuilt'],
+      ])
     }
     expect(planOf('production').probes).toContain('https://hollware.com/')
     expect(planOf('production').probes).toContain('https://cms.demo.hollware.com/admin/')
@@ -151,6 +153,7 @@ describe('the Cloudflare token', () => {
       CLOUDFLARE_ACCOUNT_ID: 'acct',
       PATH: '/bin',
       WRANGLER_SEND_METRICS: 'false',
+      CF_SEND_TELEMETRY: 'false',
     })
   })
 })

@@ -10,7 +10,7 @@ import { CliError, UsageError } from './errors.ts'
 import { printable } from './format.ts'
 import type { Io } from './io.ts'
 import { readVersion } from './version.ts'
-import { createVpRunner, createWranglerRunner } from './wrangler.ts'
+import { createCfRunner, createProjectWranglerRunner, createVpRunner } from './wrangler.ts'
 
 export type { Io } from './io.ts'
 export type { RunWrangler, WranglerResult } from './wrangler.ts'
@@ -25,6 +25,10 @@ const COMMANDS = [
   { name: 'migrate', summary: 'Apply D1 migrations' },
   { name: 'deploy', summary: 'Deploy to Cloudflare and migrate the remote database' },
   { name: 'doctor', summary: 'Check the project, its bindings, its database and its owner' },
+  {
+    name: 'convert-config',
+    summary: 'Convert wrangler.jsonc to cloudflare.config.ts, for @cloudflare/vite-plugin 2',
+  },
   { name: 'token', summary: 'Create, list and revoke personal tokens' },
   { name: 'invite', summary: 'Invite a person to the admin, as an editor or an author' },
   { name: 'agent', summary: 'Add, list and remove the agent members of a site' },
@@ -51,12 +55,13 @@ const USAGE = [
   ...COMMANDS.map(({ name, summary }) => `  ${name.padEnd(NAME_WIDTH)}  ${summary}`),
   '',
   'Options:',
-  '  --help     Show this help',
-  '  --version  Print the version',
+  '  --mode <mode>  Read cloudflare.config.ts in this mode, as vp build --mode builds it',
+  '  --help         Show this help',
+  '  --version      Print the version',
   '',
   'Run "hollware <command> --help" for the options of a command.',
   'init, dev, migrate, deploy, doctor, token, invite and agent work on the project in the current',
-  'directory, through its wrangler.',
+  'directory: they read its cloudflare.config.ts and run its wrangler.',
 ].join('\n')
 
 const SUBCOMMANDS: Readonly<Record<string, readonly string[]>> = {
@@ -72,7 +77,16 @@ const SUBCOMMANDS: Readonly<Record<string, readonly string[]>> = {
  * anything else is a bug, which escapes.
  */
 export async function main(argv: string[], io: Io): Promise<number> {
-  const [first, ...rest] = argv
+  const moded = argv[0] === '--mode' || argv[0]?.startsWith('--mode=') === true
+  if (moded) {
+    const mode = argv[0] === '--mode' ? argv[1] : argv[0]?.slice('--mode='.length)
+    if (mode === undefined || !/^[\w-]+$/.test(mode)) {
+      io.err(`hollware: --mode names a mode of cloudflare.config.ts, such as staging\n\n${USAGE}`)
+      return 1
+    }
+    io.mode = mode
+  }
+  const [first, ...rest] = moded ? argv.slice(argv[0] === '--mode' ? 2 : 1) : argv
   if (first === undefined || first === '--help') {
     io.out(USAGE)
     return 0
@@ -89,6 +103,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
       'migrate',
       'deploy',
       'doctor',
+      'convert-config',
       'token',
       'invite',
       'agent',
@@ -129,6 +144,8 @@ async function run(command: string, args: string[], io: Io): Promise<number> {
       return (await import('./commands/deploy.ts')).deploy(args, io)
     case 'doctor':
       return (await import('./commands/doctor.ts')).doctor(args, io)
+    case 'convert-config':
+      return (await import('./commands/convert-config.ts')).convertConfig(args, io)
     case 'token':
       return (await import('./commands/token.ts')).token(args, io)
     case 'invite':
@@ -169,18 +186,21 @@ async function readStdin(): Promise<string | undefined> {
 
 function processIo(): Io {
   const cwd = process.cwd()
-  return {
+  const io: Io = {
+    mode: undefined,
     out: (message) => process.stdout.write(`${message}\n`),
     err: (message) => process.stderr.write(`${message}\n`),
     cwd,
     now: () => new Date(),
     randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)),
     readStdin,
-    wrangler: createWranglerRunner(cwd),
+    wrangler: createProjectWranglerRunner(cwd, () => io.mode),
     vp: createVpRunner(cwd),
+    cf: createCfRunner(cwd),
     tempDir: () => mkdtempSync(join(tmpdir(), 'hollware-')),
     dev: processDevHost(),
   }
+  return io
 }
 
 function processDevHost(): DevHost {

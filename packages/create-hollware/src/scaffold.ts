@@ -247,11 +247,10 @@ export function writeProject(io: Io, target: string, choices: Choices): void {
     ['"name": "my-hollware"', `"name": ${JSON.stringify(choices.name)}`],
     [`"${VERSION_PLACEHOLDER}"`, JSON.stringify(io.version)],
   ])
-  replaceIn(join(target, 'wrangler.jsonc'), [
-    ['"name": "my-hollware"', `"name": "${choices.name}"`],
-    ['"database_name": "my-hollware"', `"database_name": "${choices.name}"`],
-    ['"bucket_name": "my-hollware-media"', `"bucket_name": "${choices.name}-media"`],
-    ['"bucket_name": "my-hollware-backups"', `"bucket_name": "${choices.name}-backups"`],
+  replaceIn(join(target, 'cloudflare.config.ts'), [
+    ["'my-hollware'", `'${choices.name}'`],
+    ["'my-hollware-media'", `'${choices.name}-media'`],
+    ["'my-hollware-backups'", `'${choices.name}-backups'`],
     ['hollware-events', `${choices.name}-events`],
   ])
   for (const file of ['README.md']) {
@@ -427,6 +426,7 @@ export async function create(argv: readonly string[], io: Io): Promise<number> {
       '',
       ...secretLines(choices),
       'The admin is at http://localhost:5199/admin/. To deploy, log in to Cloudflare and run:',
+      `  ${choices.pm} exec cf auth login`,
       `  ${choices.pm} exec wrangler login`,
       `  ${choices.pm} run deploy`,
       'The README says the rest.',

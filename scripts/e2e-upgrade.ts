@@ -170,6 +170,33 @@ async function waitForTheMove(hollware: string, project: string, env: NodeJS.Pro
   fail('the site did not move to its SiteStore within 30 runs of the cron')
 }
 
+const STARTER_FILES = ['vite.config.ts', 'vitest.config.ts', 'tsconfig.json', 'src/env.d.ts']
+
+function takeTheTools(project: string, version: string): void {
+  const template = starterTemplate(ROOT)
+  for (const path of STARTER_FILES) {
+    const content = template.get(path) ?? fail(`the starter has no ${path}`)
+    mkdirSync(dirname(join(project, path)), { recursive: true })
+    writeFileSync(join(project, path), content)
+  }
+  writeFileSync(join(project, '.gitignore'), template.get('gitignore') ?? fail('no gitignore'))
+  rmSync(join(project, 'worker-configuration.d.ts'), { force: true })
+  const starter: Manifest & { scripts: Record<string, string> } = JSON.parse(
+    template.get('package.json') ?? fail('the starter has no package.json'),
+  )
+  const manifest: Manifest & { scripts?: Record<string, string> } = JSON.parse(
+    readFileSync(join(project, 'package.json'), 'utf8'),
+  )
+  manifest.scripts = starter.scripts
+  manifest.devDependencies = Object.fromEntries(
+    Object.entries(starter.devDependencies).map(([name, spec]) => [
+      name,
+      spec === VERSION_PLACEHOLDER ? version : spec,
+    ]),
+  )
+  writeFileSync(join(project, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`)
+}
+
 function upgrade(project: string, version: string): void {
   const manifest: Manifest = JSON.parse(readFileSync(join(project, 'package.json'), 'utf8'))
   for (const deps of [manifest.dependencies, manifest.devDependencies]) {
@@ -261,9 +288,18 @@ async function main(): Promise<void> {
       stopDev = undefined
     }
 
-    step(`The upgrade to ${version}`)
+    step(`The upgrade to ${version}, with the tools of its starter and cloudflare.config.ts`)
     upgrade(project, version)
+    takeTheTools(project, version)
     await run('npm', ['install'], project, env)
+    const converted = await run(hollware, ['convert-config'], project, env)
+    process.stdout.write(converted)
+    if (!converted.startsWith('Wrote cloudflare.config.ts from wrangler.jsonc')) {
+      fail(`convert-config printed: ${converted}`)
+    }
+    if (!converted.includes('The local database DB keeps its content')) {
+      fail('convert-config did not keep the local database of the project')
+    }
     await migrated(
       hollware,
       project,

@@ -6,6 +6,7 @@ import { checkWorkerBuild, type WorkerPlugin } from '../guards/worker-build.ts'
 import { describeViolations, type TextFile } from '../guards/types.ts'
 import { file } from '../support/fixtures.ts'
 import { readText, REPO_ROOT } from '../support/repo.ts'
+import { wranglerViewOf } from '../support/worker-configs.ts'
 
 const read = (path: string) => file(path, readText(path))
 
@@ -65,11 +66,12 @@ const withGroups = (replaced: unknown[]): WorkerPlugin => {
 }
 
 describe('worker build', () => {
-  it('the playground and the starter build their Worker with the plugin whose chunks budgets.json measures', () => {
+  it('the playground and the starter build their Worker with the plugin whose chunks budgets.json measures', async () => {
+    const conformance = 'tests/conformance/worker/cloudflare.config.ts'
     const violations = checkWorkerBuild({
       playground: read('apps/playground/vite.config.ts'),
       starter: read('templates/starter/vite.config.ts'),
-      conformance: read('tests/conformance/worker/wrangler.jsonc'),
+      conformance: file(conformance, await wranglerViewOf(conformance)),
       plugin: real(),
     })
     expect(describeViolations(violations)).toEqual([])

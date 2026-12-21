@@ -5,13 +5,8 @@ import type {
   EntryOrder,
   FieldFilter,
 } from '@hollware/core'
-import {
-  createClient,
-  type ContentVersionOption,
-  type HollwareReader,
-  type NavigationGroup,
-  type SiteMenu,
-} from './index.ts'
+import { createClient } from './client.ts'
+import type { ContentVersionOption, HollwareReader, NavigationGroup, SiteMenu } from './index.ts'
 import {
   candidateReader,
   previewSessionOf,

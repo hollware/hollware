@@ -10,10 +10,10 @@ function, and it imports nothing of Cloudflare.
 npm install @hollware/react
 ```
 
-On Cloudflare, bind the Hollware Worker in the site's `wrangler.jsonc`:
+On Cloudflare, bind the Hollware Worker in the env of the site's `cloudflare.config.ts`:
 
-```jsonc
-"services": [{ "binding": "HOLLWARE", "service": "my-hollware", "entrypoint": "Hollware" }]
+```ts
+HOLLWARE: bindings.worker({ worker: 'my-hollware', exportName: 'Hollware' }),
 ```
 
 ## React Router

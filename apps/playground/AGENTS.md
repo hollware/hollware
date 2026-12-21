@@ -1,10 +1,10 @@
 # apps/playground
 
-The playground runs locally and in the tests; `env.demo` and `env.staging` of `wrangler.jsonc` are
-the deployments `scripts/deploy.ts` builds with `CLOUDFLARE_ENV`.
+The playground runs locally and in the tests; the modes `demo` and `staging` of `cloudflare.config.ts`
+are the deployments `scripts/deploy.ts` builds with `vp build --mode` and uploads with `cf deploy`.
 
-- Bindings do not inherit into an environment: a binding added at the top is named again in
-  `env.demo` and `env.staging`.
+- Each mode returns its whole Worker: a binding added to the default one is named again in `demo`
+  and `staging`.
 - A Vectorize index serves one embedding model: another `HOLLWARE_EMBEDDING_MODEL` is another index,
   named after the model.
 - The agents of `examples/agents-worker` have no cron trigger: Hollware's own cron wakes them
@@ -15,7 +15,8 @@ the deployments `scripts/deploy.ts` builds with `CLOUDFLARE_ENV`.
 ## Built Workers
 
 - `playground:workerd` uses the Vitest plugin. `playground:harness` uses Wrangler's
-  `createTestHarness` from Node against the build. Its global setup builds the Workers.
+  `createTestHarness` from Node against the build. Its global setup builds the Workers and writes
+  each one's Wrangler config from its Build Output (`scripts/build-output.ts`).
 - Use `createPlaygroundHarness()` in `test/harness/workers.ts`. The primary Worker expects
   `http://localhost` as both Host origin and public URL. The harness uses HTTP and OAuth
   accepts it only on loopback. Use `server.fetch` for Hollware and `siteFetch` for the site.

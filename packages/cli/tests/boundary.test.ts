@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vite-plus/test'
 
 import { d1, fakeWrangler } from './support/fake-wrangler.ts'
 import { run } from './support/io.ts'
-import { tempDirs, WRANGLER_JSONC } from './support/project.ts'
+import { tempDirs, CLOUDFLARE_CONFIG } from './support/project.ts'
 import { startStub, type StubServer } from './support/stub-hollware.ts'
 
 const SRC = fileURLToPath(new URL('../src', import.meta.url))
@@ -69,7 +69,7 @@ describe('the CLI never loads hollware.config.ts', () => {
 
   it('in any command of a project that has one', async () => {
     const cwd = temp.make({
-      'wrangler.jsonc': WRANGLER_JSONC,
+      'cloudflare.config.ts': CLOUDFLARE_CONFIG,
       'hollware.config.ts':
         "import { writeFileSync } from 'node:fs'\nwriteFileSync(new URL('./loaded.marker', import.meta.url), 'loaded')\nexport default {}\n",
       'content/blog/en/a.md': '---\ntitle: A\n---\n\n# A\n',

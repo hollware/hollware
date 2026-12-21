@@ -4,6 +4,7 @@
     "analytics",
     "backup",
     "changeset",
+    "convert-config",
     "deploy",
     "dev",
     "doctor",
@@ -93,6 +94,16 @@
         },
         "url": {
           "type": "string"
+        }
+      }
+    ],
+    "convert-config": [
+      {
+        "dry-run": {
+          "type": "boolean"
+        },
+        "help": {
+          "type": "boolean"
         }
       }
     ],

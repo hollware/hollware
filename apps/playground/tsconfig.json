@@ -3,7 +3,7 @@
   "compilerOptions": {
     "module": "esnext",
     "moduleResolution": "bundler",
-    "types": ["./worker-configuration.d.ts", "@cloudflare/vitest-plugin/types"]
+    "types": ["./.cloudflare/types/index.d.ts", "@cloudflare/vitest-plugin/types"]
   },
-  "include": ["worker-configuration.d.ts", "hollware.config.ts", "src", "test/workerd"]
+  "include": [".cloudflare/types/index.d.ts", "hollware.config.ts", "src", "test/workerd"]
 }

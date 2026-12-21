@@ -25,12 +25,12 @@ export const MCP_CONFIG_USAGE = [
   '',
   'Options:',
   '  --client <client>     claude-code (default), cursor, vscode or json',
-  '  --url <url>           The public URL of Hollware (default: HOLLWARE_PUBLIC_URL of wrangler.jsonc)',
+  '  --url <url>           The public URL of Hollware (default: HOLLWARE_PUBLIC_URL of cloudflare.config.ts)',
   `  --token-file <path>   The file that holds the token, for the note on setting ${TOKEN_VARIABLE}`,
   '  --help                Show this help',
 ].join('\n')
 
-export function mcpConfig(argv: readonly string[], io: Io): number {
+export async function mcpConfig(argv: readonly string[], io: Io): Promise<number> {
   const { values } = parseFlags({
     args: [...argv],
     allowPositionals: false,
@@ -46,10 +46,10 @@ export function mcpConfig(argv: readonly string[], io: Io): number {
     return 0
   }
   const client = clientOf(values.client)
-  const url = publicUrlOf(io.cwd, values.url)
+  const url = await publicUrlOf(io, values.url)
   if (url === undefined) {
     throw new UsageError(
-      '--url is required here: the project has no HOLLWARE_PUBLIC_URL in its wrangler.jsonc to read it from.',
+      '--url is required here: the project has no HOLLWARE_PUBLIC_URL in its cloudflare.config.ts to read it from.',
     )
   }
   io.out(client === 'claude-code' ? claudeAddLine(url) : mcpJson(client, url))

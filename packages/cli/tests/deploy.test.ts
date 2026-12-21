@@ -10,43 +10,32 @@ import {
   withPublicUrl,
   workersDevUrlOf,
 } from '../src/commands/deploy.ts'
+import type { Io, RunWrangler } from '../src/index.ts'
 import { d1, failed, fakeWrangler, ok, type FakeWrangler } from './support/fake-wrangler.ts'
-import type { RunWrangler } from '../src/index.ts'
 import { run } from './support/io.ts'
 import { tempDirs } from './support/project.ts'
 
 const temp = tempDirs()
 
-function wranglerJsonc(url: string): string {
-  return `{
-  "name": "my-hollware",
-  "vars": {
-    // The only Host and Origin the Worker answers.
-    "HOLLWARE_PUBLIC_URL": "${url}",
-  },
-  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
-  "d1_databases": [{ "binding": "DB", "database_name": "my-hollware" }],
-}
-`
-}
+function config(url: string, domain?: string): string {
+  return `import { bindings, defineConfig } from 'cf/config'
 
-function routedJsonc(url: string, host: string): string {
-  return `{
-  "name": "my-hollware",
-  // The custom domain of the Worker: Cloudflare makes its DNS record and its certificate.
-  "routes": [{ "pattern": "${host}", "custom_domain": true }],
-  "vars": {
-    // The only Host and Origin the Worker answers.
-    "HOLLWARE_PUBLIC_URL": "${url}",
+export default defineConfig({
+  worker: {
+    name: 'my-hollware',
+${domain === undefined ? '' : `    domains: ['${domain}'],\n`}    compatibilityDate: '2026-10-06',
+    env: {
+      // The only Host and Origin the Worker answers.
+      HOLLWARE_PUBLIC_URL: bindings.text('${url}'),
+      OAUTH_KV: bindings.kv(),
+      DB: bindings.d1({ name: 'my-hollware' }),
+    },
   },
-  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
-  "d1_databases": [{ "binding": "DB", "database_name": "my-hollware" }],
-}
+})
 `
 }
 
 const DEPLOYED = [
-  'Total Upload: 1226.60 KiB / gzip: 364.94 KiB',
   'Uploaded my-hollware (4.12 sec)',
   'Deployed my-hollware triggers (1.02 sec)',
   '  \u001B[36mhttps://my-hollware.ada.workers.dev\u001B[39m',
@@ -57,40 +46,59 @@ const LIST_ALL_PENDING =
 const APPLIED = '🚣 10 commands executed successfully.\n'
 const NO_SECRETS = '[]'
 const HAS_MASTER = '[{"name":"HOLLWARE_SECRET","type":"secret_text"}]'
+const NONE_PENDING = '✅ No migrations to apply!'
+const BUILT = ok('✓ built in 98ms')
 
-function setup(wrangler: FakeWrangler, url: string) {
-  const cwd = temp.make({ 'wrangler.jsonc': wranglerJsonc(url) })
+function tools(fake: FakeWrangler): Pick<Io, 'wrangler' | 'cf' | 'vp'> {
+  const prefixed =
+    (name: string): RunWrangler =>
+    (args) =>
+      fake.run([name, ...args])
+  return { wrangler: fake.run, cf: prefixed('cf'), vp: prefixed('vp') }
+}
+
+function project(files: Record<string, string>) {
+  return temp.make({ 'vite.config.ts': 'export default {}\n', ...files })
+}
+
+function setup(fake: FakeWrangler, url: string, overrides: Partial<Io> = {}) {
+  const cwd = project({ 'cloudflare.config.ts': config(url) })
   const scratch = temp.make({})
   return {
     cwd,
     scratch,
-    config: () => readFileSync(join(cwd, 'wrangler.jsonc'), 'utf8'),
-    run: (argv: string[]) => run(argv, { cwd, wrangler: wrangler.run, tempDir: () => scratch }),
+    config: () => readFileSync(join(cwd, 'cloudflare.config.ts'), 'utf8'),
+    run: (argv: string[]) =>
+      run(argv, { cwd, ...tools(fake), tempDir: () => scratch, ...overrides }),
   }
 }
 
 describe('hollware deploy', () => {
-  it('deploys, sets the workers.dev URL, deploys again and migrates', async () => {
-    const wrangler = fakeWrangler(
-      ok(DEPLOYED),
-      ok(DEPLOYED),
+  it('builds, deploys with cf, sets the workers.dev URL, deploys again and migrates', async () => {
+    const fake = fakeWrangler(
+      BUILT,
+      { code: 0, stdout: '', stderr: DEPLOYED },
+      BUILT,
+      { code: 0, stdout: '', stderr: DEPLOYED },
       ok(NO_SECRETS),
       ok('✨ Success! Uploaded 1 secret.'),
       ok(LIST_ALL_PENDING),
       ok(APPLIED),
       d1([]),
     )
-    const project = setup(wrangler, 'http://localhost:5199')
+    const deploy = setup(fake, 'http://localhost:5199')
 
-    const { code, out, err } = await project.run(['deploy'])
+    const { code, out, err } = await deploy.run(['deploy'])
 
     expect(err).toEqual([])
     expect(code).toBe(0)
-    expect(wrangler.calls.map((call) => call.args)).toEqual([
-      ['deploy'],
-      ['deploy'],
+    expect(fake.calls.map((call) => call.args)).toEqual([
+      ['vp', 'build'],
+      ['cf', 'deploy', '--prebuilt'],
+      ['vp', 'build'],
+      ['cf', 'deploy', '--prebuilt'],
       ['secret', 'list'],
-      ['secret', 'bulk', join(project.scratch, 'secrets.json')],
+      ['secret', 'bulk', join(deploy.scratch, 'secrets.json')],
       ['d1', 'migrations', 'list', 'DB', '--remote'],
       ['d1', 'migrations', 'apply', 'DB', '--remote'],
       [
@@ -103,10 +111,10 @@ describe('hollware deploy', () => {
         "SELECT user_id AS id, site_id AS site FROM members WHERE role = 'owner' ORDER BY created_at, user_id",
       ],
     ])
-    expect(project.config()).toBe(wranglerJsonc('https://my-hollware.ada.workers.dev'))
+    expect(deploy.config()).toBe(config('https://my-hollware.ada.workers.dev'))
     expect(out).toEqual([
-      'Deploying with wrangler ...',
-      'Set HOLLWARE_PUBLIC_URL to https://my-hollware.ada.workers.dev in wrangler.jsonc. Deploying again with it ...',
+      'Deploying with cf ...',
+      'Set HOLLWARE_PUBLIC_URL to https://my-hollware.ada.workers.dev in cloudflare.config.ts. Deploying again with it ...',
       'Made HOLLWARE_SECRET, which seals the secrets Hollware makes, such as those of webhooks.',
       'Applied 1 migration to the remote database "DB":\n  0000_init.sql',
       [
@@ -115,7 +123,7 @@ describe('hollware deploy', () => {
         '  MCP    https://my-hollware.ada.workers.dev/mcp',
         '  Admin  https://my-hollware.ada.workers.dev/admin/',
         '',
-        'Commit wrangler.jsonc: it holds the public URL of the Worker.',
+        'Commit cloudflare.config.ts: it holds the public URL of the Worker.',
         '',
         'Next: create your site and its owner in the remote database. It prints a token for your',
         'agents and a link to set up your passkey; shape the site in the admin afterwards:',
@@ -126,8 +134,10 @@ describe('hollware deploy', () => {
 
   it('hands wrangler the master secret in a file only its owner reads, then deletes it', async () => {
     let handed: { content: string; mode: number } | undefined
-    const wrangler = fakeWrangler(
+    const fake = fakeWrangler(
+      BUILT,
       ok(DEPLOYED),
+      BUILT,
       ok(DEPLOYED),
       ok(NO_SECRETS),
       (call) => {
@@ -139,39 +149,34 @@ describe('hollware deploy', () => {
       ok(APPLIED),
       d1([]),
     )
-    const project = setup(wrangler, 'http://localhost:5199')
+    const deploy = setup(fake, 'http://localhost:5199')
 
-    const { code } = await project.run(['deploy'])
+    const { code } = await deploy.run(['deploy'])
 
     expect(code).toBe(0)
     expect(handed).toEqual({
       content: JSON.stringify({ HOLLWARE_SECRET: '01'.repeat(32) }),
       mode: 0o600,
     })
-    expect(existsSync(join(project.scratch, 'secrets.json'))).toBe(false)
+    expect(existsSync(join(deploy.scratch, 'secrets.json'))).toBe(false)
   })
 
   it('keeps a public URL that is not localhost, and deploys once', async () => {
-    const wrangler = fakeWrangler(
-      ok('✅ No migrations to apply!'),
-      ok('✅ No migrations to apply!'),
+    const fake = fakeWrangler(
+      ok(NONE_PENDING),
+      ok(NONE_PENDING),
+      BUILT,
       ok(DEPLOYED),
       ok(HAS_MASTER),
       d1([{ id: 'usr_1', site: 'blog' }]),
     )
-    const project = setup(wrangler, 'https://my-hollware.ada.workers.dev')
+    const deploy = setup(fake, 'https://my-hollware.ada.workers.dev')
 
-    const { code, out } = await project.run(['deploy'])
+    const { code, out } = await deploy.run(['deploy'])
 
     expect(code).toBe(0)
-    expect(wrangler.calls.map((call) => call.args[0])).toEqual([
-      'd1',
-      'd1',
-      'deploy',
-      'secret',
-      'd1',
-    ])
-    expect(project.config()).toBe(wranglerJsonc('https://my-hollware.ada.workers.dev'))
+    expect(fake.calls.map((call) => call.args[0])).toEqual(['d1', 'd1', 'vp', 'cf', 'secret', 'd1'])
+    expect(deploy.config()).toBe(config('https://my-hollware.ada.workers.dev'))
     expect(out.at(-1)).toBe(
       [
         'Hollware is live at https://my-hollware.ada.workers.dev.',
@@ -179,60 +184,64 @@ describe('hollware deploy', () => {
         '  MCP    https://my-hollware.ada.workers.dev/mcp',
         '  Admin  https://my-hollware.ada.workers.dev/admin/',
         '',
-        'Commit wrangler.jsonc: it holds the public URL of the Worker.',
+        'Commit cloudflare.config.ts: it holds the public URL of the Worker.',
       ].join('\n'),
     )
   })
 
   it('migrates a database it deployed before, before the new Worker', async () => {
-    const wrangler = fakeWrangler(
+    const fake = fakeWrangler(
       ok(LIST_ALL_PENDING),
       ok(LIST_ALL_PENDING),
       ok(APPLIED),
+      BUILT,
       ok(DEPLOYED),
       ok(HAS_MASTER),
       d1([{ id: 'usr_1' }]),
     )
-    const project = setup(wrangler, 'https://cms.example.com')
+    const deploy = setup(fake, 'https://cms.example.com')
     writeFileSync(
-      join(project.cwd, 'wrangler.jsonc'),
-      routedJsonc('https://cms.example.com', 'cms.example.com'),
+      join(deploy.cwd, 'cloudflare.config.ts'),
+      config('https://cms.example.com', 'cms.example.com'),
     )
 
-    const { code, out } = await project.run(['deploy'])
+    const { code, out } = await deploy.run(['deploy'])
 
     expect(code).toBe(0)
-    expect(wrangler.calls.map((call) => call.args.slice(0, 3))).toEqual([
+    expect(fake.calls.map((call) => call.args.slice(0, 3))).toEqual([
       ['d1', 'migrations', 'list'],
       ['d1', 'migrations', 'list'],
       ['d1', 'migrations', 'apply'],
-      ['deploy'],
+      ['vp', 'build'],
+      ['cf', 'deploy', '--prebuilt'],
       ['secret', 'list'],
       ['d1', 'execute', 'DB'],
     ])
     expect(out.slice(0, 2)).toEqual([
       'Applied 1 migration to the remote database "DB":\n  0000_init.sql',
-      'Deploying with wrangler ...',
+      'Deploying with cf ...',
     ])
   })
 
   it('migrates after the deploy when wrangler finds no database yet', async () => {
-    const wrangler = fakeWrangler(
+    const fake = fakeWrangler(
       failed("✘ [ERROR] Couldn't find a D1 DB with the name or binding 'DB'.\n"),
+      BUILT,
       ok(DEPLOYED),
       ok(HAS_MASTER),
       ok(LIST_ALL_PENDING),
       ok(APPLIED),
       d1([]),
     )
-    const project = setup(wrangler, 'https://my-hollware.ada.workers.dev')
+    const deploy = setup(fake, 'https://my-hollware.ada.workers.dev')
 
-    const { code } = await project.run(['deploy'])
+    const { code } = await deploy.run(['deploy'])
 
     expect(code).toBe(0)
-    expect(wrangler.calls.map((call) => call.args.slice(0, 3))).toEqual([
+    expect(fake.calls.map((call) => call.args.slice(0, 3))).toEqual([
       ['d1', 'migrations', 'list'],
-      ['deploy'],
+      ['vp', 'build'],
+      ['cf', 'deploy', '--prebuilt'],
       ['secret', 'list'],
       ['d1', 'migrations', 'list'],
       ['d1', 'migrations', 'apply'],
@@ -241,113 +250,138 @@ describe('hollware deploy', () => {
   })
 
   it('serves a domain of its own from --url, as its origin, with one deploy', async () => {
-    const wrangler = fakeWrangler(
-      ok(DEPLOYED),
-      ok(HAS_MASTER),
-      ok('✅ No migrations to apply!'),
-      d1([{ id: 'usr_1' }]),
-    )
-    const project = setup(wrangler, 'http://localhost:5199')
+    const fake = fakeWrangler(BUILT, ok(DEPLOYED), ok(HAS_MASTER), ok(NONE_PENDING), d1([]))
+    const deploy = setup(fake, 'http://localhost:5199')
 
-    const { code, out } = await project.run(['deploy', '--url', 'https://cms.example.com/admin/'])
+    const { code, out } = await deploy.run(['deploy', '--url', 'https://cms.example.com/admin/'])
 
     expect(code).toBe(0)
-    expect(wrangler.calls.map((call) => call.args[0])).toEqual(['deploy', 'secret', 'd1', 'd1'])
-    expect(project.config()).toBe(routedJsonc('https://cms.example.com', 'cms.example.com'))
+    expect(fake.calls.map((call) => call.args[0])).toEqual(['vp', 'cf', 'secret', 'd1', 'd1'])
+    expect(deploy.config()).toBe(config('https://cms.example.com', 'cms.example.com'))
     expect(out[0]).toBe(
-      'Serving the Worker at cms.example.com: set HOLLWARE_PUBLIC_URL and its route in wrangler.jsonc.',
+      'Serving the Worker at cms.example.com: set HOLLWARE_PUBLIC_URL and its domain in cloudflare.config.ts.',
     )
   })
 
-  it('writes the types again when it rewrites wrangler.jsonc, before it deploys', async () => {
-    const wrangler = fakeWrangler(
-      ok('✨ Types written to worker-configuration.d.ts'),
+  it('builds and reads the config in the mode --mode names', async () => {
+    const fake = fakeWrangler(
+      ok(NONE_PENDING),
+      ok(NONE_PENDING),
+      BUILT,
       ok(DEPLOYED),
       ok(HAS_MASTER),
-      ok('✅ No migrations to apply!'),
       d1([{ id: 'usr_1' }]),
     )
-    const project = setup(wrangler, 'http://localhost:5199')
-    writeFileSync(join(project.cwd, 'worker-configuration.d.ts'), '// old types\n')
+    const cwd = project({
+      'cloudflare.config.ts': config('http://localhost:5199')
+        .replace(
+          "bindings.text('http://localhost:5199')",
+          "bindings.text(mode === 'staging' ? 'https://staging.example.workers.dev' : 'http://localhost:5199')",
+        )
+        .replace('defineConfig({\n', 'defineConfig(({ mode }) => ({\n')
+        .replace(/\}\)\n$/, '}))\n'),
+    })
 
-    const { code, out } = await project.run(['deploy', '--url', 'https://cms.example.com'])
+    const { code } = await run(['--mode', 'staging', 'deploy'], { cwd, ...tools(fake) })
 
     expect(code).toBe(0)
-    expect(wrangler.calls.map((call) => call.args[0])).toEqual([
-      'types',
-      'deploy',
-      'secret',
-      'd1',
-      'd1',
+    expect(fake.calls.slice(2, 4).map((call) => call.args)).toEqual([
+      ['vp', 'build', '--mode', 'staging'],
+      ['cf', 'deploy', '--prebuilt'],
     ])
-    expect(out[1]).toBe('Wrote worker-configuration.d.ts again, for the new wrangler.jsonc.')
   })
 
-  it('leaves routes of its own as they are, and says which route is missing', async () => {
-    const wrangler = fakeWrangler(
-      ok('✅ No migrations to apply!'),
-      ok('✅ No migrations to apply!'),
+  it('leaves domains of its own as they are, and says which domain is missing', async () => {
+    const fake = fakeWrangler(
+      ok(NONE_PENDING),
+      ok(NONE_PENDING),
+      BUILT,
       ok(DEPLOYED),
       ok(HAS_MASTER),
       d1([{ id: 'usr_1' }]),
     )
-    const project = setup(wrangler, 'https://cms.example.com')
-    const own = project
-      .config()
-      .replace(
-        '  "vars"',
-        '  "routes": [{ "pattern": "example.com/*", "zone_name": "example.com" }],\n  "vars"',
-      )
-    writeFileSync(join(project.cwd, 'wrangler.jsonc'), own)
+    const deploy = setup(fake, 'https://cms.example.com')
+    const own = config('https://cms.example.com', 'example.com')
+    writeFileSync(join(deploy.cwd, 'cloudflare.config.ts'), own)
 
-    const { code, out } = await project.run(['deploy'])
+    const { code, out } = await deploy.run(['deploy'])
 
     expect(code).toBe(0)
-    expect(project.config()).toBe(own)
+    expect(deploy.config()).toBe(own)
     expect(out[0]).toBe(
-      'wrangler.jsonc has routes of its own and none for cms.example.com: add { "pattern": "cms.example.com", "custom_domain": true } to them.',
+      "cloudflare.config.ts has domains of its own and none for cms.example.com: add 'cms.example.com' to them.",
     )
+  })
+
+  it('says nothing of a domain the config lists already', async () => {
+    const fake = fakeWrangler(
+      ok(NONE_PENDING),
+      ok(NONE_PENDING),
+      BUILT,
+      ok(DEPLOYED),
+      ok(HAS_MASTER),
+      d1([{ id: 'usr_1' }]),
+    )
+    const deploy = setup(fake, 'https://cms.example.com')
+    writeFileSync(
+      join(deploy.cwd, 'cloudflare.config.ts'),
+      config('https://cms.example.com', 'cms.example.com'),
+    )
+
+    const { code, out } = await deploy.run(['deploy'])
+
+    expect(code).toBe(0)
+    expect(out.slice(0, 2)).toEqual([
+      'No pending migrations on the remote database "DB".',
+      'Deploying with cf ...',
+    ])
   })
 
   it('creates a dead-letter queue that does not exist yet, before the deploy, and leaves one that does', async () => {
-    const migrated = [ok('✅ No migrations to apply!'), ok('✅ No migrations to apply!')]
-    const wrangler = fakeWrangler(
+    const migrated = [ok(NONE_PENDING), ok(NONE_PENDING)]
+    const fake = fakeWrangler(
       ...migrated,
       failed('Queue "my-hollware-events-dlq" does not exist.'),
       ok('Created queue my-hollware-events-dlq.'),
+      BUILT,
       ok(DEPLOYED),
       ok(HAS_MASTER),
       d1([]),
     )
-    const cwd = temp.make({
-      'wrangler.jsonc': wranglerJsonc('https://my-hollware.ada.workers.dev').replace(
-        '  "kv_namespaces"',
-        `  "queues": {
-    "producers": [{ "binding": "EVENTS", "queue": "my-hollware-events" }],
-    "consumers": [
-      { "queue": "my-hollware-events", "max_retries": 5, "dead_letter_queue": "my-hollware-events-dlq" },
-      { "queue": "my-hollware-events-dlq" },
+    const cwd = project({
+      'cloudflare.config.ts': config('https://my-hollware.ada.workers.dev')
+        .replace(
+          "import { bindings, defineConfig } from 'cf/config'",
+          "import { bindings, defineConfig, triggers } from 'cf/config'",
+        )
+        .replace(
+          "    compatibilityDate: '2026-10-06',\n",
+          `    compatibilityDate: '2026-10-06',
+    triggers: [
+      triggers.queue({ name: 'my-hollware-events', maxRetries: 5, deadLetterQueue: 'my-hollware-events-dlq' }),
+      triggers.queue({ name: 'my-hollware-events-dlq' }),
     ],
-  },
-  "kv_namespaces"`,
-      ),
+`,
+        ),
     })
     const again = fakeWrangler(
       ...migrated,
       ok('my-hollware-events-dlq'),
+      BUILT,
       ok(DEPLOYED),
       ok(HAS_MASTER),
       d1([]),
     )
 
-    const first = await run(['deploy'], { cwd, wrangler: wrangler.run, tempDir: () => cwd })
-    const second = await run(['deploy'], { cwd, wrangler: again.run, tempDir: () => cwd })
+    const first = await run(['deploy'], { cwd, ...tools(fake), tempDir: () => cwd })
+    const second = await run(['deploy'], { cwd, ...tools(again), tempDir: () => cwd })
 
     expect(first.code).toBe(0)
-    expect(wrangler.calls.slice(2, 5).map((call) => call.args)).toEqual([
+    expect(fake.calls.slice(2, 6).map((call) => call.args)).toEqual([
       ['queues', 'info', 'my-hollware-events-dlq'],
       ['queues', 'create', 'my-hollware-events-dlq'],
-      ['deploy'],
+      ['vp', 'build'],
+      ['cf', 'deploy', '--prebuilt'],
     ])
     expect(first.out).toContain(
       'Created the queue my-hollware-events-dlq, where the events that failed every retry wait.',
@@ -355,7 +389,7 @@ describe('hollware deploy', () => {
     expect(second.code).toBe(0)
     expect(again.calls.slice(2, 4).map((call) => call.args)).toEqual([
       ['queues', 'info', 'my-hollware-events-dlq'],
-      ['deploy'],
+      ['vp', 'build'],
     ])
   })
 
@@ -379,46 +413,77 @@ describe('hollware deploy', () => {
     ]).toEqual([[], [], []])
   })
 
-  it('stops when wrangler cannot deploy, and migrates nothing', async () => {
-    const wrangler = fakeWrangler(failed('✘ [ERROR] Not logged in.\n'))
-    const project = setup(wrangler, 'http://localhost:5199')
+  it('stops when cf cannot deploy, and migrates nothing', async () => {
+    const fake = fakeWrangler(
+      BUILT,
+      failed(
+        'Uploading ...\n{"error":{"kind":"authentication","message":"Not logged in: run cf auth login."}}\n',
+      ),
+    )
+    const deploy = setup(fake, 'http://localhost:5199')
 
-    const { code, err } = await project.run(['deploy'])
+    const { code, err } = await deploy.run(['deploy'])
 
     expect(code).toBe(1)
     expect(err).toEqual([
-      'hollware deploy: wrangler could not deploy: Not logged in. Is wrangler logged in ("wrangler login")?',
+      'hollware deploy: cf could not deploy: Not logged in: run cf auth login. Are cf and wrangler logged in ("cf auth login", "wrangler login"), or is CLOUDFLARE_API_TOKEN set?',
     ])
-    expect(wrangler.calls).toHaveLength(1)
+    expect(fake.calls).toHaveLength(2)
   })
 
   it('says the whole reason, and nothing of logging in when that is not it', async () => {
-    const wrangler = fakeWrangler(
+    const fake = fakeWrangler(
+      BUILT,
       failed(
-        '✘ [ERROR] Found both a user configuration file at "wrangler.jsonc"\n  and a deploy configuration file at "../.wrangler/deploy/config.json".\n',
+        '{"error":{"kind":"command","message":"No Build Output was found.\\nBuild first."}}\n',
       ),
     )
-    const project = setup(wrangler, 'http://localhost:5199')
+    const deploy = setup(fake, 'http://localhost:5199')
 
-    const { code, err } = await project.run(['deploy'])
+    const { code, err } = await deploy.run(['deploy'])
 
     expect(code).toBe(1)
     expect(err).toEqual([
-      'hollware deploy: wrangler could not deploy: Found both a user configuration file at "wrangler.jsonc" and a deploy configuration file at "../.wrangler/deploy/config.json".',
+      'hollware deploy: cf could not deploy: No Build Output was found. Build first.',
     ])
   })
 
   it('stops when it can tell no public URL', async () => {
-    const wrangler = fakeWrangler(ok('Uploaded my-hollware (4.12 sec)'))
-    const project = setup(wrangler, 'http://localhost:5199')
+    const fake = fakeWrangler(BUILT, ok('Uploaded my-hollware (4.12 sec)'))
+    const deploy = setup(fake, 'http://localhost:5199')
 
-    const { code, err } = await project.run(['deploy'])
+    const { code, err } = await deploy.run(['deploy'])
 
     expect(code).toBe(1)
     expect(err).toEqual([
-      'hollware deploy: wrangler deployed the Worker but printed no workers.dev URL. Run "hollware deploy --url <the public URL of the Worker>".',
+      'hollware deploy: cf deployed the Worker but printed no workers.dev URL. Run "hollware deploy --url <the public URL of the Worker>".',
     ])
-    expect(project.config()).toBe(wranglerJsonc('http://localhost:5199'))
+    expect(deploy.config()).toBe(config('http://localhost:5199'))
+  })
+
+  it('needs cloudflare.config.ts, and says how to convert a wrangler.jsonc', async () => {
+    const cwd = temp.make({ 'wrangler.jsonc': '{ "name": "x" }', 'vite.config.ts': '' })
+
+    const { code, err } = await run(['deploy'], { cwd, ...tools(fakeWrangler()) })
+
+    expect(code).toBe(1)
+    expect(err).toEqual([
+      `hollware deploy: ${cwd} has wrangler.jsonc but no cloudflare.config.ts: Hollware 3 reads cloudflare.config.ts, as @cloudflare/vite-plugin 2 does. Run "hollware convert-config" to convert it.`,
+    ])
+  })
+
+  it('deploys only the build of a Vite project', async () => {
+    const fake = fakeWrangler(ok(NONE_PENDING), ok(NONE_PENDING))
+    const cwd = temp.make({
+      'cloudflare.config.ts': config('https://cms.example.com', 'cms.example.com'),
+    })
+
+    const { code, err } = await run(['deploy'], { cwd, ...tools(fake) })
+
+    expect(code).toBe(1)
+    expect(err).toEqual([
+      'hollware deploy: the project has no vite.config.ts to build it with vp: cf deploys the build of @cloudflare/vite-plugin.',
+    ])
   })
 })
 
@@ -429,13 +494,25 @@ describe('the helpers of deploy', () => {
     expect(workersDevUrlOf('Uploaded my-hollware')).toBe(undefined)
   })
 
-  it('changes the one value of the public URL, and refuses a config without it', () => {
-    expect(withPublicUrl(wranglerJsonc('http://localhost:5199'), 'https://a.example')).toBe(
-      wranglerJsonc('https://a.example'),
+  it('changes the one value of the public URL, and refuses a config without it or with several', () => {
+    expect(withPublicUrl(config('http://localhost:5199'), 'https://a.example')).toBe(
+      config('https://a.example'),
     )
-    expect(() => withPublicUrl('{ "name": "x" }', 'https://a.example')).toThrow(
-      'wrangler.jsonc has no "HOLLWARE_PUBLIC_URL" in "vars".',
+    expect(
+      withPublicUrl(
+        'HOLLWARE_PUBLIC_URL: bindings.text( "http://localhost:5199" ),',
+        "https://it's.example",
+      ),
+    ).toBe("HOLLWARE_PUBLIC_URL: bindings.text( 'https://it\\'s.example' ),")
+    expect(() => withPublicUrl("worker: { name: 'x' }", 'https://a.example')).toThrow(
+      "cloudflare.config.ts has no HOLLWARE_PUBLIC_URL: bindings.text('<url>') in the env of its worker.",
     )
+    expect(() =>
+      withPublicUrl(
+        "HOLLWARE_PUBLIC_URL: bindings.text('a'), HOLLWARE_PUBLIC_URL: bindings.text('b')",
+        'https://a.example',
+      ),
+    ).toThrow('cloudflare.config.ts sets HOLLWARE_PUBLIC_URL 2 times (one for each mode?)')
   })
 
   it('tells a domain of its own from this machine and workers.dev', () => {
@@ -460,84 +537,66 @@ describe('the helpers of deploy', () => {
     ])
   })
 
-  it('adds the route once, and refuses a config whose name it cannot find', () => {
-    const routed = withCustomDomain(wranglerJsonc('https://cms.example.com'), 'cms.example.com')
-    expect(routed).toBe(routedJsonc('https://cms.example.com', 'cms.example.com'))
+  it('adds the domain once, after the name of the worker, and refuses a config whose name it cannot find', () => {
+    const routed = withCustomDomain(config('https://cms.example.com'), 'cms.example.com')
+    expect(routed).toBe(config('https://cms.example.com', 'cms.example.com'))
     expect(withCustomDomain(routed, 'other.example.com')).toBe(routed)
-    expect(() => withCustomDomain('{ "name": "x" }', 'cms.example.com')).toThrow(
-      'wrangler.jsonc has no "name" at its top.',
+    expect(() => withCustomDomain("worker: { name: 'x' }", 'cms.example.com')).toThrow(
+      "cloudflare.config.ts names no worker on a line of its own. Add domains: ['cms.example.com'] to its worker.",
     )
+  })
+
+  it('builds only a project with a Vite config', () => {
+    expect(buildsWithVite(temp.make({ 'vite.config.ts': '' }))).toBe(true)
+    expect(buildsWithVite(temp.make({ 'vite.config.mjs': '' }))).toBe(true)
+    expect(buildsWithVite(temp.make({ 'cloudflare.config.ts': '' }))).toBe(false)
   })
 })
 
 describe('hollware deploy, in a project that builds with Vite', () => {
-  function viteProject(url: string) {
-    return temp.make({
-      'wrangler.jsonc': wranglerJsonc(url),
-      'vite.config.ts': 'export default {}\n',
-    })
-  }
-
-  function recording(wrangler: FakeWrangler, built: (args: readonly string[]) => number) {
-    const order: string[] = []
-    const vp: RunWrangler = (args) => {
-      order.push(`vp ${args.join(' ')}`)
-      const code = built(args)
-      return Promise.resolve(
-        code === 0 ? ok() : failed('✘ [ERROR] Could not resolve "./src/worker.ts"', '', code),
-      )
-    }
-    const wranglerRun: RunWrangler = (args) => {
-      order.push(`wrangler ${args.join(' ')}`)
-      return wrangler.run(args)
-    }
-    return { order, vp, wrangler: wranglerRun }
-  }
-
-  it('builds before each deploy, so dist/ never holds an older Worker', async () => {
-    const wrangler = fakeWrangler(
+  it('builds before each deploy, so the Build Output never holds an older Worker', async () => {
+    const fake = fakeWrangler(
+      BUILT,
       ok(DEPLOYED),
+      BUILT,
       ok(DEPLOYED),
       ok(HAS_MASTER),
       ok(LIST_ALL_PENDING),
       ok(APPLIED),
       d1([{ id: 'usr_1', site: 'blog' }]),
     )
-    const cwd = viteProject('http://localhost:5199')
-    const io = recording(wrangler, () => 0)
+    const deploy = setup(fake, 'http://localhost:5199')
 
-    const { code, err } = await run(['deploy'], { cwd, wrangler: io.wrangler, vp: io.vp })
+    const { code, err } = await deploy.run(['deploy'])
 
     expect(err).toEqual([])
     expect(code).toBe(0)
-    expect(io.order.slice(0, 4)).toEqual([
+    expect(fake.calls.slice(0, 4).map((call) => call.args.join(' '))).toEqual([
       'vp build',
-      'wrangler deploy',
+      'cf deploy --prebuilt',
       'vp build',
-      'wrangler deploy',
+      'cf deploy --prebuilt',
     ])
   })
 
   it('deploys nothing when the build fails', async () => {
-    const wrangler = fakeWrangler(
-      ok('✅ No migrations to apply!'),
-      ok('✅ No migrations to apply!'),
+    const fake = fakeWrangler(
+      ok(NONE_PENDING),
+      ok(NONE_PENDING),
+      failed('✘ [ERROR] Could not resolve "./src/worker.ts"'),
     )
-    const cwd = viteProject('https://cms.example.com')
-    const io = recording(wrangler, () => 1)
+    const deploy = setup(fake, 'https://cms.example.com')
+    writeFileSync(
+      join(deploy.cwd, 'cloudflare.config.ts'),
+      config('https://cms.example.com', 'cms.example.com'),
+    )
 
-    const { code, err } = await run(['deploy'], { cwd, wrangler: io.wrangler, vp: io.vp })
+    const { code, err } = await deploy.run(['deploy'])
 
     expect(code).toBe(1)
-    expect(err.join('\n')).toContain(
-      'vp could not build the Worker: Could not resolve "./src/worker.ts"',
-    )
-    expect(io.order.filter((call) => call.startsWith('wrangler deploy'))).toEqual([])
-  })
-
-  it('builds only a project with a Vite config', () => {
-    expect(buildsWithVite(temp.make({ 'vite.config.ts': '' }))).toBe(true)
-    expect(buildsWithVite(temp.make({ 'vite.config.mjs': '' }))).toBe(true)
-    expect(buildsWithVite(temp.make({ 'wrangler.jsonc': '{}' }))).toBe(false)
+    expect(err).toEqual([
+      'hollware deploy: vp could not build the Worker: Could not resolve "./src/worker.ts"',
+    ])
+    expect(fake.calls.map((call) => call.args[0])).toEqual(['d1', 'd1', 'vp'])
   })
 })

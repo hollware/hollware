@@ -20,7 +20,7 @@ export const MIGRATE_USAGE = [
   '  --local            Use the local database (the default)',
   '  --remote           Use the database in Cloudflare, after a backup in .wrangler/hollware-backups',
   '  --check            Only list the pending migrations; exit with code 1 when there are some',
-  '  --database <name>  The D1 database, by name or binding (default: the binding "DB" of wrangler.jsonc)',
+  '  --database <name>  The D1 database, by name or binding (default: the binding "DB" of cloudflare.config.ts)',
   '  --help             Show this help',
 ].join('\n')
 
@@ -45,7 +45,7 @@ export async function migrate(argv: readonly string[], io: Io): Promise<number> 
     return 0
   }
   const target = chooseTarget(values)
-  const database = resolveDatabase(io.cwd, values.database)
+  const database = await resolveDatabase(io, values.database)
   const where = describeDatabase(target, database)
 
   const listed = await io.wrangler(['d1', 'migrations', 'list', database, `--${target}`])

@@ -115,7 +115,7 @@ export function checkWorkerBuild(input: {
     violations.push({
       rule: 'worker-build/conformance-as-deployed',
       file: conformance.path,
-      message: `Give the conformance Worker \`"alias": ${JSON.stringify(SHIMS)}\`, and no other alias: the suite runs against the MCP SDK as a project deploys it, with the JSON Schema validator of @hollware/server/mcp-shims and no OpenTelemetry API.`,
+      message: `Give the conformance Worker \`alias: ${JSON.stringify(SHIMS)}\` in its wrangler.config.ts, and no other alias: the suite runs against the MCP SDK as a project deploys it, with the JSON Schema validator of @hollware/server/mcp-shims and no OpenTelemetry API.`,
     })
   }
   return violations

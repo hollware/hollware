@@ -20,14 +20,17 @@ describe('the template of create-hollware', () => {
     })
     expect(readText('.gitignore').split('\n')).toContain('packages/create-hollware/template/')
     expect(
-      [...template.keys()].filter((path) => /^(node_modules|dist|\.wrangler)\//.test(path)),
+      [...template.keys()].filter((path) =>
+        /^(node_modules|dist|\.wrangler|\.cloudflare)\//.test(path),
+      ),
     ).toEqual([])
     expect([...template.keys()]).toEqual(
       expect.arrayContaining([
         'gitignore',
         'package.json',
         'tsconfig.json',
-        'wrangler.jsonc',
+        'cloudflare.config.ts',
+        'src/env.d.ts',
         'AGENTS.md',
       ]),
     )

@@ -30,6 +30,7 @@ dist-ssr
 .mcp.json
 
 .wrangler/
+.cloudflare/
 .dev.vars*
 !.dev.vars.example
 

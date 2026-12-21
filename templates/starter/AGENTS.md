@@ -14,7 +14,7 @@ the Worker.
   `@hollware/server/otel-shims` for the OpenTelemetry API it calls only when told to.
 - Content is never edited in files here. Write it through the MCP tools (`create_draft`,
   `update_draft`, `validate`, `publish`) of the Hollware at `HOLLWARE_PUBLIC_URL` + `/mcp`.
-- Run `pnpm test` and `pnpm exec wrangler types --check` after a change of `wrangler.jsonc`, and `pnpm exec hollware doctor` when something does not work.
+- Run `pnpm test` and `pnpm exec cf workers types && pnpm exec vp check` after a change of `cloudflare.config.ts`, and `pnpm exec hollware doctor` when something does not work. The types of the bindings are generated, not committed, in .cloudflare/types; `src/env.d.ts` types `SITES`.
 - To update Hollware, move `hollware`, `@hollware/core`, `@hollware/server` and `@hollware/admin`
   to one new version together, as exact versions
   (`pnpm add -E hollware@X @hollware/core@X @hollware/server@X @hollware/admin@X`), read its
@@ -22,13 +22,15 @@ the Worker.
   (`--no-install --no-git`): take its tool versions and the changes to files of the project. Run
   `pnpm exec hollware migrate --local` and `pnpm test`, then `pnpm exec hollware deploy`: it applies
   the new migrations to the remote database, then deploys the Worker. Migrations only move forward;
-  content stays as it is. Guide: https://hollware.com/docs/upgrade/
+  content stays as it is. A project that still has a `wrangler.jsonc` converts it first with
+  `pnpm exec hollware convert-config`. Guide: https://hollware.com/docs/upgrade/
 - Never commit a token. `hollware init` and `hollware token create` print one once.
 - Docs: https://hollware.com
 
-## wrangler.jsonc
+## cloudflare.config.ts
 
-`pnpm exec hollware doctor` checks each of these and says the fix.
+`pnpm exec hollware doctor` checks each of these and says the fix. `@cloudflare/vite-plugin` reads
+this file and no Wrangler config; `hollware` hands its wrangler a config it derives from it.
 
 - `no_nodejs_compat` and `no_nodejs_compat_v2` keep Node.js compatibility off: Hollware runs and
   is tested without it. Remove both only if your own code needs Node.js APIs.
@@ -38,13 +40,15 @@ the Worker.
   missed. The `EVENTS` queue carries the publication events; the Worker consumes them, and what
   fails five times goes to the dead-letter queue, `<queue>-dlq`, which it consumes too: the admin
   lists those events under Webhooks, to send again. Queue names are unique in an account.
-- `assets` is the admin, at `/admin/`: its hashed files go straight to the browser, every other
-  request reaches the Worker first.
+- `ASSETS` is the admin, at `/admin/`, which `publicDir: adminAssets()` of `vite.config.ts` copies
+  into the build: its hashed files go straight to the browser, every other request reaches the
+  Worker first (`assets.runWorkerFirst`).
 - `HOLLWARE_PUBLIC_URL` is the only Host and Origin the Worker answers. `hollware deploy` sets it
-  to the workers.dev URL, or to `--url` (a domain of its own gets its route): commit it.
+  to the workers.dev URL, or to `--url` (a domain of its own goes in `domains`): commit it.
   `pnpm dev` always serves `http://localhost:5199`, the port of `vite.config.ts`.
-- `DB` and `OAUTH_KV` have no id: the first `hollware deploy` creates them and writes the id here.
-  Local development needs none. The migrations are those `@hollware/server` ships; apply them with
+- `DB` and `OAUTH_KV` have no id: `cf deploy` creates them on the first deploy and finds them by
+  name after. Local development needs none: the local state of `vp dev` and `hollware` is in
+  `.cloudflare/state`. The migrations are those `@hollware/server` ships; apply them with
   `hollware migrate`, never by hand.
 - `HOLLWARE_RATE_LIMIT`: sign-in and the OAuth token endpoint take 60 requests a minute per address.
 - `MEDIA` (R2) keeps the images and the backups; without it `upload_asset` is unavailable. `IMAGES`

@@ -46,8 +46,7 @@
     "build": "vp pack",
     "test": "vp test",
     "publint": "publint --strict",
-    "types": "wrangler types",
-    "types:check": "wrangler types --check"
+    "types": "cf workers types"
   },
   "dependencies": {
     "@cfworker/json-schema": "catalog:",
@@ -64,6 +63,7 @@
     "@modelcontextprotocol/client": "catalog:",
     "@simplewebauthn/server": "catalog:",
     "@types/node": "catalog:",
+    "cf": "catalog:",
     "drizzle-kit": "catalog:",
     "publint": "catalog:",
     "typescript": "catalog:",

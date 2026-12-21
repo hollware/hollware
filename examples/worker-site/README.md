@@ -18,7 +18,7 @@ because the internal links in an entry's Markdown point at them (`src/routes.ts`
 
 ## How it reads Hollware
 
-`wrangler.jsonc` binds `HOLLWARE` to the `Hollware` entrypoint of the Worker `hollware-playground`.
+`cloudflare.config.ts` binds `HOLLWARE` to the `Hollware` entrypoint of the Worker `hollware-playground`.
 The binding has seven methods, which `HollwareRpc` of `@hollware/server` types, and nothing that
 writes. The Worker calls them in `src/index.ts`:
 
@@ -67,17 +67,16 @@ pnpm dev --port 5174
 
 ## Commands
 
-| Command            | What it does                                         |
-| ------------------ | ---------------------------------------------------- |
-| `pnpm dev`         | Serve the Worker locally with Vite                   |
-| `pnpm build`       | Build the Worker into `dist/`, minified              |
-| `pnpm test`        | Run the unit tests of the routes and the pages       |
-| `pnpm types`       | Regenerate `worker-configuration.d.ts`               |
-| `pnpm types:check` | Fail when `worker-configuration.d.ts` is out of date |
+| Command      | What it does                                                     |
+| ------------ | ---------------------------------------------------------------- |
+| `pnpm dev`   | Serve the Worker locally with Vite                               |
+| `pnpm build` | Build the Worker into `.cloudflare/output/`, minified            |
+| `pnpm test`  | Run the unit tests of the routes and the pages                   |
+| `pnpm types` | Write `.cloudflare/types/index.d.ts` from `cloudflare.config.ts` |
 
 What this Worker does with a real Hollware is tested in the playground, which runs both built
 Workers together over the real binding: `apps/playground/test/harness`.
 
-`src/probe.ts` and the `PROBE` binding of `wrangler.jsonc` are for those tests only: they let the
+`src/probe.ts` and the `PROBE` binding of `cloudflare.config.ts` are for those tests only: they let the
 harness ask the built Worker which Node.js globals it has, since the Worker runs without Node.js
 compatibility. A site of your own has neither.

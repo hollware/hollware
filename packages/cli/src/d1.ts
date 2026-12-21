@@ -1,8 +1,7 @@
-import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import * as z from 'zod'
+import { CONFIG_FILE, requireProjectConfig } from './cloudflare-config.ts'
 import { CliError, UsageError } from './errors.ts'
-import { parseJsonc } from './jsonc.ts'
+import type { Io } from './io.ts'
 import { parseDatabase } from './sql.ts'
 import { failureReason, type RunWrangler, type WranglerResult } from './wrangler.ts'
 
@@ -24,55 +23,30 @@ export function describeDatabase(target: Target, database: string): string {
 
 export const DEFAULT_BINDING = 'DB'
 
-const CONFIG_FILES = ['wrangler.jsonc', 'wrangler.json']
-
-const WranglerConfig = z.looseObject({
-  d1_databases: z.array(z.looseObject({ binding: z.string() })).optional(),
-})
-
-export function resolveDatabase(cwd: string, database: string | undefined): string {
+export async function resolveDatabase(
+  io: Pick<Io, 'cwd' | 'mode'>,
+  database: string | undefined,
+): Promise<string> {
   if (database !== undefined) return parseDatabase(database)
-  const file = CONFIG_FILES.map((name) => join(cwd, name)).find((path) => existsSync(path))
-  if (file === undefined) {
-    const hint = existsSync(join(cwd, 'wrangler.toml')) ? ' (wrangler.toml is not read)' : ''
-    throw new CliError(
-      `there is no wrangler.jsonc in ${cwd}${hint}. Run hollware from the project directory, or name the D1 database with --database <name>.`,
-    )
-  }
-  const bindings = readBindings(file)
+  const project = await requireProjectConfig(io.cwd, io.mode)
+  const bindings = d1BindingsOf(project.wrangler)
   if (bindings.includes(DEFAULT_BINDING)) return DEFAULT_BINDING
   throw new CliError(
     bindings.length === 0
-      ? `${file} has no D1 database. Add a D1 binding named "${DEFAULT_BINDING}" (the starter has one), or name the database with --database <name>.`
-      : `${file} has no D1 binding named "${DEFAULT_BINDING}" (it has ${bindings.join(', ')}). Rename the binding, or choose one with --database <name or binding>.`,
+      ? `${CONFIG_FILE} has no D1 database. Add the binding ${DEFAULT_BINDING}: bindings.d1({ name: '<name>' }) to the env of its worker (the starter has it), or name the database with --database <name>.`
+      : `${CONFIG_FILE} has no D1 binding named "${DEFAULT_BINDING}" (it has ${bindings.join(', ')}). Rename the binding, or choose one with --database <name or binding>.`,
   )
 }
 
-function readBindings(file: string): string[] {
-  let text: string
-  try {
-    text = readFileSync(file, 'utf8')
-  } catch (error) {
-    throw new CliError(
-      `could not read ${file}: ${error instanceof Error ? error.message : String(error)}`,
-    )
-  }
-  let json: unknown
-  try {
-    json = parseJsonc(text)
-  } catch (error) {
-    throw new CliError(
-      `${file} is not valid JSON with comments: ${error instanceof Error ? error.message : String(error)}`,
-    )
-  }
-  const config = WranglerConfig.safeParse(json)
-  if (!config.success) {
-    const [issue] = config.error.issues
-    throw new CliError(
-      `${file} has an unexpected shape at "${issue?.path.join('.') ?? ''}": ${issue?.message ?? 'invalid'}`,
-    )
-  }
-  return (config.data.d1_databases ?? []).map((entry) => entry.binding)
+function d1BindingsOf(config: Record<string, unknown>): string[] {
+  const databases = config['d1_databases']
+  if (!Array.isArray(databases)) return []
+  const items: readonly unknown[] = databases
+  return items.flatMap((entry) => {
+    const binding: unknown =
+      typeof entry === 'object' && entry !== null ? Reflect.get(entry, 'binding') : undefined
+    return typeof binding === 'string' ? [binding] : []
+  })
 }
 
 export type Row = Record<string, unknown>

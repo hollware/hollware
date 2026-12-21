@@ -722,7 +722,7 @@ describe('hollwareBinding', () => {
 
     expect(hollwareBinding(reader)).toBe(reader)
     expect(() => hollwareBinding(undefined, 'CMS')).toThrow(
-      'Hollware: the Worker has no service binding CMS to the Hollware entrypoint: add it to services in wrangler.jsonc.',
+      'Hollware: the Worker has no service binding CMS to the Hollware entrypoint: add it to the env of cloudflare.config.ts as bindings.worker() (to services in a wrangler.jsonc).',
     )
   })
 })

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vite-plus/test'
 import { chooseTarget, query, resolveDatabase, runFile } from '../src/d1.ts'
 import { CliError, UsageError } from '../src/errors.ts'
 import { d1, d1Failed, failed, fakeWrangler, ok } from './support/fake-wrangler.ts'
-import { tempDirs, WRANGLER_JSONC } from './support/project.ts'
+import { tempDirs, CLOUDFLARE_CONFIG } from './support/project.ts'
 
 const temp = tempDirs()
 
@@ -23,17 +23,26 @@ describe('chooseTarget', () => {
   })
 })
 
-describe('resolveDatabase reads the binding DB of the wrangler config', () => {
-  it.each(['wrangler.jsonc', 'wrangler.json'])('from %s, with its comments', (file) => {
-    const cwd = temp.make({ [file]: WRANGLER_JSONC })
-    expect(resolveDatabase(cwd, undefined)).toBe('DB')
+const configWithEnv = (env: string) => `import { bindings, defineConfig } from 'cf/config'
+
+export default defineConfig({
+  worker: { name: 'x', compatibilityDate: '2026-10-06', env: { ${env} } },
+})
+`
+
+describe('resolveDatabase reads the binding DB of cloudflare.config.ts', () => {
+  it('finds DB in the env of the worker', async () => {
+    const cwd = temp.make({ 'cloudflare.config.ts': CLOUDFLARE_CONFIG })
+    expect(await resolveDatabase({ cwd, mode: undefined }, undefined)).toBe('DB')
   })
 
-  it('finds DB among several bindings', () => {
+  it('finds DB among several bindings', async () => {
     const cwd = temp.make({
-      'wrangler.jsonc': '{ "d1_databases": [ { "binding": "CONTENT" }, { "binding": "DB" } ] }',
+      'cloudflare.config.ts': configWithEnv(
+        "CONTENT: bindings.d1({ name: 'content' }), DB: bindings.d1({ name: 'x' })",
+      ),
     })
-    expect(resolveDatabase(cwd, undefined)).toBe('DB')
+    expect(await resolveDatabase({ cwd, mode: undefined }, undefined)).toBe('DB')
   })
 
   it.each([
@@ -41,52 +50,58 @@ describe('resolveDatabase reads the binding DB of the wrangler config', () => {
       'there is no file',
       {},
       (cwd: string) =>
-        `there is no wrangler.jsonc in ${cwd}. Run hollware from the project directory, or name the D1 database with --database <name>.`,
+        `there is no cloudflare.config.ts in ${cwd}. Run hollware from the directory of the project.`,
     ],
     [
-      'there is only a wrangler.toml',
-      { 'wrangler.toml': 'name = "x"' },
+      'there is only a wrangler.jsonc',
+      { 'wrangler.jsonc': '{ "name": "x" }' },
       (cwd: string) =>
-        `there is no wrangler.jsonc in ${cwd} (wrangler.toml is not read). Run hollware from the project directory, or name the D1 database with --database <name>.`,
+        `${cwd} has wrangler.jsonc but no cloudflare.config.ts: Hollware 3 reads cloudflare.config.ts, as @cloudflare/vite-plugin 2 does. Run "hollware convert-config" to convert it.`,
     ],
     [
       'the config has no D1 database',
-      { 'wrangler.jsonc': '{ "name": "x" }' },
-      (cwd: string) =>
-        `${cwd}/wrangler.jsonc has no D1 database. Add a D1 binding named "DB" (the starter has one), or name the database with --database <name>.`,
+      { 'cloudflare.config.ts': configWithEnv('KV: bindings.kv()') },
+      () =>
+        "cloudflare.config.ts has no D1 database. Add the binding DB: bindings.d1({ name: '<name>' }) to the env of its worker (the starter has it), or name the database with --database <name>.",
     ],
     [
-      'the only binding has another name',
-      { 'wrangler.jsonc': '{ "d1_databases": [{ "binding": "CONTENT" }, { "binding": "LOGS" }] }' },
-      (cwd: string) =>
-        `${cwd}/wrangler.jsonc has no D1 binding named "DB" (it has CONTENT, LOGS). Rename the binding, or choose one with --database <name or binding>.`,
+      'the only bindings have other names',
+      {
+        'cloudflare.config.ts': configWithEnv(
+          "CONTENT: bindings.d1({ name: 'c' }), LOGS: bindings.d1({ name: 'l' })",
+        ),
+      },
+      () =>
+        'cloudflare.config.ts has no D1 binding named "DB" (it has CONTENT, LOGS). Rename the binding, or choose one with --database <name or binding>.',
     ],
     [
-      'the file is not JSON',
-      { 'wrangler.jsonc': '{ "name": ' },
-      (cwd: string) =>
-        `${cwd}/wrangler.jsonc is not valid JSON with comments: Unexpected end of JSON input`,
+      'the config defines no worker',
+      {
+        'cloudflare.config.ts':
+          "import { defineConfig } from 'cf/config'\n\nexport default defineConfig({})\n",
+      },
+      () => 'cloudflare.config.ts could not be loaded: it defines no worker',
     ],
-    [
-      'the bindings are not a list',
-      { 'wrangler.jsonc': '{ "d1_databases": "DB" }' },
-      (cwd: string) =>
-        `${cwd}/wrangler.jsonc has an unexpected shape at "d1_databases": Invalid input: expected array, received string`,
-    ],
-  ])('says what to do when %s', (_when, files, message) => {
+  ])('says what to do when %s', async (_when, files, message) => {
     const cwd = temp.make(files)
-    expect(() => resolveDatabase(cwd, undefined)).toThrow(new CliError(message(cwd)))
+    await expect(resolveDatabase({ cwd, mode: undefined }, undefined)).rejects.toThrow(
+      new CliError(message(cwd)),
+    )
   })
 
-  it('takes --database as it is and reads no file', () => {
+  it('takes --database as it is and reads no file', async () => {
     const cwd = temp.make()
-    expect(resolveDatabase(cwd, 'my-other-db')).toBe('my-other-db')
-    const withConfig = temp.make({ 'wrangler.jsonc': WRANGLER_JSONC })
-    expect(resolveDatabase(withConfig, 'my-other-db')).toBe('my-other-db')
+    expect(await resolveDatabase({ cwd, mode: undefined }, 'my-other-db')).toBe('my-other-db')
+    const withConfig = temp.make({ 'cloudflare.config.ts': CLOUDFLARE_CONFIG })
+    expect(await resolveDatabase({ cwd: withConfig, mode: undefined }, 'my-other-db')).toBe(
+      'my-other-db',
+    )
   })
 
-  it('refuses a --database that wrangler would take for an option', () => {
-    expect(() => resolveDatabase(temp.make(), '--local')).toThrow(UsageError)
+  it('refuses a --database that wrangler would take for an option', async () => {
+    await expect(resolveDatabase({ cwd: temp.make(), mode: undefined }, '--local')).rejects.toThrow(
+      UsageError,
+    )
   })
 })
 

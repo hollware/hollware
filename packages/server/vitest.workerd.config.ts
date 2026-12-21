@@ -4,7 +4,7 @@ import { defineConfig } from 'vite-plus'
 export default defineConfig({
   plugins: [
     cloudflareTest(async () => ({
-      wrangler: { configPath: './wrangler.jsonc' },
+      config: true,
       miniflare: {
         bindings: {
           TEST_MIGRATIONS: await readD1Migrations({

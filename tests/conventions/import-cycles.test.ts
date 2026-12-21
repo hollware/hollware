@@ -8,13 +8,15 @@ const isChecked = (path: string) =>
   CYCLE_FREE_ROOTS.some((root) => path.startsWith(root)) && path.endsWith('.ts')
 
 describe('import cycles', () => {
-  it('packages/core/src and packages/server/src import no module that imports them back', () => {
+  it('packages/core/src, packages/server/src and packages/client/src import no module that imports them back', () => {
     const sources = readRepoFiles(isChecked)
     expect(sources.map((source) => source.path)).toEqual(
       expect.arrayContaining([
         'packages/core/src/index.ts',
         'packages/server/src/auth/token.ts',
         'packages/server/src/ops/changesets.ts',
+        'packages/client/src/index.ts',
+        'packages/client/src/hollware.ts',
       ]),
     )
     expect(describeViolations(checkImportCycles(sources))).toEqual([])

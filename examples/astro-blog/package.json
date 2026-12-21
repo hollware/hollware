@@ -6,8 +6,7 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
-    "types": "wrangler types",
-    "types:check": "wrangler types --check"
+    "types": "cf workers types"
   },
   "dependencies": {
     "@astrojs/cloudflare": "catalog:",
@@ -15,6 +14,7 @@
     "astro": "catalog:"
   },
   "devDependencies": {
+    "cf": "catalog:",
     "typescript": "catalog:",
     "wrangler": "catalog:"
   }

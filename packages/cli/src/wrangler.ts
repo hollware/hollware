@@ -1,6 +1,12 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import {
+  readProjectConfig,
+  STATE_DIRECTORY,
+  writeDerivedConfig,
+  type ProjectConfig,
+} from './cloudflare-config.ts'
 import { CliError } from './errors.ts'
 
 /** What a run of wrangler left behind. */
@@ -29,11 +35,40 @@ export function findBin(cwd: string, name: string): string | undefined {
   }
 }
 
+const MISSING_WRANGLER = (cwd: string) =>
+  `wrangler is not installed in ${cwd} or any directory above it. Install it in the project (for example "pnpm add -D wrangler") and run hollware from the project directory.`
+
 export function createWranglerRunner(cwd: string): RunWrangler {
+  return createBinRunner(cwd, 'wrangler', MISSING_WRANGLER(cwd))
+}
+
+export function createProjectWranglerRunner(
+  cwd: string,
+  mode: () => string | undefined,
+  env?: Readonly<Record<string, string | undefined>>,
+): RunWrangler {
+  const run = createBinRunner(cwd, 'wrangler', MISSING_WRANGLER(cwd), env)
+  let project: Promise<ProjectConfig | undefined> | undefined
+  return async (args) => {
+    project ??= readProjectConfig(cwd, mode())
+    const config = await project
+    if (config === undefined) return run(args)
+    const local = args.includes('--local')
+    const file = writeDerivedConfig(cwd, config, local)
+    return run([
+      ...args,
+      '--config',
+      file,
+      ...(local ? ['--persist-to', join(cwd, STATE_DIRECTORY)] : []),
+    ])
+  }
+}
+
+export function createCfRunner(cwd: string): RunWrangler {
   return createBinRunner(
     cwd,
-    'wrangler',
-    `wrangler is not installed in ${cwd} or any directory above it. Install it in the project (for example "pnpm add -D wrangler") and run hollware from the project directory.`,
+    'cf',
+    `cf is not installed in ${cwd} or any directory above it. Install it in the project (for example "pnpm add -D cf") and run hollware from the project directory.`,
   )
 }
 
@@ -45,12 +80,21 @@ export function createVpRunner(cwd: string): RunWrangler {
   )
 }
 
-function createBinRunner(cwd: string, name: string, missing: string): RunWrangler {
+function createBinRunner(
+  cwd: string,
+  name: string,
+  missing: string,
+  env?: Readonly<Record<string, string | undefined>>,
+): RunWrangler {
   return (args) => {
     const bin = findBin(cwd, name)
     if (bin === undefined) return Promise.reject(new CliError(missing))
     return new Promise<WranglerResult>((resolve, reject) => {
-      const child = spawn(bin, [...args], { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
+      const child = spawn(bin, [...args], {
+        cwd,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        ...(env === undefined ? {} : { env }),
+      })
       let stdout = ''
       let stderr = ''
       child.stdout.setEncoding('utf8')
@@ -83,7 +127,7 @@ const MAX_REASON = 400
 export function failureReason(result: WranglerResult): string {
   const stdout = stripAnsi(result.stdout)
   const stderr = stripAnsi(result.stderr)
-  const fromJson = jsonError(stdout.trim())
+  const fromJson = jsonError(stdout.trim()) ?? jsonError(linesOf(stderr).at(-1) ?? '')
   if (fromJson !== undefined) return oneLine(fromJson)
   const raw = stderr.split('\n').map((line) => line.trim())
   for (const [index, line] of raw.entries()) {
@@ -116,6 +160,9 @@ function jsonError(stdout: string): string | undefined {
     if (typeof error === 'string') return error
     if (typeof error === 'object' && error !== null && 'text' in error) {
       return typeof error.text === 'string' ? error.text : undefined
+    }
+    if (typeof error === 'object' && error !== null && 'message' in error) {
+      return typeof error.message === 'string' ? error.message : undefined
     }
     return undefined
   } catch {

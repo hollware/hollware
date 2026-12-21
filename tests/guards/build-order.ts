@@ -27,6 +27,16 @@ export function checkBuildOrder(input: BuildOrderInput): Violation[] {
     return [report('no-task', 'the root vite.config.ts has no check:push task with commands')]
   }
   const violations: Violation[] = []
+  const types = commands.findIndex((command) => vpRunTasks(command).includes('types'))
+  const check = commands.findIndex((command) => isVp(command, 'check'))
+  if (check !== -1 && (types === -1 || types > check)) {
+    violations.push(
+      report(
+        'types-first',
+        'check:push must run "vp run -r types" before "vp check": the types of each cloudflare.config.ts are generated, not committed, and vp check reads them',
+      ),
+    )
+  }
   const firstBuild = commands.findIndex(builds)
   for (const [verb, what] of [
     ['check', 'the type check'],

@@ -3,9 +3,9 @@ import type { TextFile, Violation } from './types.ts'
 
 export function checkDevPort(input: {
   readonly viteConfig: TextFile
-  readonly wranglerConfig: TextFile
+  readonly workerConfig: TextFile
 }): Violation[] {
-  const { viteConfig, wranglerConfig } = input
+  const { viteConfig, workerConfig } = input
   const violations: Violation[] = []
   const port = /server:\s*\{\s*port:\s*(\d+),\s*strictPort:\s*true\s*\}/.exec(viteConfig.text)?.[1]
   if (port === undefined) {
@@ -15,7 +15,7 @@ export function checkDevPort(input: {
       message: 'Set `server: { port: <n>, strictPort: true }`: the dev port must not move.',
     })
   }
-  const parsed = parseJsonc(wranglerConfig.text)
+  const parsed = parseJsonc(workerConfig.text)
   const config = parsed.ok ? parsed.value : undefined
   const vars =
     typeof config === 'object' && config !== null && 'vars' in config ? config.vars : undefined
@@ -26,7 +26,7 @@ export function checkDevPort(input: {
   if (port !== undefined && url !== `http://localhost:${port}`) {
     violations.push({
       rule: 'dev-port/public-url',
-      file: wranglerConfig.path,
+      file: workerConfig.path,
       message: `HOLLWARE_PUBLIC_URL is ${String(url)}; set it to http://localhost:${port}, the port of vite.config.ts.`,
     })
   }

@@ -1,5 +1,6 @@
 import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { STATE_DIRECTORY } from '../../packages/cli/src/cloudflare-config.ts'
 import { findWrangler } from '../../packages/cli/src/wrangler.ts'
 import { isPersonalToken } from '../../packages/core/src/tokens.ts'
 import { runProcess } from './processes.ts'
@@ -7,7 +8,7 @@ import { runProcess } from './processes.ts'
 export const SITE_KEY = 'conformance'
 
 export function localState(workerDirectory: string): string {
-  return join(workerDirectory, '.wrangler', 'state')
+  return join(workerDirectory, STATE_DIRECTORY)
 }
 
 export function resetLocalState(workerDirectory: string): void {

@@ -12,10 +12,14 @@ export default defineConfig(({ command }) => ({
       config:
         command === 'serve'
           ? (config) => ({
-              vars: {
-                HOLLWARE_SECRET: LOCAL_SECRET,
-                ...config.vars,
-                HOLLWARE_PUBLIC_URL: LOCAL_URL,
+              ...config,
+              worker: {
+                ...config.worker,
+                env: {
+                  HOLLWARE_SECRET: { type: 'text', value: LOCAL_SECRET },
+                  ...config.worker.env,
+                  HOLLWARE_PUBLIC_URL: { type: 'text', value: LOCAL_URL },
+                },
               },
             })
           : undefined,
@@ -27,9 +31,9 @@ export default defineConfig(({ command }) => ({
   fmt: {
     semi: false,
     singleQuote: true,
-    ignorePatterns: ['dist/**', '.wrangler/**', 'worker-configuration.d.ts'],
+    ignorePatterns: ['dist/**', '.wrangler/**', '.cloudflare/**'],
   },
   lint: {
-    ignorePatterns: ['dist/**', '.wrangler/**', 'worker-configuration.d.ts'],
+    ignorePatterns: ['dist/**', '.wrangler/**', '.cloudflare/**'],
   },
 }))

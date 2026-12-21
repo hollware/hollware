@@ -23,12 +23,18 @@ import {
 let directory: string
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), 'check-budgets-test-'))
+  directory = join(mkdtempSync(join(tmpdir(), 'check-budgets-test-')), 'bundle')
+  mkdirSync(directory)
 })
 
 afterEach(() => {
-  rmSync(directory, { recursive: true, force: true })
+  rmSync(dirname(directory), { recursive: true, force: true })
 })
+
+const WORKER_CONFIG = '../worker.config.json'
+
+const workerConfig = (mainModule: string) =>
+  JSON.stringify({ name: 'x', manifest: { type: 'partial', mainModule } })
 
 function write(path: string, text: string): void {
   mkdirSync(dirname(join(directory, path)), { recursive: true })
@@ -396,7 +402,7 @@ describe('checkBudgets', () => {
 })
 
 function buildFixture(): void {
-  write('wrangler.json', JSON.stringify({ main: 'index.js', no_bundle: true }))
+  write(WORKER_CONFIG, workerConfig('index.js'))
   write(
     '.vite/manifest.json',
     JSON.stringify({
@@ -647,7 +653,7 @@ describe('measureBuild', () => {
   })
 
   it('refuses a build with no Vite manifest, or one that does not know its main module', () => {
-    write('wrangler.json', JSON.stringify({ main: 'index.js' }))
+    write(WORKER_CONFIG, workerConfig('index.js'))
     write('index.js', '')
     expect(() => measureBuild(directory)).toThrow(
       'does not exist: the build must write its Vite manifest',

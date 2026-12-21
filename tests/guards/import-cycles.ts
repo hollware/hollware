@@ -2,7 +2,11 @@ import { posix } from 'node:path'
 import { parseSync, Visitor } from 'vite-plus'
 import type { TextFile, Violation } from './types.ts'
 
-export const CYCLE_FREE_ROOTS = ['packages/core/src/', 'packages/server/src/'] as const
+export const CYCLE_FREE_ROOTS = [
+  'packages/core/src/',
+  'packages/server/src/',
+  'packages/client/src/',
+] as const
 
 function staticImports(source: TextFile, known: ReadonlySet<string>): string[] {
   const targets: string[] = []

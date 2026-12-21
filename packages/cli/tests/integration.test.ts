@@ -5,7 +5,9 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -15,10 +17,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import * as z from 'zod'
 
 import { type Io } from '../src/index.ts'
-import { createWranglerRunner } from '../src/wrangler.ts'
+import { createProjectWranglerRunner } from '../src/wrangler.ts'
 import { countingBytes, run } from './support/io.ts'
 
-const MIGRATIONS = fileURLToPath(new URL('../../server/migrations', import.meta.url))
+const SERVER = fileURLToPath(new URL('../../server', import.meta.url))
+const MIGRATIONS = join(SERVER, 'migrations')
+const CF = realpathSync(fileURLToPath(new URL('../node_modules/cf', import.meta.url)))
 const WRANGLER = fileURLToPath(new URL('../node_modules/.bin/wrangler', import.meta.url))
 const MIGRATION_NAMES = readdirSync(MIGRATIONS)
   .filter((name) => name.endsWith('.sql'))
@@ -31,28 +35,26 @@ let project: string
 beforeAll(() => {
   project = mkdtempSync(join(tmpdir(), 'hollware-cli-it-'))
   writeFileSync(
-    join(project, 'wrangler.jsonc'),
-    JSON.stringify({
-      name: 'hollware-cli-it',
-      compatibility_date: '2026-10-06',
-      compatibility_flags: ['no_nodejs_compat', 'no_nodejs_compat_v2'],
-      send_metrics: false,
-      d1_databases: [
-        {
-          binding: 'DB',
-          database_name: 'hollware-cli-it',
-          database_id: '00000000-0000-0000-0000-000000000000',
-          migrations_dir: MIGRATIONS,
-        },
-        {
-          binding: 'DB2',
-          database_name: 'hollware-cli-it-2',
-          database_id: '00000000-0000-0000-0000-000000000002',
-          migrations_dir: MIGRATIONS,
-        },
-      ],
-    }),
+    join(project, 'cloudflare.config.ts'),
+    `import { bindings, defineConfig } from 'cf/config'
+
+export default defineConfig({
+  worker: {
+    name: 'hollware-cli-it',
+    compatibilityDate: '2026-10-06',
+    compatibilityFlags: ['no_nodejs_compat', 'no_nodejs_compat_v2'],
+    env: {
+      DB: bindings.d1({ name: 'hollware-cli-it', id: '00000000-0000-0000-0000-000000000000' }),
+      DB2: bindings.d1({ name: 'hollware-cli-it-2', id: '00000000-0000-0000-0000-000000000002' }),
+    },
+  },
+})
+`,
   )
+  writeFileSync(join(project, 'wrangler.config.ts'), 'export default { sendMetrics: false }\n')
+  mkdirSync(join(project, 'node_modules', '@hollware'), { recursive: true })
+  symlinkSync(CF, join(project, 'node_modules', 'cf'))
+  symlinkSync(SERVER, join(project, 'node_modules', '@hollware', 'server'))
   const bin = join(project, 'node_modules', '.bin', 'wrangler')
   mkdirSync(join(project, 'node_modules', '.bin'), { recursive: true })
   writeFileSync(bin, `#!/bin/sh\nexec "${WRANGLER}" "$@"\n`)
@@ -66,7 +68,7 @@ afterAll(() => {
 function cli(argv: string[], overrides: Partial<Io> = {}) {
   return run(argv, {
     cwd: project,
-    wrangler: createWranglerRunner(project),
+    wrangler: createProjectWranglerRunner(project, () => undefined, process.env),
     randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)),
     tempDir: () => mkdtempSync(join(tmpdir(), 'hollware-cli-it-sql-')),
     ...overrides,
@@ -76,15 +78,11 @@ function cli(argv: string[], overrides: Partial<Io> = {}) {
 const Answer = z.array(z.object({ results: z.array(z.record(z.string(), z.unknown())) }))
 
 async function rows(command: string, database = 'DB'): Promise<Record<string, unknown>[][]> {
-  const result = await createWranglerRunner(project)([
-    'd1',
-    'execute',
-    database,
-    '--local',
-    '--json',
-    '--command',
-    command,
-  ])
+  const result = await createProjectWranglerRunner(
+    project,
+    () => undefined,
+    process.env,
+  )(['d1', 'execute', database, '--local', '--json', '--command', command])
   expect(result.stderr).toBe('')
   expect(result.code).toBe(0)
   return Answer.parse(JSON.parse(result.stdout)).map((statement) => statement.results)

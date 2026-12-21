@@ -51,7 +51,7 @@ export function createOpsClient(options: OpsClientOptions): OpsClient {
   const { binding, token } = options
   if (!isOpsBinding(binding)) {
     throw new Error(
-      'Hollware: the binding is no service binding to the HollwareOps entrypoint: add one to services in wrangler.jsonc, with "entrypoint": "HollwareOps".',
+      `Hollware: the binding is no service binding to the HollwareOps entrypoint: add one to the env of cloudflare.config.ts as bindings.worker({ worker, exportName: 'HollwareOps' }) (to services in a wrangler.jsonc, with "entrypoint": "HollwareOps").`,
     )
   }
   return {

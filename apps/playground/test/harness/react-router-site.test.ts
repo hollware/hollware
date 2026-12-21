@@ -79,7 +79,10 @@ describe('a React Router site with @hollware/react', () => {
 
   it('keeps Hollware’s server helpers out of the browser bundle', () => {
     const directory = fileURLToPath(
-      new URL('../../../../examples/react-router-blog/build/client/assets/', import.meta.url),
+      new URL(
+        '../../../../examples/react-router-blog/.cloudflare/output/v1/workers/default/assets/assets/',
+        import.meta.url,
+      ),
     )
     const files = readdirSync(directory).filter((file) => file.endsWith('.js'))
     const bundle = files.map((file) => readFileSync(`${directory}${file}`, 'utf8')).join('\n')

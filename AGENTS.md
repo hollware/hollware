@@ -40,6 +40,9 @@ The hook runs `vp run check:commit` before each commit. Install Chromium once wi
 - Use `*.workerd.test.ts` for tests importing `vitest` or `cloudflare:test`. The Vitest plugin
   enables Node compatibility. Verify the built Workers without it using
   `pnpm --filter @hollware/playground run test`. See `apps/playground/AGENTS.md`.
+- A Worker's config is `cloudflare.config.ts` (`cf/config`), its Wrangler settings `wrangler.config.ts`;
+  `vp run -r types` writes its types to `.cloudflare/types/`, never committed. `cf deploy` uploads
+  the Vite build. Nitro 2 reads only `wrangler.jsonc`, which `apps/web` and `examples/nuxt-blog` keep.
 - Keep both Node compatibility opt-outs, Hollware metrics disabled and compatibility dates within
   Wrangler's workerd version. For RPC results containing `unknown`, type the binding as
   `HollwareRpc` (`examples/worker-site/src/env.ts`). `Service` can infer `never`.
@@ -123,6 +126,5 @@ same change. Register guards in `tests/AGENTS.md`. Never weaken or delete one to
 3. Run `pnpm install`, then `vp run check:push`.
 4. Read the changelogs of anything 0.x or pre-release before committing, and
    record notable changes in the commit message.
-5. Held (see git log): `@cloudflare/vite-plugin` 1 and `@astrojs/cloudflare` 14
-   (v2 drops Wrangler configuration), h3 1 (Nitro 2's). `devframe` is overridden away: only the
+5. Held (see git log): h3 1 (Nitro 2's). `devframe` is overridden away: only the
    fonts devtools load it, and it brings h3 2.

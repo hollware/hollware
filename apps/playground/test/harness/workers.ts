@@ -22,11 +22,14 @@ export const SITE_WORKER = 'hollware-worker-site'
 export const PAGE_SIZE = 2
 
 export const BUILT = {
-  site: new URL('../../../../examples/worker-site/dist/hollware_worker_site/', import.meta.url),
-  hollware: new URL('../../dist/hollware_playground/', import.meta.url),
+  site: new URL('../../../../examples/worker-site/.wrangler/harness/', import.meta.url),
+  hollware: new URL('../../.wrangler/harness/', import.meta.url),
   nuxt: new URL('../../../../examples/nuxt-blog/.output/server/', import.meta.url),
-  astro: new URL('../../../../examples/astro-blog/dist/server/', import.meta.url),
-  reactRouter: new URL('../../../../examples/react-router-blog/build/server/', import.meta.url),
+  astro: new URL('../../../../examples/astro-blog/.wrangler/harness/', import.meta.url),
+  reactRouter: new URL(
+    '../../../../examples/react-router-blog/.wrangler/harness/',
+    import.meta.url,
+  ),
 }
 
 export const BUILT_WEB = new URL('../../../web/.output/server/', import.meta.url)
@@ -145,7 +148,7 @@ export function createHarnessWithoutPublicUrl() {
   const configPath = join(directory, 'wrangler.json')
   const config: unknown = JSON.parse(readFileSync(configPath, 'utf8'))
   if (!isRecord(config) || !isRecord(config['vars'])) {
-    throw new Error('the built wrangler.json of the playground has no vars')
+    throw new Error('the Wrangler config of the built playground has no vars')
   }
   delete config['vars']['HOLLWARE_PUBLIC_URL']
   delete config['assets']

@@ -167,12 +167,12 @@ export const WORKERS_WITHOUT_EVENTS: ExceptionList = {
   max: 2,
   entries: [
     {
-      value: 'packages/server/wrangler.jsonc',
+      value: 'packages/server/cloudflare.config.ts',
       reason:
         'Never deployed: the tests of the server run under it and call its scheduled and queue handlers themselves.',
     },
     {
-      value: 'tests/conformance/worker/wrangler.jsonc',
+      value: 'tests/conformance/worker/cloudflare.config.ts',
       reason:
         'Never deployed: the MCP conformance suite runs against it under wrangler dev and calls no scheduled or queued work.',
     },

@@ -30,8 +30,8 @@ Hollware reaches over its service binding `AGENTS`:
    review: { requireAgents: true },
    ```
 
-3. Bind `AGENTS` in Hollware's `wrangler.jsonc` to this Worker's entrypoint:
-   `{ "binding": "AGENTS", "service": "hollware-agents", "entrypoint": "HollwareAgents" }`.
+3. Bind `AGENTS` in the env of Hollware's `cloudflare.config.ts` to this Worker's entrypoint:
+   `AGENTS: bindings.worker({ worker: 'hollware-agents', exportName: 'HollwareAgents' })`.
 
 The grant reads the site, reads that review and comments on it, and stops working once the review
 is decided. No token is stored for this path.

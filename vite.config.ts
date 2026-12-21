@@ -3,6 +3,7 @@ import { defineConfig } from 'vite-plus'
 export const generated = [
   '**/dist/**',
   '**/.wrangler/**',
+  '**/.cloudflare/**',
   '**/worker-configuration.d.ts',
   '**/migrations/meta/**',
   'packages/create-hollware/template/**',
@@ -144,6 +145,7 @@ export default defineConfig({
       },
       'check:push': {
         command: [
+          'vp run -r types',
           'vp check',
           'vp test',
           'vp run bench',

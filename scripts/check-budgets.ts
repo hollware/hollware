@@ -6,6 +6,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { newId } from '../packages/core/src/ids.ts'
+import { bundleOf, writeHarnessConfig } from './build-output.ts'
 import { generatePersonalToken, hashPersonalToken } from '../packages/core/src/tokens.ts'
 
 const KIB = 1024
@@ -239,9 +240,12 @@ function graphOf(directory: string) {
 }
 
 export function measureBuild(directory: string, requireReaders = false): Measurement {
-  const config = readJson(join(directory, 'wrangler.json'))
-  const main = isRecord(config) && typeof config.main === 'string' ? config.main : undefined
-  if (main === undefined) throw new Error(`${directory}/wrangler.json has no "main"`)
+  const configFile = join(dirname(directory), 'worker.config.json')
+  const config = readJson(configFile)
+  const manifest = isRecord(config) ? config.manifest : undefined
+  const main =
+    isRecord(manifest) && typeof manifest.mainModule === 'string' ? manifest.mainModule : undefined
+  if (main === undefined) throw new Error(`${configFile} names no main module`)
   const { closure, importsOf } = graphOf(directory)
   const startup = closure([main])
   const roots = new Set<string>()
@@ -525,13 +529,24 @@ export function parseStartupActive(output: string): number {
 
 const RUNS = 5
 
-function measureStartup(root: string, workerDirectory: string, env: NodeJS.ProcessEnv): number[] {
+function measureStartup(
+  root: string,
+  config: string,
+  outDir: string,
+  env: NodeJS.ProcessEnv,
+): number[] {
   const samples: number[] = []
   for (let run = 0; run < RUNS; run++) {
     const result = spawnSync(
       join(root, 'node_modules/.bin/wrangler'),
-      ['check', 'startup', '-c', 'wrangler.json', '--outfile', `startup-${run}.cpuprofile`],
-      { cwd: workerDirectory, env, encoding: 'utf8', timeout: 120_000 },
+      [
+        'check',
+        'startup',
+        `--args=--config ${config}`,
+        '--outfile',
+        join(outDir, `startup-${run}.cpuprofile`),
+      ],
+      { cwd: outDir, env, encoding: 'utf8', timeout: 120_000 },
     )
     if (result.status !== 0) {
       throw new Error(
@@ -571,7 +586,7 @@ interface SeedDatabase {
   batch(statements: SeedStatement[]): Promise<unknown>
 }
 
-async function measureWrites(root: string, workerDirectory: string): Promise<WriteCost> {
+async function measureWrites(root: string, config: string): Promise<WriteCost> {
   const { createTestHarness } = await import('wrangler')
   const origin = 'http://localhost'
   const fixturePath = join(root, 'tests/fixtures/content/bench/long-post.md')
@@ -583,7 +598,7 @@ async function measureWrites(root: string, workerDirectory: string): Promise<Wri
     const server = createTestHarness({
       workers: [
         {
-          configPath: join(workerDirectory, 'wrangler.json'),
+          configPath: config,
           vars: { HOLLWARE_PUBLIC_URL: origin },
         },
       ],
@@ -673,29 +688,19 @@ async function measureWrites(root: string, workerDirectory: string): Promise<Wri
   }
 }
 
-function findWorkerDirectory(outDir: string): string {
-  const found = readdirSync(outDir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && existsSync(join(outDir, entry.name, 'wrangler.json')))
-    .map((entry) => join(outDir, entry.name))
-  const [only, ...others] = found
-  if (only === undefined || others.length > 0) {
-    throw new Error(`expected one Worker in the build at ${outDir}, found ${found.length}`)
-  }
-  return only
-}
-
-function buildPlayground(root: string, outDir: string, env: NodeJS.ProcessEnv): string {
+function buildPlayground(root: string, env: NodeJS.ProcessEnv): string {
+  const playground = join(root, 'apps/playground')
   const result = spawnSync(
     join(root, 'node_modules/.bin/vp'),
-    ['build', '--sourcemap', 'hidden', '--manifest', '--outDir', outDir],
-    { cwd: join(root, 'apps/playground'), env, encoding: 'utf8', timeout: 300_000 },
+    ['build', '--sourcemap', 'hidden', '--manifest'],
+    { cwd: playground, env, encoding: 'utf8', timeout: 300_000 },
   )
   if (result.status !== 0) {
     throw new Error(
       `vp build failed (${result.status ?? result.signal}):\n${result.stdout}${result.stderr}`,
     )
   }
-  return findWorkerDirectory(outDir)
+  return playground
 }
 
 function buildAdmin(root: string, outDir: string, env: NodeJS.ProcessEnv): string {
@@ -733,9 +738,10 @@ export async function main(root: string, argv: readonly string[]): Promise<numbe
   const env = { ...process.env, WRANGLER_SEND_METRICS: 'false' }
   const outDir = mkdtempSync(join(tmpdir(), 'check-budgets-'))
   try {
-    const workerDirectory = buildPlayground(root, outDir, env)
-    const measurement = measureBuild(workerDirectory, true)
-    const startup = sizesOnly ? null : measureStartup(root, workerDirectory, env)
+    const playground = buildPlayground(root, env)
+    const measurement = measureBuild(bundleOf(playground), true)
+    const config = writeHarnessConfig(playground)
+    const startup = sizesOnly ? null : measureStartup(root, config, outDir, env)
     const admin = measureAdmin(buildAdmin(root, join(outDir, 'admin'), env))
     const ofWorker = checkRun(measurement, startup, budgets)
     const violations = [...ofWorker, ...checkAdmin(admin, budgets)]
@@ -758,7 +764,7 @@ export async function main(root: string, argv: readonly string[]): Promise<numbe
       console.error(`FAIL ${violation.rule}: ${violation.message}`)
 
     if (!sizesOnly) {
-      const cost = await measureWrites(root, workerDirectory)
+      const cost = await measureWrites(root, config)
       console.log(
         [
           `Write of ${cost.fixture} (2,027 words), create_draft through the built Worker, local D1:`,

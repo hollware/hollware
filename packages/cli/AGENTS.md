@@ -16,7 +16,11 @@
 
 ## Database and deployment
 
-- Use `src/d1.ts` for DB in wrangler.jsonc or the explicit database. Always select local
+- Read the project only through `src/cloudflare-config.ts`: `cloudflare.config.ts` loaded by
+  `@cloudflare/config`, in the mode of `--mode`, before the command. The project's wrangler gets the Wrangler
+  config derived from it (`--config`, the migrations of `@hollware/server`, local state in
+  `.cloudflare/state` named as `vp dev` names it). See `tests/cloudflare-config.test.ts`.
+- Use `src/d1.ts` for DB in cloudflare.config.ts or the explicit database. Always select local
   (default) or remote explicitly. Build SQL only in `src/sql.ts`. Validate IDs, scopes,
   labels, keys, expiry and database names before quoting values in fixed templates.
   See `tests/sql.test.ts` and `tests/integration.test.ts`.
@@ -28,9 +32,13 @@
 - Fail on unfamiliar migration list output. Before pending remote upgrades require an export in .wrangler/hollware-backups or a Time Travel bookmark if full-text tables prevent export. Skip backup for a fresh database (0000_init.sql pending). Exports lock D1. See `tests/migrate.test.ts`.
 - Additive migrations run before upgrades while the previous Worker still serves.
   On first deploy migrate afterwards. Rebuild Vite projects with their
-  own vp before each deploy to refresh Wrangler's build redirects. Stop on build failure. Keep user JSONC
-  formatting. Replacing HOLLWARE_SECRET would make sealed values unreadable.
+  own vp before each deploy, then upload it with `cf deploy --prebuilt`. Stop on build failure. Edit
+  cloudflare.config.ts in place, keeping its formatting. Replacing HOLLWARE_SECRET would make sealed values unreadable.
   See `tests/deploy.test.ts`.
+- `convert-config` writes `cloudflare.config.ts` from wrangler.jsonc, each environment a Vite mode,
+  DB's migrations_dir dropped, comments kept. Converts all or writes nothing; a rerun changes
+  nothing. Its 2.4.0 starter fixture must become `templates/starter/cloudflare.config.ts`. See
+  `tests/convert-config.test.ts`.
 
 ## Import
 

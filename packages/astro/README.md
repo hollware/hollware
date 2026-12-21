@@ -9,10 +9,10 @@ drafts included, for the browser that opened its link (live collections).
 npm install @hollware/astro
 ```
 
-On Cloudflare, bind the Hollware Worker in the site's `wrangler.jsonc`:
+On Cloudflare, bind the Hollware Worker in the env of the site's `cloudflare.config.ts`:
 
-```jsonc
-"services": [{ "binding": "HOLLWARE", "service": "my-hollware", "entrypoint": "Hollware" }]
+```ts
+HOLLWARE: bindings.worker({ worker: 'my-hollware', exportName: 'Hollware' }),
 ```
 
 A live collection reads at request time, so a publish shows with no rebuild:

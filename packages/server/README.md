@@ -23,7 +23,7 @@ Another Worker of the account runs any operation, or speaks MCP, over a service 
 `HollwareOps` entrypoint, always as a personal token; type the binding with `HollwareOpsRpc`.
 
 Each site keeps its content in a `SiteStore`, a Durable Object with SQLite storage that
-`wrangler.jsonc` binds as `SITES`.
+`cloudflare.config.ts` exports and binds as `SITES`.
 
 Start with the [Quickstart](https://hollware.com/docs/quickstart/), and see
 [Install](https://hollware.com/docs/install/) and [Upgrade](https://hollware.com/docs/upgrade/).
