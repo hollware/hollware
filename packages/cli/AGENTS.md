@@ -41,11 +41,6 @@
 - Use stdin or --token-file, HTTPS (HTTP on localhost), no URL credentials or cross-origin
   redirects. Redact all output and errors. `src/import/session.ts` checks core schemas.
   Keep operation outcomes distinct from transport errors. See `tests/import.test.ts`.
-- `--from notion` builds the corpus from a public Notion tree (`src/import/from-notion.ts`, with
-  `notion-client` loaded only then) and hands it to the same phases. Bound by `tests/from-notion.test.ts`.
-- `--from nuxt-content --public-dir` uploads the images the pages show by path
-  (`src/import/local-images.ts`), each file once, and a missing one or one over 10 MB stops the
-  import before it connects. Bound by `tests/import.test.ts`.
 
 ## Export and edited imports
 

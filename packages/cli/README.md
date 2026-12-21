@@ -30,21 +30,9 @@ do, and exits with code 1.
 
 ### Moving a site to Hollware
 
-`import --from nuxt-content` reads the content directory of a Nuxt Content site as the files Hollware
-imports, and validates them all before it writes anything:
-
-```sh
-# With --locale-dirs, content/<locale>/… and the translations of each page
-npx hollware import ./content --from nuxt-content --collection docs --locale-dirs --url https://cms.example.com --token-file ./token.txt
-```
-
-A page keeps its Markdown byte for byte (Comark reads MDC), with its slug as Nuxt Content routes
-it and a `title` from its first heading when it has none.
-
-With `--public-dir ./public`, the images the pages show by path are uploaded too: an absolute
-path from that folder, a relative one from the folder of the page, in the Markdown or as a value
-of the frontmatter. Each file is uploaded once, however many pages show it, and its reference becomes
-`asset:ast_…`. A missing image, or one over 10 MB, stops the import before anything is sent.
+For a Markdown directory, use `hollware import`. For other sources, have an agent read the
+source, inspect the destination with `describe_site` and write the Markdown over MCP in a
+ChangeSet. Review links, images and translations before activation.
 
 ## A first run
 

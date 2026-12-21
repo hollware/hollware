@@ -142,11 +142,10 @@ describe('--help of each command', () => {
     for (const option of options) expect(usage).toContain(option)
   })
 
-  it('the usage of import says that nuxt-content and notion are removed in Hollware 3, for an agent over MCP', async () => {
+  it('offers Markdown and points other migrations to MCP', async () => {
     const [usage] = (await run(['import', '--help'])).out
-    expect(usage).toContain(
-      '                       nuxt-content and notion are removed in Hollware 3: an agent migrates\n                       that content over MCP',
-    )
+    expect(usage).toContain('--from markdown')
+    expect(usage).toContain('For other sources, migrate over MCP.')
   })
 })
 

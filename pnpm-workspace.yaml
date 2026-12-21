@@ -67,7 +67,6 @@ catalog:
   hono: 5.0.3
   js-yaml: 5.5.0
   nitropack: 2.14.0
-  notion-client: 8.0.8
   nuxt: 4.7.1
   pinia: 4.1.1
   pkg-pr-new: 0.0.95

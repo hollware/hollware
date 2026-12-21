@@ -185,13 +185,7 @@
     ],
     "import": [
       {
-        "callouts": {
-          "type": "string"
-        },
         "changeset": {
-          "type": "string"
-        },
-        "collection": {
           "type": "string"
         },
         "content-version": {
@@ -203,50 +197,11 @@
         "from": {
           "type": "string"
         },
-        "group-field": {
-          "type": "string"
-        },
         "help": {
           "type": "boolean"
         },
-        "id-map": {
-          "type": "string"
-        },
-        "locale": {
-          "type": "string"
-        },
-        "locale-dirs": {
-          "type": "boolean"
-        },
-        "order-field": {
-          "type": "string"
-        },
-        "public-dir": {
-          "type": "string"
-        },
         "publish": {
           "type": "boolean"
-        },
-        "report": {
-          "type": "string"
-        },
-        "root": {
-          "type": "string"
-        },
-        "section-field": {
-          "type": "string"
-        },
-        "sections": {
-          "type": "string"
-        },
-        "skip-root": {
-          "type": "boolean"
-        },
-        "slug-map": {
-          "type": "string"
-        },
-        "toggles": {
-          "type": "string"
         },
         "token-file": {
           "type": "string"
