@@ -12,7 +12,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
   type Answer,
-  codexRunner,
+  reviewRunner,
   DEFAULT_MODEL,
   type Finding,
   isBlocking,
@@ -160,11 +160,15 @@ function reviewed(
   base: string,
   mergeBase: string,
 ): { record: ReviewRecord; how: string } {
-  const dir = reviewDir(cwd)
+  const model = env['HOLLWARE_REVIEW_MODEL']?.trim() || DEFAULT_MODEL
+  const dir =
+    model === DEFAULT_MODEL
+      ? reviewDir(cwd)
+      : join(reviewDir(cwd), createHash('sha256').update(model).digest('hex'))
   const tree = git(cwd, 'rev-parse', `${target.commit}^{tree}`)
   const cached = readRecord(recordFile(dir, tree, mergeBase))
   const at = deps.now().toISOString()
-  if (cached !== null) {
+  if (cached?.model === model) {
     const record = { ...cached, head: target.commit, branch: target.branch, at }
     writeRecord(dir, record)
     return { record, how: 'the verdict kept for this tree' }
@@ -182,7 +186,7 @@ function reviewed(
   const diffHash = createHash('sha256').update(diff).digest('hex')
   const records = allRecords(dir)
   const fields = { tree, head: target.commit, branch: target.branch, base, mergeBase, diffHash }
-  const same = records.find((record) => record.diffHash === diffHash)
+  const same = records.find((record) => record.model === model && record.diffHash === diffHash)
   if (same !== undefined) {
     const record = { ...same, ...fields, at }
     writeRecord(dir, record)
@@ -217,7 +221,6 @@ function reviewed(
         ? ' It is the final round: rate `critical` or `high` only a demonstrated correctness, security or data-loss defect; a person decides on what you rate so.'
         : '',
   }
-  const model = env['HOLLWARE_REVIEW_MODEL']?.trim() || DEFAULT_MODEL
   const text = deps.runner({
     cwd,
     env,
@@ -231,9 +234,7 @@ function reviewed(
   })
   const answer = parseAnswer(text)
   if (secretMaterialIn(JSON.stringify(answer))) {
-    throw new Error(
-      'the answer of Codex holds what looks like a private key or a token, so it is not kept',
-    )
+    throw new Error('the review holds what looks like a private key or a token, so it is not kept')
   }
   const record = { ...answer, ...fields, round, model, at: deps.now().toISOString() }
   writeRecord(dir, record)
@@ -265,7 +266,7 @@ export function review(cwd: string, env: Env, target: Target, deps: Deps = DEPS)
       ...record.findings.map(line),
       ...record.questions.map(
         (entry) =>
-          `review: for a person: ${entry.question} Codex recommends: ${entry.recommendation}`,
+          `review: for a person: ${entry.question} Recommendation: ${entry.recommendation}`,
       ),
     ].join('\n')
     return blocks(record)
@@ -282,7 +283,7 @@ export function review(cwd: string, env: Env, target: Target, deps: Deps = DEPS)
   }
 }
 
-export const DEPS: Deps = { runner: codexRunner, prBase: ghPrBase, now: () => new Date() }
+export const DEPS: Deps = { runner: reviewRunner, prBase: ghPrBase, now: () => new Date() }
 
 export interface PushedRef {
   readonly localSha: string

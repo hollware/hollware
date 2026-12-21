@@ -95,6 +95,8 @@ describe('the daily backup', () => {
     const off = { ...site, backups: { enabled: false, retentionDays: 7 } }
     await env.MEDIA.put(backupKey(site.key + '@2026-01-01T00:00:00.000Z', '2026-10-10'), '{}')
     await env.MEDIA.put(backupKey(site.key + '@2026-01-01T00:00:00.000Z', '2026-10-12'), '{}')
+    const legacy = backupKey(site.key, '2025-01-01')
+    await env.MEDIA.put(legacy, 'legacy')
     const dates = async () =>
       (
         await env.MEDIA.list({ prefix: `backups/${site.key}@2026-01-01T00:00:00.000Z/` })
@@ -109,6 +111,7 @@ describe('the daily backup', () => {
       '2026-01-01T00:00:00.000Z',
     )
     const kept = await dates()
+    expect(await (await env.MEDIA.get(legacy))?.text()).toBe('legacy')
     const none = await backUpSite(
       world.db,
       env.MEDIA,
@@ -131,6 +134,7 @@ describe('the daily backup', () => {
     expect(kept).toEqual(['2026-10-12', '2026-10-18'])
     expect(later).toEqual(['2026-10-12', '2026-10-18'])
     expect(await dates()).toEqual(['2026-10-18'])
+    expect(await (await env.MEDIA.get(legacy))?.text()).toBe('legacy')
   })
 
   it('neither stores the snapshot nor expires old backups after the site changes', async () => {

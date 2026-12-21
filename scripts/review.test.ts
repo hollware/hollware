@@ -106,6 +106,20 @@ describe('the Codex review of a commit', () => {
     expect(jobs).toHaveLength(1)
   })
 
+  it('keeps the verdict of each reviewer separate for a tree and an identical diff', () => {
+    const { commit, on } = repo()
+    const head = commit('a.ts', 'one')
+    const { deps, jobs } = fake([answer(), answer([HIGH])])
+    const env = { HOLLWARE_REVIEW_MODEL: 'claude-opus-5-5' }
+    expect([
+      on(head, deps).ok,
+      on(head, deps, env).ok,
+      on(head, deps).ok,
+      on(head, deps, env).ok,
+    ]).toEqual([true, false, true, false])
+    expect(jobs.map((j) => j.model)).toEqual(['gpt-6.3-astra', 'claude-opus-5-5'])
+  })
+
   it('blocks on a critical or high finding or a question, and passes with a waiver without running Codex', () => {
     const { root, commit, on } = repo()
     const head = commit('a.ts', 'one\n')
@@ -113,7 +127,7 @@ describe('the Codex review of a commit', () => {
     for (const [given, printed] of [
       [answer([HIGH]), 'review: BLOCKS [high] a.ts:1: It drops a row. Fix: Keep it.'],
       [answer([{ ...HIGH, severity: 'critical' }]), 'review: BLOCKS [critical] a.ts:1'],
-      [answer([], [question]), 'review: for a person: Who may do it? Codex recommends: Owners.'],
+      [answer([], [question]), 'review: for a person: Who may do it? Recommendation: Owners.'],
     ]) {
       rmSync(reviewDir(root), { recursive: true, force: true })
       const verdict = on(head, fake([given ?? '']).deps)
@@ -135,15 +149,12 @@ describe('the Codex review of a commit', () => {
     const token = answer([{ ...HIGH, severity: 'low', fix: `ghp_${'a'.repeat(36)}` }])
     for (const [given, reason] of [
       [[], 'no answer left'],
-      [['{"summary": "Read."}'], 'Codex answered outside the output schema'],
+      [['{"summary": "Read."}'], 'The reviewer answered outside the output schema'],
       [
         [answer([{ ...HIGH, fix: 'T' }]).replace('"T"', `"hw_pat_\\u0030${'0'.repeat(51)}"`)],
-        'the answer of Codex holds what looks like a private key or a token, so it is not kept',
+        'the review holds what looks like a private key or a token, so it is not kept',
       ],
-      [
-        [token],
-        'the answer of Codex holds what looks like a private key or a token, so it is not kept',
-      ],
+      [[token], 'the review holds what looks like a private key or a token, so it is not kept'],
     ] as const) {
       expect(on(head, fake(given).deps)).toEqual({
         ok: false,
