@@ -58,7 +58,7 @@ import {
   renameUser,
   signInsOf,
 } from '../identity/store.ts'
-import { adminClient, adminClientIds } from '../oauth/admin.ts'
+import { adminClient, adminClientIds, rememberClients } from '../oauth/admin.ts'
 import {
   everyGrant,
   grantsOf,
@@ -1451,6 +1451,7 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
     admin(
       'session.end_all',
       async (c, person, note) => {
+        await rememberClients(c.env)
         const ended = await signOutEverywhere(connect(c.env.DB), {
           userId: person.userId,
           site: person.site,

@@ -691,6 +691,7 @@ export async function signOutEverywhere(
           closedBefore: sql`excluded.closed_before`,
           cursor: null,
           pass: 0,
+          createdAt: sql`max(${adminSignOuts.createdAt},${at})`,
           updatedAt: sql`max(${adminSignOuts.updatedAt}, ${at})`,
         },
       }),

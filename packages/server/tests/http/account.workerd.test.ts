@@ -754,6 +754,7 @@ describe("a person's sessions", () => {
     await env.DB.prepare('UPDATE users SET updated_at = ?1 WHERE id = ?2')
       .bind(NOW, me.userId)
       .run()
+    await out(NOW)
     await out(LATER)
     await sessionOf(me.userId, new Date(LATER))
     await sessionOf(me.userId, new Date(minutes(6)))
@@ -762,13 +763,16 @@ describe("a person's sessions", () => {
     expect([
       ended,
       await env.DB.prepare(
-        `SELECT u.admin_sign_ins_since AS since, s.closed_before AS closed, u.updated_at AS person, s.updated_at AS job,
+        `SELECT u.admin_sign_ins_since AS since, s.closed_before AS closed, u.updated_at AS person, s.updated_at AS job,s.created_at AS queued,
             (SELECT count(*) FROM sessions WHERE user_id = u.id) AS sessions
           FROM users AS u JOIN admin_sign_outs AS s ON s.user_id = u.id WHERE u.id = ?1`,
       )
         .bind(me.userId)
         .first(),
-    ]).toEqual([0, { since: LATER, closed: LATER, person: LATER, job: LATER, sessions: 2 }])
+    ]).toEqual([
+      0,
+      { since: LATER, closed: LATER, person: LATER, job: LATER, queued: LATER, sessions: 2 },
+    ])
   })
 
   it('counts only the sessions a sign-out everywhere ended, not one an earlier sign-out closed or one that expired', async () => {
@@ -826,6 +830,32 @@ describe("a person's sessions", () => {
     expect(ids.has('root-client')).toBe(true)
     const kept = ids.has(original)
     expect([adopted, kept, await registered()]).toEqual([original, true, original])
+  })
+
+  it('adopts both former callbacks and a late registration without replacing the active client', async () => {
+    const worker = boot()
+    const me = await person(worker)
+    const older = 'hollware:admin-client:https://former.example'
+    const first = older + '/admin/callback'
+    const second = older + '/callback'
+    const current = 'hollware:admin-client:' + PUBLIC_URL + '/admin/callback'
+    Reflect.set(worker.env, 'HOLLWARE_PREVIOUS_ADMIN_ORIGINS', 'https://former.example/')
+    await env.OAUTH_KV.put(first, 'previous-admin')
+    const config = async () =>
+      (await (await worker.send('/admin/config.json')).json<{ clientId: string }>()).clientId
+    expect(await config()).toBe(me.adminClient)
+    await env.OAUTH_KV.delete(first)
+    await env.OAUTH_KV.put(second, 'previous-root')
+    await env.OAUTH_KV.put(current, 'previous-current')
+    const ended = await call(worker, me.access, '/v1/admin/account/sessions/end', {})
+    await env.OAUTH_KV.delete(current)
+    await env.OAUTH_KV.delete(second)
+    const clients = await adminClientIds(env.DB)
+    expect([
+      ended.status,
+      await config(),
+      ...['previous-admin', 'previous-root', 'previous-current'].map((id) => clients.has(id)),
+    ]).toEqual([200, me.adminClient, true, true, true])
   })
 
   it('finds an unmarked grant of an older D1 registration even when KV lists no callbacks', async () => {

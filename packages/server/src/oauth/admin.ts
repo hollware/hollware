@@ -42,6 +42,27 @@ export async function adminClient(oauth: OAuth, env: HollwareEnv): Promise<Admin
   return { clientId, redirectUri }
 }
 
+export async function rememberClients(env: HollwareEnv) {
+  const issuers = new Set(
+    [env.HOLLWARE_PUBLIC_URL, ...(env.HOLLWARE_PREVIOUS_ADMIN_ORIGINS ?? '').split(/\s+/)]
+      .filter(Boolean)
+      .map((value) => new URL(value).origin),
+  )
+  const known = await adminClientIds(env.DB)
+  for (const issuer of issuers) {
+    const clients = await Promise.all(
+      ['/callback', '/admin/callback'].map((path) => env.OAUTH_KV.get(KEY + issuer + path)),
+    )
+    for (const client of clients) {
+      if (!client || known.has(client)) continue
+      await env.DB.prepare('INSERT OR IGNORE INTO _hollware_meta (key,value) VALUES (?1,?2)')
+        .bind(KEY + 'legacy:' + client, client)
+        .run()
+      known.add(client)
+    }
+  }
+}
+
 export async function adminClientIds(db: D1Database) {
   const { results } = await db
     .prepare('SELECT value FROM _hollware_meta WHERE key GLOB ?1')
