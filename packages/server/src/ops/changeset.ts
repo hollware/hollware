@@ -32,6 +32,7 @@ export interface Member {
 }
 
 export interface Checked {
+  readonly revision: string
   readonly summary: EntrySummary
   readonly published: string | null
   readonly collection: ReturnType<typeof collectionOfEntry>
@@ -243,6 +244,7 @@ export async function checkChangeset(
       }
     }
     checked.push({
+      revision: revision.id,
       summary,
       published: group,
       collection,
@@ -274,16 +276,10 @@ export async function checkChangeset(
     ...unwritten(context.site, context.site),
     arriving,
   })
-  const broken =
-    referrers.find(({ verdict }) => !verdict.ok) ??
-    referrers.find(
-      ({ entry, verdict }) =>
-        !publishing.has(entry.id) &&
-        verdict.warnings.some((warning) => !acknowledged.has(warningKey(warning))),
-    )
+  const broken = referrers.find(({ verdict }) => !verdict.ok)
   if (broken !== undefined) {
     return {
-      outcome: broken.verdict.ok ? ('needs_acknowledgement' as const) : ('blocked' as const),
+      outcome: 'blocked' as const,
       entry: checked.find(({ summary }) => summary.id === broken.entry.id)?.summary ?? broken.entry,
       verdict: broken.verdict,
       failedEntry: broken.entry.id,
@@ -300,16 +296,26 @@ export async function checkChangeset(
       checked[index] = { ...item, verdict, write: { ...item.write, verdict, acknowledged } }
     }
   }
-  const pending = checked.find(({ verdict }) =>
-    verdict.warnings.some((warning) => !acknowledged.has(warningKey(warning))),
+  const judged = [
+    ...checked.map(({ summary, verdict }) => ({ entry: summary, verdict })),
+    ...referrers.filter(({ entry }) => !publishing.has(entry.id)),
+  ]
+  const warnings = judged.flatMap(({ verdict }) => verdict.warnings)
+  const pending = judged.find(({ verdict }) =>
+    verdict.warnings.some((w) => !acknowledged.has(warningKey(w))),
   )
-  if (pending !== undefined) {
+  if (pending)
     return {
       outcome: 'needs_acknowledgement' as const,
-      entry: pending.summary,
-      verdict: verdictView(pending.verdict),
-      failedEntry: pending.write.entryId,
+      entry: pending.entry,
+      failedEntry: pending.entry.id,
+      verdict: verdictView({ ...pending.verdict, warnings }),
     }
+  return {
+    outcome: 'checked' as const,
+    checked,
+    unpublishes,
+    basis: whole,
+    acknowledged: warnings.map(({ contract, path }) => ({ contract, path })),
   }
-  return { outcome: 'checked' as const, checked, unpublishes, basis: whole }
 }

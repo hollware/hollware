@@ -1348,6 +1348,52 @@ describe('a ChangeSet that promotes a content version', () => {
     ])
   })
 
+  it('does not offer a group that retires another page as a review of one page', async () => {
+    const { world, input } = await defaultGuide('warning')
+    const other = await world
+      .writer()
+      .getEntry({ collection: 'docs', locale: 'en', slug: 'only-old' })
+    const acknowledgeWarnings = [
+      { contract: 'images-have-alt', path: '/body' },
+      { contract: 'internal-links-resolve', path: '/body' },
+    ]
+    const group = await world.writer().requestReview({
+      ...input,
+      acknowledgeWarnings,
+      unpublish: [{ id: other.entry?.id ?? '', version: other.entry?.version ?? 0 }],
+    })
+    const single = await world.writer().requestReview({ ...input, acknowledgeWarnings })
+    expect([group.outcome, single.outcome]).toEqual(['pending_review', 'conflict'])
+  })
+
+  it('confirms warnings on different members of a publication together', async () => {
+    const world = await setUp()
+    await versionedNotes(world, 'private', 'warning')
+    const create = async (slug: string, body: string) => {
+      const { entry } = await world.writer().createDraft({
+        collection: 'notes',
+        locale: 'en',
+        slug,
+        markdown: page(slug) + '\n' + body + '\n',
+      })
+      return { id: entry?.id ?? '', version: entry?.version ?? 0 }
+    }
+    const input = {
+      ...(await create('cover', '![](/images/edge.png)')),
+      group: [await create('inside', '[Naming](/notes/2.x/naming/)')],
+    }
+    const asked = await world.writer().publish(input)
+    const acknowledgeWarnings =
+      asked.verdict?.warnings.map(({ contract, path }) => ({ contract, path })) ?? []
+    expect(acknowledgeWarnings.map((w) => w.contract)).toEqual([
+      'images-have-alt',
+      'internal-links-resolve',
+    ])
+    expect((await world.writer().publish({ ...input, acknowledgeWarnings })).outcome).toBe(
+      'published',
+    )
+  })
+
   it('carries acknowledged reader warnings into the scheduled publication', async () => {
     const { world, input } = await defaultGuide('warning')
     const schedule = { ...input, publishAt: new Date(NOW.getTime() + 3600000).toISOString() }
