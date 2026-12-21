@@ -40,14 +40,17 @@ it('only copies verified legacy backups into an empty key for the named site cre
     await env.BACKUPS.put(source, body)
     await expect(
       adopt(env, 'docs', '2026-01-01T00:00:00.000Z', ['2026-01-03'], true),
-    ).rejects.toThrow('active site')
+    ).rejects.toThrow('D1 site')
     await expect(run(false)).resolves.toEqual([{ target, status: 'verified' }])
     expect(await env.BACKUPS.get(target)).toBeNull()
+    await env.DB.exec("UPDATE sites SET deleted_at='2026-02-01T00:00:00.000Z' WHERE id='docs'")
     await expect(run()).resolves.toEqual([{ target, status: 'copied' }])
     expect(await (await env.BACKUPS.get(source))?.text()).toBe(body)
     await env.BACKUPS.put(source, body + ' ')
     await expect(run()).resolves.toEqual([{ target, status: 'kept' }])
     expect(await (await env.BACKUPS.get(target))?.text()).toBe(body)
+    await env.BACKUPS.put(source, 'bad')
+    await expect(run()).rejects.toThrow('Invalid JSON in ' + source)
     await env.BACKUPS.put(source, body.replace('docs', 'other'))
     await expect(run()).rejects.toThrow('Unverified backup')
     await env.BACKUPS.put('backups/docs/2026-01-01.json', body.replace('01-03', '01-01'))
