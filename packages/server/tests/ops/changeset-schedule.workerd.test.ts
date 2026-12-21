@@ -404,6 +404,34 @@ describe('a scheduled activation of a ChangeSet', () => {
     expect(await jobsOf(site)).toMatchObject([expected])
   })
 
+  it.each([
+    ['fails', 1, { state: 'failed', failure: 'forbidden' }],
+    ['runs', 0, { state: 'done', failure: null }],
+  ])('%s when who asked it signed out everywhere %i ms after', async (_, after, expected) => {
+    const { world, id, site, generation, cron } = await scheduled(`schedule-signed-out-${after}`)
+    const asked = world.time.clock.now().getTime()
+    await world.approver.activateChangeset({ id, generation, publishAt: AT })
+    const [job] = await rows<{ actor_user_id: string }>(
+      site,
+      'SELECT actor_user_id FROM activation_jobs WHERE site_id = ?1',
+    )
+    await env.DB.prepare(
+      'UPDATE users SET admin_sign_ins_since = CASE id WHEN ?2 THEN ?3 ELSE ?4 END WHERE id IN (SELECT user_id FROM members WHERE site_id = ?1)',
+    )
+      .bind(
+        site,
+        job?.actor_user_id ?? '',
+        new Date(asked + after).toISOString(),
+        new Date(asked + 1 - after).toISOString(),
+      )
+      .run()
+    world.time.set(AFTER)
+
+    await cron()
+
+    expect(await jobsOf(site)).toMatchObject([expected])
+  })
+
   it('fails when who asked it proved their address while the run was at the job before', async () => {
     let prove = async () => {}
     const { world, id, site, generation, cron } = await scheduled(

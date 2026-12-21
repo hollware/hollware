@@ -1,7 +1,7 @@
 import { PAGE_ISOLATION } from '../identity/pages.ts'
 import { SCOPES, type AdminPath, type ResolvedSite } from '@hollware/core'
 import type { Context, Hono } from 'hono'
-import { adminClient } from '../oauth/admin.ts'
+import { adminClient, importClients } from '../oauth/admin.ts'
 import type { OAuth } from '../oauth/server.ts'
 import type { GatewayEnv } from './types.ts'
 
@@ -86,6 +86,8 @@ export function installAdmin(
   app.get('/admin/config.json', async (c) => {
     const oauth = options.oauth(c.env.HOLLWARE_PUBLIC_URL)
     const client = await adminClient(oauth, c.env)
+    if (c.env.HOLLWARE_PREVIOUS_ADMIN_ORIGINS)
+      await importClients(c.env).catch(() => c.header('X-Hollware-Admin-Migration', 'retry'))
     return c.json(
       {
         issuer: oauth.issuer,

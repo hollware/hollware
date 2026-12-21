@@ -80,6 +80,7 @@ describe('D1 schema and SiteStore schema', () => {
     expect(tables.map((table) => table.name).sort()).toEqual([
       '_hollware_meta',
       'activation_jobs',
+      'admin_sign_outs',
       'agent_grants',
       'anonymizations',
       'asset_alts',

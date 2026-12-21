@@ -18,7 +18,8 @@ import type { OAuthErrorLog } from '../http/types.ts'
 import type { HollwareEnv } from '../index.ts'
 import type { Clock } from '../ports.ts'
 import { siteDb } from '../site/content.ts'
-import { openSince } from './grants.ts'
+import { registeredClients } from './admin.ts'
+import { memberOf, openSince, sinceFor } from './grants.ts'
 
 const ACCESS_TOKEN_TTL_SECONDS = 60 * 60
 const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60
@@ -71,16 +72,6 @@ export interface OAuth {
     ctx: ExecutionContext,
     pending: Pending,
   ) => Promise<Response>
-}
-
-function memberOf(db: D1Database, site: string, userId: string) {
-  return db
-    .prepare(
-      `SELECT m.role, u.sign_ins_since AS since FROM members AS m JOIN users AS u ON u.id = m.user_id
-        WHERE m.site_id = ?1 AND m.user_id = ?2`,
-    )
-    .bind(site, userId)
-    .first<{ role: string; since: string | null }>()
 }
 
 function isGrantProps(value: unknown): value is Omit<GrantProps, 'signedInAt'> {
@@ -166,7 +157,11 @@ function build(issuer: string, options: OAuthOptions): OAuth {
     if (!options.sites.has(site)) return refuse('other_site')
     const member = await memberOf(env.DB, site, granted.props.userId)
     if (member === null) return refuse('no_user')
-    if (!openSince(granted.props, member.since)) return refuse('unknown')
+    const admin =
+      typeof granted.props.signIn === 'string' ||
+      (!openSince(granted.props, member.adminSince) &&
+        (await registeredClients(env.DB, env.OAUTH_KV, granted.props.userId)).has(granted.clientId))
+    if (!openSince(granted.props, sinceFor(admin, member))) return refuse('unknown')
     const principal: RequestPrincipal = {
       kind: 'oauth',
       userId: granted.props.userId,

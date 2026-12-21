@@ -128,17 +128,26 @@ function unpublishRun(
 
 const CLIENT = 'https://claude.ai/oauth/mcp-client.json'
 
-async function grant(world: World, id: string, signedInAt?: string) {
+const ADMIN = 'hollware-admin-client'
+
+async function grant(
+  world: World,
+  id: string,
+  signedInAt?: string,
+  clientId = CLIENT,
+  marked = clientId === ADMIN,
+) {
   await env.OAUTH_KV.put(
     `grant:${world.tenant.userId}:${id}`,
     JSON.stringify({
       id,
-      clientId: CLIENT,
+      clientId,
       userId: world.tenant.userId,
       scope: ['content:read', 'content:write', 'content:publish'],
       metadata: {
         site: world.tenant.key,
         ...(signedInAt === undefined ? {} : { signedInAt }),
+        ...(marked ? { admin: true } : {}),
       },
     }),
   )
@@ -214,6 +223,150 @@ describe('publishAt', () => {
     await grant(world, 'grant-since', '2026-10-13T10:00:00.000Z')
 
     expect([open, closed, await publishes()]).toEqual([true, false, true])
+  })
+
+  it('rechecks pending origins before allowing an unmarked scheduled grant', async () => {
+    const world = await newWorld(env.DB, 'schedule-missing-client')
+    const userId = world.tenant.userId
+    const site = world.tenant.key
+    const at = '2026-10-13T09:30:00.000Z'
+    await grant(world, 'old-admin', '2026-10-13T09:00:00.000Z', 'client-from-old-domain', false)
+    await env.DB.prepare('UPDATE users SET admin_sign_ins_since=?2 WHERE id=?1')
+      .bind(userId, at)
+      .run()
+    await env.DB.prepare(
+      "INSERT INTO admin_sign_outs (id,user_id,site_id,closed_before,origins,created_at,updated_at) VALUES ('anm_pending',?1,?2,?3,'https://previous.example',?3,?3)",
+    )
+      .bind(userId, site, at)
+      .run()
+    const key = 'hollware:admin-client:https://previous.example/admin/callback'
+    await env.OAUTH_KV.put(key, 'client-from-old-domain')
+    const granted = await scopesNow(
+      { db: env.DB, kv: env.OAUTH_KV },
+      {
+        kind: 'oauth_client',
+        userId,
+        tokenId: null,
+        meta: { oauthClient: 'client-from-old-domain' },
+      },
+      site,
+      world.time.clock.now(),
+      '2026-10-13T10:00:00.000Z',
+    )
+    await env.OAUTH_KV.delete(key)
+    expect(granted).toEqual([])
+  })
+
+  it.each([
+    ['marked as the admin, of a client no admin registered', 'marked-admin', true],
+    ['of a client the admin registered, written before grants were marked', ADMIN, false],
+  ])(
+    'has from the admin of a person only what it may do since they signed out everywhere, before its grants are deleted, and from other apps what it had, with a grant %s',
+    async (_, admin, marked) => {
+      const world = await newWorld(env.DB, `schedule-signed-out-${String(marked)}`)
+      await env.DB.prepare(
+        "INSERT OR REPLACE INTO _hollware_meta (key,value) VALUES ('hollware:admin-client:http://localhost/admin/callback',?1)",
+      )
+        .bind(ADMIN)
+        .run()
+      const publishes = async (oauthClient: string) => {
+        const scopes = await scopesNow(
+          { db: env.DB, kv: env.OAUTH_KV },
+          {
+            kind: 'oauth_client',
+            userId: world.tenant.userId,
+            tokenId: null,
+            meta: { oauthClient },
+          },
+          world.tenant.key,
+          world.time.clock.now(),
+          '2026-10-13T10:00:00.000Z',
+        )
+        return scopes.includes('content:publish')
+      }
+      await grant(world, 'grant-admin', '2026-10-13T09:00:00.000Z', admin, marked)
+      await grant(world, 'grant-app', '2026-10-13T09:00:00.000Z')
+      const open = [await publishes(admin), await publishes(CLIENT)]
+      await env.DB.prepare('UPDATE users SET admin_sign_ins_since = ?2 WHERE id = ?1')
+        .bind(world.tenant.userId, '2026-10-13T09:30:00.000Z')
+        .run()
+
+      expect([open, [await publishes(admin), await publishes(CLIENT)]]).toEqual([
+        [true, true],
+        [false, true],
+      ])
+    },
+  )
+
+  it.each([
+    ['1 ms before', '2026-10-13T09:29:59.999Z', false],
+    ['the moment', '2026-10-13T09:30:00.000Z', true],
+  ])(
+    'has from the admin, signed in again, what it asked %s the person signed out everywhere: %s',
+    async (_, askedAt, expected) => {
+      const world = await newWorld(env.DB, `schedule-admin-again-${String(expected)}`)
+      await env.DB.prepare(
+        "INSERT OR REPLACE INTO _hollware_meta (key,value) VALUES ('hollware:admin-client:http://localhost/admin/callback',?1)",
+      )
+        .bind(ADMIN)
+        .run()
+      await env.DB.prepare('UPDATE users SET admin_sign_ins_since = ?2 WHERE id = ?1')
+        .bind(world.tenant.userId, '2026-10-13T09:30:00.000Z')
+        .run()
+      await grant(world, 'grant-admin-again', '2026-10-13T09:45:00.000Z', ADMIN, true)
+      await grant(world, 'grant-app-again', '2026-10-13T09:00:00.000Z')
+      const publishes = async (oauthClient: string) =>
+        (
+          await scopesNow(
+            { db: env.DB, kv: env.OAUTH_KV },
+            {
+              kind: 'oauth_client',
+              userId: world.tenant.userId,
+              tokenId: null,
+              meta: { oauthClient },
+            },
+            world.tenant.key,
+            world.time.clock.now(),
+            askedAt,
+          )
+        ).includes('content:publish')
+
+      expect([await publishes(ADMIN), await publishes(CLIENT)]).toEqual([expected, true])
+    },
+  )
+
+  it('reads no admin registration for a grant marked as the admin, after a sign-out everywhere', async () => {
+    const world = await newWorld(env.DB, 'schedule-admin-marked-reads')
+    await env.DB.prepare('UPDATE users SET admin_sign_ins_since = ?2 WHERE id = ?1')
+      .bind(world.tenant.userId, '2026-10-13T09:30:00.000Z')
+      .run()
+    await grant(world, 'grant-admin-marked', '2026-10-13T09:45:00.000Z', 'marked-admin', true)
+    let operations = 0
+    const db = new Proxy(env.DB, {
+      get(target, name) {
+        if (name === 'prepare')
+          return (sql: string) => {
+            if (sql.includes('_hollware_meta')) operations++
+            return target.prepare(sql)
+          }
+        const value: unknown = Reflect.get(target, name)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    const scopes = await scopesNow(
+      { db, kv: env.OAUTH_KV },
+      {
+        kind: 'oauth_client',
+        userId: world.tenant.userId,
+        tokenId: null,
+        meta: { oauthClient: 'marked-admin' },
+      },
+      world.tenant.key,
+      world.time.clock.now(),
+      '2026-10-13T09:50:00.000Z',
+    )
+
+    expect([scopes.includes('content:publish'), operations]).toEqual([true, 0])
   })
 
   it.each([

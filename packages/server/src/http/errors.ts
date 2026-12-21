@@ -51,10 +51,8 @@ export function installErrorHandling(
     }
     if (error instanceof HollwareError && error.code !== 'internal') {
       const { code, message, fix } = error
-      return Response.json(
-        { code, message, fix },
-        { status: ERROR_STATUSES[code], headers: { 'cache-control': 'no-store' } },
-      )
+      if (code === 'unavailable') c.header('retry-after', '60')
+      return c.json({ code, message, fix }, ERROR_STATUSES[code], { 'cache-control': 'no-store' })
     }
     return gatewayError(500, {
       code: 'internal',

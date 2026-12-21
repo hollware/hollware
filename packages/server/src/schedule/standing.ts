@@ -1,7 +1,16 @@
 import type { Scope } from '@hollware/core'
 import { effectiveScopes, ROLE_SCOPES, ROLES } from '../auth/roles.ts'
 import { hasExpired, parseTokenScopes } from '../auth/token.ts'
-import { openSince, siteOf } from '../oauth/grants.ts'
+import { registeredClients } from '../oauth/admin.ts'
+import {
+  adminGrant,
+  markedAdmin,
+  memberOf,
+  openSince,
+  sinceFor,
+  siteOf,
+  type SignIns,
+} from '../oauth/grants.ts'
 import type { Actor } from '../ports.ts'
 
 export async function scopesNow(
@@ -11,18 +20,20 @@ export async function scopesNow(
   now: Date,
   askedAt: string,
 ): Promise<readonly Scope[]> {
-  const member = await bindings.db
-    .prepare(
-      `SELECT m.role, u.sign_ins_since AS since FROM members AS m JOIN users AS u ON u.id = m.user_id
-        WHERE m.user_id = ?1 AND m.site_id = ?2`,
-    )
-    .bind(actor.userId, site)
-    .first<{ role: string; since: string | null }>()
+  const member = await memberOf(bindings.db, site, actor.userId)
   if (member === null || (member.since !== null && askedAt < member.since)) return []
   if (actor.kind === 'oauth_client') {
     const client = actor.meta?.['oauthClient']
     if (typeof client !== 'string' || bindings.kv === undefined) return []
-    const granted = await grantScopes(bindings.kv, actor.userId, client, site, member.since)
+    const granted = await grantScopes(
+      bindings.db,
+      bindings.kv,
+      actor.userId,
+      client,
+      site,
+      member,
+      askedAt,
+    )
     return effectiveScopes(member.role, granted)
   }
   if (actor.tokenId === null) return []
@@ -37,14 +48,18 @@ export async function scopesNow(
 }
 
 async function grantScopes(
+  db: D1Database,
   kv: KVNamespace,
   userId: string,
   clientId: string,
   site: string,
-  since: string | null,
+  signIns: SignIns,
+  askedAt: string,
 ): Promise<Scope[]> {
   const prefix = `grant:${userId}:`
   const scopes = new Set<string>()
+  let known: Promise<ReadonlySet<string>> | undefined
+  const admins = () => (known ??= registeredClients(db, kv, userId))
   let cursor: string | null = null
   do {
     const page: KVNamespaceListResult<unknown> = await kv.list({ prefix, cursor })
@@ -55,7 +70,11 @@ async function grantScopes(
         'json',
       )
       if (grant === null || grant.clientId !== clientId) continue
-      if (siteOf(grant.metadata) !== site || !openSince(grant.metadata, since)) continue
+      if (siteOf(grant.metadata) !== site) continue
+      const since = signIns.adminSince
+      const admin = since !== null && (markedAdmin(grant) || adminGrant(grant, await admins()))
+      if (admin && askedAt < since) continue
+      if (!openSince(grant.metadata, sinceFor(admin, signIns))) continue
       if (Array.isArray(grant.scope)) {
         for (const scope of grant.scope) if (typeof scope === 'string') scopes.add(scope)
       }
@@ -78,7 +97,8 @@ export async function mayActivate(
     .prepare(
       `SELECT m.user_id FROM members AS m JOIN users AS u ON u.id = m.user_id
         WHERE m.site_id = ?1 AND m.user_id = ?2 AND m.role IN (${roles})
-          AND (u.sign_ins_since IS NULL OR u.sign_ins_since <= ?3)`,
+          AND (u.sign_ins_since IS NULL OR u.sign_ins_since <= ?3)
+          AND (u.admin_sign_ins_since IS NULL OR u.admin_sign_ins_since <= ?3)`,
     )
     .bind(site, userId, askedAt, ...ACTIVATING)
     .first()

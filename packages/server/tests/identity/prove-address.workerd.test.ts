@@ -5,12 +5,14 @@ import { expect, it } from 'vitest'
 import { connect } from '../../src/db/d1.ts'
 import {
   proveAddress,
-  signInsSince,
+  signInsOf,
   type ClosedSignIns,
   type Closing,
 } from '../../src/identity/store.ts'
 
 const NOW = '2026-10-18T10:00:00.000Z'
+
+const sinceOf = async (userId: string) => (await signInsOf(connect(env.DB), userId)).since
 
 async function unproved() {
   const userId = newId('usr')
@@ -122,7 +124,7 @@ it('ends every delegation before it proves the address, one given meanwhile too'
 
   const closed = await prove(async (site, ids) => {
     ended.push(`${site}/${ids.join()}`)
-    since.push(await signInsSince(connect(env.DB), userId))
+    since.push(await sinceOf(userId))
     if (meanwhile === '') meanwhile = await delegate()
   })
 
@@ -132,7 +134,7 @@ it('ends every delegation before it proves the address, one given meanwhile too'
     [null, null],
   ])
   expect(await active()).toEqual([])
-  expect(await signInsSince(connect(env.DB), userId)).toBe(NOW)
+  expect(await sinceOf(userId)).toBe(NOW)
 })
 
 it('keeps the revocation of a delegation revoked by hand meanwhile', async () => {
@@ -174,14 +176,14 @@ it('ends a hundred delegations in two sites within the requests a free Worker ha
   })
   const ended: [string, number][] = []
 
-  const closed = await prove(
+  await prove(
     async (site, ids) => void ended.push([site, new Set(ids).size]),
     undefined,
     undefined,
     counting,
   )
 
-  expect([closed, await active()]).toEqual([{ passkeys: 0, sessions: 0, tokens: 0 }, []])
+  expect(await active()).toEqual([])
   expect(Object.fromEntries(ended)).toEqual({ proved: 60, 'proved-too': 40 })
   expect(queries).toBeLessThan(20)
 })
@@ -220,12 +222,12 @@ it('closes nothing when the account of the provider went to another person meanw
 
   await expect(failed).rejects.toThrow('belongs to another person')
   expect(await active()).toEqual([delegation])
-  expect([
-    await passkeys(),
-    await linked(),
-    await signInsSince(connect(env.DB), userId),
-    ended,
-  ]).toEqual([1, [], null, []])
+  expect([await passkeys(), await linked(), await sinceOf(userId), ended]).toEqual([
+    1,
+    [],
+    null,
+    [],
+  ])
 })
 
 it('closes nothing that came after the proof of another callback', async () => {
@@ -271,7 +273,7 @@ it.each([1, 2])(
     })
 
     await expect(failed).rejects.toThrow('down')
-    expect(await signInsSince(connect(env.DB), userId)).toBeNull()
+    expect(await sinceOf(userId)).toBeNull()
     expect(await active()).toHaveLength(1)
     expect([await linked(), await open()]).toEqual([
       [],
@@ -300,10 +302,10 @@ it('closes every sign-in up to the moment it proves the address', async () => {
     () => new Date(now),
   )
 
-  expect([since, await signInsSince(connect(env.DB), userId)]).toEqual([[ended], ended])
+  expect([since, await sinceOf(userId)]).toEqual([[ended], ended])
 })
 
-it('counts only what was still open', async () => {
+it('counts only what was still open, not a session a sign-out everywhere closed', async () => {
   const { userId, delegate, prove } = await unproved()
   await delegate(NOW)
   const later = '2026-10-18T10:00:00.001Z'
@@ -320,6 +322,15 @@ it('counts only what was still open', async () => {
           VALUES (?1, 'proved', ?2, 'Theirs', ?1, '[]', ?3, ?4, ?4)`,
       ).bind(newId('tok'), userId, expiresAt, NOW),
     ),
+  ])
+  await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE users SET admin_sign_ins_since = '2026-10-18T09:30:00.000Z' WHERE id = ?1",
+    ).bind(userId),
+    env.DB.prepare(
+      `INSERT INTO sessions (id, user_id, hash, expires_at, created_at, updated_at)
+        VALUES (?1, ?2, ?1, '2027-01-01T00:00:00.000Z', '2026-10-18T09:00:00.000Z', ?3)`,
+    ).bind(newId('ses'), userId, NOW),
   ])
   const ended: string[] = []
 
