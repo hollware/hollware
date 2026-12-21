@@ -22,9 +22,7 @@
   and never select the hash in listings. Init grants every scope. Token creation defaults
   to content read and write. Personal tokens default to 90 days, maximum 365 or explicit
   no expiry. Read tokens without a duration never expire.
-- Fail on unfamiliar migration list output. Before applying pending remote migrations,
-  require an exported backup file in .wrangler/hollware-backups. Skip unnecessary exports
-  because they lock D1. See `tests/migrate.test.ts`.
+- Fail on unfamiliar migration list output. Before pending remote upgrades require an export in .wrangler/hollware-backups or a Time Travel bookmark if full-text tables prevent export. Skip backup for a fresh database (0000_init.sql pending). Exports lock D1. See `tests/migrate.test.ts`.
 - Additive migrations run before upgrades while the previous Worker still serves.
   On first deploy migrate afterwards. Rebuild Vite projects with their
   own vp before each deploy to refresh Wrangler's build redirects. Stop on build failure. Keep user JSONC
@@ -40,7 +38,7 @@
 - Create missing drafts or update at the version read. Replays must leave identical
   Markdown unchanged. With --publish, after all writes succeed publish every entry with
   hasUnpublishedChanges, even when this run left it unchanged. Never acknowledge
-  warnings. See `tests/corpus.test.ts`.
+  warnings. See `tests/import.test.ts` and `tests/corpus.test.ts`.
 - Use stdin or --token-file, HTTPS (HTTP on localhost), no URL credentials or cross-origin
   redirects. Redact all output and errors. `src/import/session.ts` checks core schemas.
   Suggest a remedy for transport errors. Keep them distinct from operation outcomes. See `tests/import.test.ts`.
@@ -57,11 +55,10 @@
   success. Read back each write in its scope. Keep conflict and unwritten records intact.
 - Skip unchanged files. Derive idempotency keys from input for every create_draft and update_draft.
   If the site or ChangeSet holds the recorded revision, use that scope’s current version.
-  Otherwise replay at the recorded version. Never
-  overwrite a different revision at that version. `--changeset <id>` edits an open ChangeSet without tree moves. Foreign or absent manifests match by collection, locale and slug.
+  Reject a different entry ID even for unchanged files. If revisions differ, replay only against the same entry at a higher current version, using the recorded version. `--changeset <id>` edits an open ChangeSet without tree moves. Foreign or absent manifests match by collection, locale and slug.
   See `tests/edited-export.test.ts` and AC-2.0-23.
 - For versioned collections, import, export and promote require one collection and
-  `--content-version`, unless `_export.json` supplies the key for an import. List choices and stop if missing. Persist the resolved key instead
+  a version key. Import uses the recorded key when present and rejects a conflicting --content-version. Otherwise require --content-version and list choices if missing. Persist the resolved key instead
   of an alias. See `src/content-version.ts`, `tests/content-version.test.ts` and AC-2.1-12.
 
 ## Promote

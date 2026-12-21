@@ -364,17 +364,22 @@ export async function askForReview(
   })
   switch (asked.outcome) {
     case 'pending_review':
+    case 'held':
+      if (
+        asked.outcome === 'held' &&
+        (members.length > 1 || unpublish.length || asked.review.entryId !== input.id)
+      ) {
+        return {
+          outcome: 'conflict' as const,
+          review: reviewView(asked.review),
+          failedEntry: asked.entryId,
+        }
+      }
       return {
         outcome: 'pending_review' as const,
         entry: main.summary,
         verdict: verdictView(main.verdict),
         review: reviewView(asked.review),
-      }
-    case 'held':
-      return {
-        outcome: 'conflict' as const,
-        review: reviewView(asked.review),
-        failedEntry: asked.entryId,
       }
     case 'conflict':
       return {

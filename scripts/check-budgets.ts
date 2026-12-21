@@ -379,7 +379,7 @@ export function checkBudgets(measurement: Measurement, budgets: Budgets): Violat
           ),
       ) ??
       m.sources.find((source) =>
-        /\/server\/src\/(?:mcp\/endpoint|ops\/(?:index|publish|create-draft|update-draft|trash|grants)|db\/writes|http\/gateway|oauth\/grants)\.ts$/.test(
+        /\/server\/src\/(?:mcp\/endpoint|ops\/(?:index|publish|create-draft|update-draft|trash|grants|menus|blocks|block-types|move|unpublish|schedule-unpublish)|db\/writes|http\/gateway|oauth\/grants)\.ts$/.test(
           source,
         ),
       )

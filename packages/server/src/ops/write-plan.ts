@@ -97,6 +97,15 @@ export function plannedReading<Context extends Reading>(
           site,
           plan.arriving?.size ? { ...query, publishing: [...plan.arriving.keys()] } : query,
         ),
+      listEntries: async (site, query) => {
+        if (plan.arriving?.size && context.site.collections.get(query.collection)?.singleton) {
+          for (const found of plan.arriving.values()) {
+            if (found.entry.collection === query.collection && found.entry.locale === query.locale)
+              return { entries: [found], nextCursor: null }
+          }
+        }
+        return store.listEntries(site, query)
+      },
       findEntryById: async (site, id, view) =>
         plan.arriving?.get(id) ?? store.findEntryById(site, id, view),
       findEntry: async (site, ref, view) => {

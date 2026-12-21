@@ -20,7 +20,7 @@ the deployments `scripts/deploy.ts` builds with `CLOUDFLARE_ENV`.
   `http://localhost` as both Host origin and public URL. The harness uses HTTP and OAuth
   accepts it only on loopback. Use `server.fetch` for Hollware and `siteFetch` for the site.
   A direct Worker fetch substitutes the harness host.
-- Write content through `agentWith` and MCP. Only `seedOwnerToken` in
-  `test/harness/support.ts` writes to D1 directly.
+- Write content through `agentWith` and MCP. Owner and invitation fixtures in
+  `test/harness/support.ts` and `test/harness/identity.test.ts` write directly to D1.
 - The playground and example site each bind their `Probe` entrypoint as `PROBE` for the
   Node globals check. Keep it off the public gateway.
