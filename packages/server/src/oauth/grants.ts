@@ -1,5 +1,5 @@
 import type { GrantSummary, OAuthHelpers } from '@cloudflare/workers-oauth-provider'
-import { registeredClients, adminClientIds } from './admin.ts'
+import { registeredClients, adminClientIds, rememberClients } from './admin.ts'
 
 type Grants = Pick<OAuthHelpers, 'listUserGrants' | 'revokeGrant'>
 
@@ -289,12 +289,19 @@ async function step(
     )
     .first<Cleanup>()
   if (cleanup === null) return
-  const admins =
-    cleanup.closed_before === null
-      ? new Set<string>()
-      : cleanup.origins === null
-        ? await adminClientIds(db)
-        : await registeredClients(db, kv, cleanup.user_id, held)
+  if (cleanup.origins !== null) {
+    if (spent) return
+    held()
+    const [origin, ...rest] = cleanup.origins.split(/\s+/)
+    await rememberClients(db, kv, origin ?? '', held)
+    held()
+    await db
+      .prepare(`UPDATE admin_sign_outs SET origins=?1 WHERE id=?2 AND origins=?3 AND ${leased(4)}`)
+      .bind(rest.join(' ') || null, cleanup.id, cleanup.origins, lease)
+      .run()
+    return
+  }
+  const admins = cleanup.closed_before === null ? new Set<string>() : await adminClientIds(db)
   held()
   const listed = await kv.list({
     prefix: `grant:${cleanup.user_id}:`,

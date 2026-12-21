@@ -81,20 +81,18 @@ export async function registeredClients(
   db: D1Database,
   kv: KVNamespace,
   user: string,
-  held?: () => void,
 ): Promise<Set<string>> {
   const job = await db
     .prepare('SELECT id,origins FROM admin_sign_outs WHERE user_id=?1 AND origins IS NOT NULL')
     .bind(user)
     .first<{ id: string; origins: string }>()
   if (!job) return adminClientIds(db)
-  const clients = await rememberClients(db, kv, job.origins, held)
-  held?.()
+  const clients = await rememberClients(db, kv, job.origins)
   const written = await db
     .prepare('UPDATE admin_sign_outs SET origins=NULL WHERE id=?1 AND origins=?2')
     .bind(job.id, job.origins)
     .run()
-  if (!written.meta.changes) return registeredClients(db, kv, user, held)
+  if (!written.meta.changes) return registeredClients(db, kv, user)
   return clients
 }
 

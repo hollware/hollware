@@ -906,8 +906,16 @@ describe("a person's sessions", () => {
     expect(await pending()).toEqual({ origins: PUBLIC_URL + ' https://old.example', pass: 0 })
     const key = 'hollware:admin-client:https://old.example/callback'
     await env.OAUTH_KV.put(key, 'returned-client')
+    const counter = counting()
+    await stepGrantCleanups(counter.db, counter.kv, NOW)
+    expect([counter.spent.kv, await pending()]).toEqual([
+      2,
+      { origins: 'https://old.example', pass: 0 },
+    ])
     await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
+    expect(await pending()).toEqual({ origins: null, pass: 0 })
     await env.OAUTH_KV.delete(key)
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
     expect([await pending(), (await adminClientIds(env.DB)).has('returned-client')]).toEqual([
       { origins: null, pass: 1 },
       true,
