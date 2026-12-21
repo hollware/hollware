@@ -46,8 +46,8 @@ The hook runs `vp run check:commit` before each commit. Install Chromium once wi
 - Test content comes from `tests/fixtures/content.ts`, isolated sites from
   `packages/server/tests/support/sites.ts`. Conformance uses `wrangler dev` so Vite cannot
   mask DNS rebinding errors. It resets its local D1 and seeds it with the CLI.
-- A higher budget needs a reason. `scripts/check-budgets.ts` measures startup imports via
-  source maps, startup time and write cost.
+- A higher budget needs a reason. `scripts/check-budgets.ts` checks source maps for lazyPackages and
+  lazySources in startup, fails above startup.ms and reports write costs.
 
 ## Layout
 

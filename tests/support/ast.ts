@@ -368,12 +368,14 @@ function entryOf(property: ESTree.ObjectPropertyKind): Entry | undefined {
     : undefined
 }
 
-function literalValue(node: ESTree.Expression): LiteralResult {
+function literalValue(node: ESTree.Expression, patterns: boolean): LiteralResult {
   const expression = unwrap(node)
   switch (expression.type) {
     case 'Literal': {
       const { value } = expression
-      return value === null || ['string', 'number', 'boolean'].includes(typeof value)
+      return value === null ||
+        (patterns && value instanceof RegExp) ||
+        ['string', 'number', 'boolean'].includes(typeof value)
         ? { ok: true, value }
         : NOT_LITERAL
     }
@@ -381,7 +383,7 @@ function literalValue(node: ESTree.Expression): LiteralResult {
       const values: unknown[] = []
       for (const element of expression.elements) {
         if (element === null || element.type === 'SpreadElement') return NOT_LITERAL
-        const item = literalValue(element)
+        const item = literalValue(element, patterns)
         if (!item.ok) return NOT_LITERAL
         values.push(item.value)
       }
@@ -392,7 +394,7 @@ function literalValue(node: ESTree.Expression): LiteralResult {
       for (const property of expression.properties) {
         const entry = entryOf(property)
         if (entry === undefined) return NOT_LITERAL
-        const item = literalValue(entry.value)
+        const item = literalValue(entry.value, patterns)
         if (!item.ok) return NOT_LITERAL
         record[entry.key] = item.value
       }
@@ -434,9 +436,14 @@ function defaultConfigValue(
   return undefined
 }
 
-export function defaultConfigEntry(path: string, text: string, name: string): LiteralResult {
+export function defaultConfigEntry(
+  path: string,
+  text: string,
+  name: string,
+  patterns = false,
+): LiteralResult {
   const value = defaultConfigValue(path, text, name)
-  return value === null || value === undefined ? NOT_LITERAL : literalValue(value)
+  return value === null || value === undefined ? NOT_LITERAL : literalValue(value, patterns)
 }
 
 export function defaultConfigSource(path: string, text: string, name: string): string | undefined {
