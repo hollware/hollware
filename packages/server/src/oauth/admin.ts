@@ -91,8 +91,8 @@ export async function registeredClients(
   const clients = await rememberClients(db, kv, job.origins, held)
   held?.()
   const written = await db
-    .prepare('UPDATE admin_sign_outs SET origins=NULL WHERE id=?1')
-    .bind(job.id)
+    .prepare('UPDATE admin_sign_outs SET origins=NULL WHERE id=?1 AND origins=?2')
+    .bind(job.id, job.origins)
     .run()
   if (!written.meta.changes) return registeredClients(db, kv, user, held)
   return clients
