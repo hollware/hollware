@@ -487,7 +487,14 @@ export async function brokenReferrers(
   const found: Found = new Map()
   await linkBreaks(context, plan, retiring, lookup, skipped, found)
   if (retiring.length > 0) await fieldBreaks(context, retiring, lookup, skipped, every, found)
-  return referrersOf(context, found)
+  if (
+    plan.was === plan.site &&
+    context.site.families.size &&
+    (plan.items.length || plan.arriving?.size)
+  ) {
+    await openedBreaks(context, plan, lookup, found, new Set(gone.map(({ id }) => id)))
+  }
+  return referrersOf(context, found, plan.arriving ? 'head' : plan.view)
 }
 
 export function unwritten(was: ResolvedSite, site: ResolvedSite): WritePlan {
@@ -615,12 +622,18 @@ export async function stableReferrers(
   return referrersOf(at, found, plan.view)
 }
 
-async function openedBreaks(context: Reading, plan: WritePlan, lookup: EntryLookup, found: Found) {
+async function openedBreaks(
+  context: Reading,
+  plan: WritePlan,
+  lookup: EntryLookup,
+  found: Found,
+  gone: ReadonlySet<string> = new Set(),
+) {
   const { items, view } = plan
   const opened = openedIn(plan.was, context.site)
   const untouched = new Set(items.map(({ entry }) => entry.id))
   const kept = (locale: string) => context.site.locales.includes(locale)
-  const reader = plannedReading(readerIn(context, view), plan)
+  const reader = without(plannedReading(readerIn(context, view), plan), gone)
   const open = (collection: string, locale: string) =>
     servedIn(reader.site, collection) !== null && reader.site.locales.includes(locale)
   for (const collection of opened) {
@@ -653,14 +666,17 @@ async function openedBreaks(context: Reading, plan: WritePlan, lookup: EntryLook
       cursor = page.nextCursor
     } while (cursor !== null)
   }
-  const linking = linksOf(opened)
+  const moved = opened.some(({ name }) => servedIn(plan.was, name) !== null)
+  const linking = linksOf(context.site.collections.values())
   if (linking.size === 0) return
-  const collections = [...linking.keys()]
+  const collections = moved
+    ? [...linking.keys()]
+    : opened.map(({ name }) => name).filter((name) => linking.has(name))
   const check = async ({ id, collection, locale, hrefs }: Linked, into: Found) => {
     if (!kept(locale)) return
     const rewritten = await rendered(reader, collection, hrefs)
     const before =
-      servedIn(plan.was, collection) === null || untouched.has(id)
+      servedIn(plan.was, collection) === null || untouched.has(id) || plan.arriving?.has(id)
         ? null
         : readerIn({ ...context, site: plan.was }, 'published')
     const prior = before && (await rendered(before, collection, hrefs))
@@ -685,16 +701,27 @@ async function openedBreaks(context: Reading, plan: WritePlan, lookup: EntryLook
       )
     }
   }
-  await settled(context, collections, found, (routes, into) =>
-    paged(
-      (after) =>
-        context.store.linksIn(context.site.key, { routes, collections, after, limit: PAGE }),
-      async (row) => (untouched.has(row.id) ? undefined : check(row, into)),
-    ),
-  )
-  for (const { entry } of items) {
-    if (!linking.has(entry.collection)) continue
-    const staged = await context.store.findEntryById(context.site.key, entry.id, view)
+  if (collections.length)
+    await settled(context, collections, found, (routes, into) =>
+      paged(
+        (after) =>
+          context.store.linksIn(context.site.key, { routes, collections, after, limit: PAGE }),
+        async (row) => (untouched.has(row.id) ? undefined : check(row, into)),
+      ),
+    )
+  for (const { entry } of [
+    ...items.filter((item) => !item.unpublish),
+    ...(plan.arriving?.values() ?? []),
+  ]) {
+    if (
+      !linking.has(entry.collection) ||
+      (!collections.includes(entry.collection) &&
+        !context.site.collections.get(entry.collection)?.edition)
+    )
+      continue
+    const staged =
+      plan.arriving?.get(entry.id) ??
+      (await context.store.findEntryById(context.site.key, entry.id, view))
     if (staged !== null) {
       await check({ ...entry, hrefs: hrefsIn(staged.revision.document.nodes) }, found)
     }

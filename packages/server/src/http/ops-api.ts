@@ -19,7 +19,11 @@ export interface OpsApiOptions {
   readonly log: (entry: GatewayLogEntry) => void
   readonly protect: (c: Context<GatewayEnv>, proceed: Proceed) => Promise<Response>
   readonly metadataUrl: (c: Context<GatewayEnv>) => string
-  readonly context: (c: Context<GatewayEnv>, site: ResolvedSite, requestId: string) => SharedContext
+  readonly context: (
+    c: Context<GatewayEnv>,
+    site: ResolvedSite,
+    requestId: string,
+  ) => Promise<SharedContext>
   readonly audit?: (c: Context<GatewayEnv>, principal: RequestPrincipal) => Promise<AuditLogFor>
 }
 
@@ -49,7 +53,7 @@ export function installOpsApi(app: Hono<GatewayEnv>, options: OpsApiOptions): vo
       const audit = options.audit === undefined ? null : (await options.audit(c, principal))(CLIENT)
       const body: unknown = await c.req.json().catch(() => undefined)
       const context: OperationContext = {
-        ...options.context(c, site, requestId),
+        ...(await options.context(c, site, requestId)),
         principal,
         view: 'head',
         client: CLIENT,

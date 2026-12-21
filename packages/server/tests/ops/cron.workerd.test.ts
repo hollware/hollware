@@ -589,7 +589,8 @@ describe('the steps of the cron trigger', () => {
               if (method !== 'run') return Reflect.get(one, method)
               return async (...args: Parameters<SiteStore['run']>) => {
                 const answer = await one.run(...args)
-                const reads = args[1][0]?.query.startsWith('SELECT version FROM sites') === true
+                const reads =
+                  args[1][0]?.query.startsWith('SELECT version,created_at FROM sites') === true
                 if (reads && checks > 0) checks -= 1
                 if (checks === 0) {
                   checks = -1

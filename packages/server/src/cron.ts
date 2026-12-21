@@ -173,10 +173,10 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
         const site = await standing(given, content, work)
         if (site === undefined) return
         const behind = work.version > (definitionVersionOf(site) ?? 0)
-        let told = false
+        let reported = false
         const deferred = () => {
-          if (told) return
-          told = true
+          if (reported) return
+          reported = true
           writeLog({ kind: 'cron_deferred', site: site.key, reason: 'definition_behind' })
         }
         if (behind) deferred()
@@ -317,6 +317,7 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
               const one = await current()
               if (one === null) return
               await sweepOutbox({
+                gaveUp: (site, event) => told(env, site, event.id, 'event.abandon'),
                 queue: env.EVENTS,
                 deps: deliveryDeps(env, one, async () => (await current()) === one),
                 events,

@@ -48,7 +48,18 @@ watch(
   },
   { immediate: true },
 )
-watch(signInTrouble, (trouble) => trouble && toast.add({ title: trouble.message, color: 'error' }))
+watch(
+  signInTrouble,
+  (trouble) =>
+    trouble &&
+    toast.add({
+      title: trouble.message,
+      color: 'error',
+      duration: 0,
+      actions: [{ label: m.value.pane.tryAgain, onClick: () => window.location.reload() }],
+    }),
+  { immediate: true },
+)
 const signed = computed(() => route.matched.length > 0 && route.meta['open'] !== true)
 
 const meQuery = useQuery({ ...admin<Me>('me'), enabled: signed })

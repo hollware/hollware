@@ -1247,6 +1247,39 @@ describe('a ChangeSet that promotes a content version', () => {
     },
   )
 
+  it('keeps the default while an incoming link needs a page that only it serves', async () => {
+    const world = await setUp()
+    await linking(world, '/docs/only-old/')
+    const moved = await world
+      .writer()
+      .setContentVersionAlias({ collection: 'docs', alias: 'stable', contentVersion: '2.x' })
+    expect(moved.outcome).toBe('invalid')
+  })
+
+  it('protects a staged guide losing the published twin that rewrites a private link', async () => {
+    const { world } = await copyWithSibling('private')
+    const id = (await world.writer().createChangeset({ title: 'Hide twin' })).changeset.id
+    const get = async (slug: string) =>
+      (await world.writer().getEntry({ collection: 'notes@3', locale: 'en', slug })).entry
+    const guide = await get('guide')
+    const page = await get('naming')
+    const edited = await world.writer().updateDraft({
+      id: guide?.id ?? '',
+      version: guide?.version ?? 0,
+      markdown: '---\ntitle: Updated\n---\n\nRead [naming](/notes/2.x/naming/).\n',
+      changeset: id,
+    })
+    const off = await world.writer().unpublish({ id: page?.id ?? '', changeset: id })
+    const read = await agent(await inCandidate(world.context(), id)).getChangeset({ id })
+    const activated = await goLive(world, id)
+    expect([edited.outcome, off.outcome, hrefs(read.referrers), activated.outcome]).toEqual([
+      'saved',
+      'unpublished',
+      [['guide', ['internal-links-resolve.missing /notes/2.x/naming/']]],
+      'blocked',
+    ])
+  })
+
   it('opens a public copy with a link to a private sibling and protects the copy readers follow', async () => {
     const { world } = await copyWithSibling('private')
     const sibling = await world

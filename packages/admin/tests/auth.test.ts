@@ -234,8 +234,7 @@ describe('the sign-in of the admin', () => {
         gate.resolve()
       }
       await leaving
-      if (action === 'switch') expect(await asked).toEqual(new SignInError(en.auth.unavailable))
-      else expect(await asked).toBeNull()
+      expect(await asked).toEqual(new SignInError(en.auth.unavailable))
       expect(w.posts.map((body) => body.get('grant_type'))).toEqual(
         action === 'out'
           ? ['authorization_code', 'refresh_token', null]
@@ -476,6 +475,13 @@ describe('the sign-in of the admin', () => {
     expect(JSON.parse(switched.storage.get('hollware:sign-in') ?? '{}')).toMatchObject({
       returnTo: '/admin/',
     })
+  })
+
+  it('can reload malformed settings after showing the sign-in failure', async () => {
+    const w = world([], [new Response('bad')])
+    await expect(w.auth.signIn('/admin/')).rejects.toEqual(new SignInError(en.auth.unavailable))
+    await w.auth.signIn('/admin/')
+    expect(w.visited.length).toBe(1)
   })
 
   it('signs in as before when a switch of site could not read the settings', async () => {
