@@ -7,7 +7,7 @@ import type { TextFile, Violation } from './types.ts'
 const STARTUP_GROUP = { name: 'startup', tags: ['$initial'] }
 const READ_GROUP = {
   name: 'read',
-  test: /\/(alternates|cloudflare|fallbacks|layout-read|menu-read|parts|redirects|search|versions|where)(?:\.ts|-[0-9a-f]+\.mjs)$/,
+  test: /\/(alternates|cloudflare|fallbacks|indexed|layout-read|menu-read|parts|redirects|search|versions|where)(?:\.ts|-[0-9a-f]+\.mjs)$/,
 }
 const LAZY_GROUP = { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 49_152 }
 const CHUNK_NAMES = '[hash].js'
@@ -52,15 +52,15 @@ export function checkWorkerBuild(input: {
     violations.push({
       rule: 'worker-build/one-startup-chunk',
       file: playground.path,
-      message:
-        'Keep the startup and read groups separate before merging remaining lazy chunks up to 48 KiB.',
+      message: 'Build startup first with the $initial tag.',
     })
   }
   if (!isDeepStrictEqual(groups, [STARTUP_GROUP, READ_GROUP, LAZY_GROUP])) {
     violations.push({
       rule: 'worker-build/merged-lazy-chunks',
       file: playground.path,
-      message: `Build the Worker with \`{ name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 49_152 }\` after the startup group, and no other group: the lazy chunks of the same routes are merged up to 256 KiB.`,
+      message:
+        'Keep the read group after startup, including indexed queries. Merge remaining lazy chunks up to 48 KiB.',
     })
   }
   if (

@@ -36,7 +36,7 @@ const STARTUP = String.raw`    minify: true,
         codeSplitting: {
           groups: [
             { name: 'startup', tags: ['$initial'] },
-            { name: 'read', test: /\/(alternates|cloudflare|fallbacks|layout-read|menu-read|parts|redirects|search|versions|where)(?:\.ts|-[0-9a-f]+\.mjs)$/ },
+            { name: 'read', test: /\/(alternates|cloudflare|fallbacks|indexed|layout-read|menu-read|parts|redirects|search|versions|where)(?:\.ts|-[0-9a-f]+\.mjs)$/ },
             { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 49_152 },
           ],
         },
@@ -81,6 +81,10 @@ describe('worker build', () => {
           '',
         ),
         STARTUP.replace('49_152', '0'),
+        STARTUP.replace('indexed|', ''),
+        STARTUP.split('\n')
+          .filter((line) => !line.includes("name: 'read'"))
+          .join('\n'),
       ]) {
         expect(
           check({
