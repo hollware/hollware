@@ -40,9 +40,10 @@ export default defineConfig(({ command }) => ({
             { name: 'startup', tags: ['$initial'] },
             {
               name: 'read',
-              test: /\/(alternates|cloudflare|fallbacks|indexed|layout-read|menu-read|parts|redirects|search|versions|where)(?:\.ts|-[0-9a-f]+\.mjs)$/,
+              test: /\/(alternates|db\/(?:blocks|menus)|(?:blocks|menus)(?=-[0-9a-f]+\.mjs$)|cloudflare|fallbacks|indexed|layout-read|menu-read|parts|redirects|search|versions|where)(?:\.ts|-[0-9a-f]+\.mjs)$/,
             },
-            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 49_152 },
+            { name: 'preview', test: '/candidate' },
+            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 98_304 },
           ],
         },
       },

@@ -7,9 +7,9 @@ import type { TextFile, Violation } from './types.ts'
 const STARTUP_GROUP = { name: 'startup', tags: ['$initial'] }
 const READ_GROUP = {
   name: 'read',
-  test: /\/(alternates|cloudflare|fallbacks|indexed|layout-read|menu-read|parts|redirects|search|versions|where)(?:\.ts|-[0-9a-f]+\.mjs)$/,
+  test: /\/(alternates|db\/(?:blocks|menus)|(?:blocks|menus)(?=-[0-9a-f]+\.mjs$)|cloudflare|fallbacks|indexed|layout-read|menu-read|parts|redirects|search|versions|where)(?:\.ts|-[0-9a-f]+\.mjs)$/,
 }
-const LAZY_GROUP = { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 49_152 }
+const LAZY_GROUP = { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 98_304 }
 const CHUNK_NAMES = '[hash].js'
 const ONE_JSON_SCHEMA =
   "{alias:{'@modelcontextprotocol/server/_shims':fileURLToPath(import.meta.resolve('@hollware/server/mcp-shims'))}}"
@@ -55,12 +55,19 @@ export function checkWorkerBuild(input: {
       message: 'Build startup first with the $initial tag.',
     })
   }
-  if (!isDeepStrictEqual(groups, [STARTUP_GROUP, READ_GROUP, LAZY_GROUP])) {
+  if (
+    !isDeepStrictEqual(groups, [
+      STARTUP_GROUP,
+      READ_GROUP,
+      { name: 'preview', test: '/candidate' },
+      LAZY_GROUP,
+    ])
+  ) {
     violations.push({
       rule: 'worker-build/merged-lazy-chunks',
       file: playground.path,
       message:
-        'Keep the read group after startup, including indexed queries. Merge remaining lazy chunks up to 48 KiB.',
+        'Keep the read group after startup, including indexed queries. Isolate candidate previews and merge remaining lazy chunks up to 96 KiB.',
     })
   }
   if (
