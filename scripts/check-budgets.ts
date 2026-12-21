@@ -1,3 +1,4 @@
+import { parseSync, Visitor } from 'vite-plus'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -169,9 +170,18 @@ function sourcesOf(path: string, reads: Set<string>): string[] {
     const text: unknown = contents[i]
     if (typeof text !== 'string')
       throw new Error(`Missing source text for ${source} in ${path}.map`)
-    for (const [, name] of text.matchAll(/\bimport\(\s*['"](\.[^'"]+\.ts)['"]\s*\)/g)) {
-      if (name) reads.add(resolve(dirname(path), dirname(source), name).split('\\').join('/'))
-    }
+    new Visitor({
+      ImportExpression({ source: node }) {
+        const name =
+          node.type === 'Literal'
+            ? node.value
+            : node.type === 'TemplateLiteral' && node.expressions.length === 0
+              ? node.quasis[0]?.value.cooked
+              : null
+        if (typeof name === 'string' && name.startsWith('.') && name.endsWith('.ts'))
+          reads.add(resolve(dirname(path), dirname(source), name).split('\\').join('/'))
+      },
+    }).visit(parseSync(source, text).program)
   }
   return sources.filter((source): source is string => typeof source === 'string')
 }
@@ -357,7 +367,7 @@ export function checkBudgets(measurement: Measurement, budgets: Budgets): Violat
   ]
 
   for (const m of measurement.modules) {
-    if (!m.read || m.startup) continue
+    if (!m.read) continue
     const heavy =
       m.packages.find(
         (name) =>
@@ -369,7 +379,7 @@ export function checkBudgets(measurement: Measurement, budgets: Budgets): Violat
           ),
       ) ??
       m.sources.find((source) =>
-        /\/server\/src\/(?:mcp\/endpoint|ops\/(?:index|publish|create-draft)|db\/writes|http\/gateway|oauth\/grants)\.ts$/.test(
+        /\/server\/src\/(?:mcp\/endpoint|ops\/(?:index|publish|create-draft|update-draft|trash|grants)|db\/writes|http\/gateway|oauth\/grants)\.ts$/.test(
           source,
         ),
       )

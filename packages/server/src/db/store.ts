@@ -53,20 +53,13 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
     referencingIn: (site, fields, slugs, after, limit) =>
       reads.referencingIn(database, site, fields, slugs, after, limit),
     relatedOf: (site, entryId) => reads.relatedOf(database, site, entryId),
-    alternatesOf: async (site, query) =>
-      (await import('./alternates.ts')).alternatesOf(database, site, query),
-    menuTargets: async (site, query, view) =>
-      (await import('./menus.ts')).menuTargets(database, site, query, view),
+    ...reads.publishedQueries(database),
     layoutNames: async (site, query, view) =>
       (await import('./recipes.ts')).layoutNames(database, site, query, view),
-    blocksOf: async (site, revisionId) =>
-      (await import('./blocks.ts')).blocksOf(database, site, revisionId),
     blockUses: async (site, query) =>
-      (await import('./blocks.ts')).blockUses(database, site, query),
+      (await import('./block-reads.ts')).blockUses(database, site, query),
     assetUsages: async (site, query) =>
       (await import('./asset-usages.ts')).assetUsages(database, site, query),
-    linkedPages: async (site, query) =>
-      (await import('./alternates.ts')).linkedPages(database, site, query),
     listTranslations: (site, collection, translationGroup, view, within) =>
       reads.listTranslations(database, site, collection, translationGroup, view, within),
     waitingTranslations: (site, collection, translationGroup, within) =>
@@ -79,10 +72,6 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
     listRevisions: async (site, entryId, limit, cursor) =>
       (await editorial()).history.listRevisions(database, site, entryId, limit, cursor),
     findRevision: async (site, id) => (await editorial()).history.findRevision(database, site, id),
-    unitsOf: async (site, revisionId) =>
-      (await editorial()).history.unitsOf(database, site, revisionId),
-    translationStates: async (site, revisionIds, against) =>
-      (await import('./translations.ts')).translationStates(database, site, revisionIds, against),
     createEntry: async (site, entry) =>
       (await editorial()).writes.createEntry(database, clock, site, entry),
     appendRevision: async (site, write) =>
@@ -109,8 +98,6 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
       (await editorial()).schedules.cancelUnpublish(database, site, entryId),
     dropDueUnpublish: async (site, id, judgedBy) =>
       (await editorial()).schedules.dropDueUnpublish(database, site, id, judgedBy),
-    unpublishOf: async (site, entryId) =>
-      (await editorial()).schedules.unpublishOf(database, site, entryId),
     dueUnpublishes: async (site, now) =>
       (await editorial()).schedules.dueUnpublishes(database, site, now),
     unpublish: async (site, write) =>

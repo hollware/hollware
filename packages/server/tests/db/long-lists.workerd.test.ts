@@ -2,11 +2,11 @@ import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 
 import { alternatesOf, linkedPages } from '../../src/db/alternates.ts'
-import { blockUses } from '../../src/db/blocks.ts'
+import { blockUses } from '../../src/db/block-reads.ts'
 import { connect, type Db } from '../../src/db/d1.ts'
 import { unsentEvents } from '../../src/db/events.ts'
 import { linksTo } from '../../src/db/links.ts'
-import { menuTargets } from '../../src/db/menus.ts'
+import { menuTargets } from '../../src/db/menu-targets.ts'
 import { People } from '../../src/db/people.ts'
 import { findSummaries, searchEntries, summariesBySlug } from '../../src/db/reads.ts'
 import {
@@ -15,7 +15,7 @@ import {
   reviewItemsOf,
   revisionMarkdown,
 } from '../../src/db/reviews.ts'
-import { translationStates } from '../../src/db/translations.ts'
+import { translationStates } from '../../src/db/translation-states.ts'
 import { listsOf, oneOf } from '../../src/db/lists.ts'
 import { entries } from '../../src/db/site-schema.ts'
 import { enqueue, type EventMessage } from '../../src/events/run.ts'
