@@ -21,6 +21,7 @@ import {
   type Overrides,
 } from './support.ts'
 
+const request = { id: ENTRY_ID, version: 1, acknowledgeWarnings: [], group: [] }
 const TITLE = { contract: 'seo-title-length', path: '/frontmatter/title' }
 const ALT = { contract: 'image-alt', path: '/body' }
 
@@ -111,9 +112,44 @@ describe('a 2026 client that can show a form', () => {
           },
         },
       },
-      requestState: JSON.stringify(CANNED.publish.needs_acknowledgement),
+      requestState: JSON.stringify([request, CANNED.publish.needs_acknowledgement]),
       _meta: { 'io.modelcontextprotocol/serverInfo': { name: 'hollware', version: '0.0.0' } },
     })
+  })
+
+  it('accepts a warning on a secondary member only for the group and versions that were shown', async () => {
+    const member = { id: 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0ZZ', version: 2 }
+    const input = { ...INPUTS.publish, group: [member] }
+    const { endpoint, seen } = endpointWith({
+      publish: async (args) =>
+        args.acknowledgeWarnings.length === 2
+          ? CANNED.publish.published
+          : {
+              ...CANNED.publish.needs_acknowledgement,
+              failedEntry: member.id,
+              entry: { ...SUMMARY, ...member },
+            },
+    })
+    const asked = await callRaw(endpoint, 'modern', 'publish', input, { capabilities: FORM })
+    const response = {
+      capabilities: FORM,
+      requestState: String(asked.result?.['requestState']),
+      inputResponses: { acknowledge_warnings: tick() },
+    }
+    const accepted = await callRaw(endpoint, 'modern', 'publish', input, response)
+    expect(accepted.result?.['structuredContent']).toEqual(CANNED.publish.published)
+    await callRaw(
+      endpoint,
+      'modern',
+      'publish',
+      { ...input, group: [{ ...member, version: 3 }] },
+      response,
+    )
+    expect(seen.map((call) => call.input)).toEqual([
+      { ...input, acknowledgeWarnings: [] },
+      { ...input, acknowledgeWarnings: [TITLE, ALT] },
+      { ...input, group: [{ ...member, version: 3 }], acknowledgeWarnings: [] },
+    ])
   })
 
   it('takes a retry whose state names another entry as a first call, and runs the handler', async () => {
@@ -129,12 +165,12 @@ describe('a 2026 client that can show a form', () => {
     const answered = await callRaw(endpoint, 'modern', 'publish', INPUTS.publish, {
       capabilities: FORM,
       inputResponses: { acknowledge_warnings: { action: 'decline' } },
-      requestState: JSON.stringify(forged),
+      requestState: JSON.stringify([{ ...request, id: forged.entry.id }, forged]),
     })
 
     expect(seen).toHaveLength(1)
     expect(answered.result?.['requestState']).toBe(
-      JSON.stringify(CANNED.publish.needs_acknowledgement),
+      JSON.stringify([request, CANNED.publish.needs_acknowledgement]),
     )
   })
 
@@ -251,7 +287,7 @@ describe('a 2026 client that can show a form', () => {
     [
       'a reply with a state that is not what we asked',
       tick(),
-      JSON.stringify(CANNED.publish.published),
+      JSON.stringify([request, CANNED.publish.published]),
     ],
   ]
 
@@ -345,7 +381,7 @@ describe('the question', () => {
       verdict: { ...VERDICT_WARNED, warnings: [WARNING_TITLE] },
     }
 
-    const question = askToAcknowledge(one)
+    const question = askToAcknowledge(one, request)
 
     expect(question.inputRequests?.acknowledge_warnings).toMatchObject({
       params: {
@@ -356,7 +392,7 @@ describe('the question', () => {
   })
 
   it('keeps the answer it asks about as the state, for the retry to find', () => {
-    expect(askToAcknowledge(asked).requestState).toBe(JSON.stringify(asked))
+    expect(askToAcknowledge(asked, request).requestState).toBe(JSON.stringify([request, asked]))
   })
 })
 

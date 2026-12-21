@@ -98,6 +98,7 @@ export const backupBucketOf = <Bucket>(env: {
   readonly MEDIA?: Bucket
 }): Bucket | undefined => env.BACKUPS ?? env.MEDIA
 
+export const backupScope = (site: string, created: string) => `${site}@${created}`
 export const backupKey = (site: string, date: string) => `backups/${site}/${date}.json`
 
 export async function listBackups(
@@ -124,12 +125,17 @@ export const backupsIn = (bucket: BackupBucket): Backups => ({
   list: (site) => listBackups(bucket, site),
 })
 
-export function backupsOf(env: {
-  readonly BACKUPS?: BackupBucket
-  readonly MEDIA?: BackupBucket
-}): Backups | null {
+export function backupsOf(
+  created: string | undefined,
+  env: {
+    readonly BACKUPS?: BackupBucket
+    readonly MEDIA?: BackupBucket
+  },
+): Backups | null {
   const bucket = backupBucketOf(env)
-  return bucket === undefined ? null : backupsIn(bucket)
+  return bucket === undefined || created === undefined
+    ? null
+    : { list: (site) => listBackups(bucket, backupScope(site, created)) }
 }
 
 async function dropOld(
@@ -151,14 +157,15 @@ export async function backUpSite(
   site: Pick<ResolvedSite, 'key' | 'backups' | 'collections'>,
   now: Date,
   stillHeld: () => Promise<boolean>,
+  scope = site.key,
 ): Promise<'made' | 'not_yet' | 'done' | 'off'> {
   if (!site.backups.enabled) {
     if (now.getUTCHours() === BACKUP_HOUR_UTC && now.getUTCMinutes() < 5) {
-      await dropOld(bucket, site.key, site.backups.retentionDays, now, stillHeld)
+      await dropOld(bucket, scope, site.backups.retentionDays, now, stillHeld)
     }
     return 'off'
   }
-  return backUp(db, bucket, site, now, stillHeld)
+  return backUp(db, bucket, site, now, stillHeld, scope)
 }
 
 async function redirectsOf(
@@ -245,11 +252,12 @@ async function backUp(
   resolved: Pick<ResolvedSite, 'key' | 'backups' | 'collections'>,
   now: Date,
   stillHeld: () => Promise<boolean>,
+  scope: string,
 ): Promise<'made' | 'not_yet' | 'done'> {
   if (now.getUTCHours() < BACKUP_HOUR_UTC) return 'not_yet'
   const site = resolved.key
   const date = now.toISOString().slice(0, 10)
-  const key = backupKey(site, date)
+  const key = backupKey(scope, date)
   if ((await bucket.head(key)) !== null) return 'done'
   const row = await db
     .prepare('SELECT definition FROM sites WHERE id = ?1')
@@ -282,6 +290,6 @@ async function backUp(
   await bucket.put(key, JSON.stringify(backup), {
     httpMetadata: { contentType: 'application/json' },
   })
-  await dropOld(bucket, site, resolved.backups.retentionDays, now, stillHeld)
+  await dropOld(bucket, scope, resolved.backups.retentionDays, now, stillHeld)
   return 'made'
 }

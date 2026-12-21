@@ -27,6 +27,8 @@ Run `*.workerd.test.ts` in `server:workerd` with local D1 and SiteStores.
 
 ## Storage
 
+- Keep daily backups and retention under `backups/<site>@<created_at>/`. Only copy legacy files after verifying the site creation.
+
 - D1 schema lives in `src/db/schema.ts`, SiteStore schema in `src/db/site-tables.ts`.
   Content SQL in `src/db/` runs in the site's SiteStore. The package ships `migrations/`
   via files in package.json. Never edit or remove a shipped migration. From this package run

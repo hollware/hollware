@@ -33,11 +33,11 @@
 
 - Read regular UTF-8 files at <collection>/<locale>/<slug>.md byte for byte, including
   BOM. Skip hidden files and symlinks, report misplaced Markdown. Reject bad slugs and
-  encoding before connecting. Validate everything before writing. A failed validation
+  encoding before connecting. Validate with destination asset IDs before uploading. A failed validation
   call or REFUSAL_CONTRACTS violation stops the import. Other errors stay on drafts.
 - Create missing drafts or update at the version read. Replays must leave identical
   Markdown unchanged. With --publish, after all writes succeed publish every entry with
-  hasUnpublishedChanges, even when this run left it unchanged. Never acknowledge
+  hasUnpublishedChanges, even when this run left it unchanged. Without content:publish this requests review. Never acknowledge
   warnings. See `tests/import.test.ts` and `tests/corpus.test.ts`.
 - Use stdin or --token-file, HTTPS (HTTP on localhost), no URL credentials or cross-origin
   redirects. Redact all output and errors. `src/import/session.ts` checks core schemas.
@@ -52,7 +52,7 @@
 
 - Require an empty or absent destination before reading credentials. Reject unsafe paths.
   Read the entire site before writing files with exclusive creation. Preserve Markdown
-  bytes. The site argument checks the token's site. Published exports list and read the
+  bytes except for published automatic fields and --assets reference rewrites. The site argument checks the token's site. Published exports list and read the
   published view. Head omits trash. See `tests/export.test.ts`.
 - Keep identifiers out of Markdown. `src/import/manifest.ts` maps files via _export.json to identities,
   versions, revisions, schema version, hashes and sections. Published and asset exports

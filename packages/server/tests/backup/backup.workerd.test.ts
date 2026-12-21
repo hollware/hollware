@@ -380,11 +380,19 @@ describe('a site rebuilt from its backup', () => {
   })
 })
 
+async function scope() {
+  const created = await env.DB.prepare('SELECT created_at FROM sites WHERE id=?1')
+    .bind(SITE_KEY)
+    .first<string>('created_at')
+  return SITE_KEY + '@' + created
+}
 describe('list_backups', () => {
   it('lists the backups of BACKUPS over MCP and over /v1/ops, and those of MEDIA without it', async () => {
     const owner = await seedToken(env.DB, SITE_KEY, { expiresAt: '2026-12-01T00:00:00.000Z' })
-    await env.BACKUPS.put(backupKey(SITE_KEY, '2026-10-20'), '{}')
-    await env.MEDIA.put(backupKey(SITE_KEY, '2026-10-19'), '{}')
+    await env.BACKUPS.put(backupKey(await scope(), '2026-10-20'), '{}')
+    await env.MEDIA.put(backupKey(await scope(), '2026-10-19'), '{}')
+    await env.BACKUPS.put(backupKey(SITE_KEY, '2026-10-21'), '{}')
+    await env.BACKUPS.put(backupKey(SITE_KEY + '@2025-01-01T00:00:00.000Z', '2026-10-22'), '{}')
     const both = boot({ handlers, bindings: { MEDIA: env.MEDIA, BACKUPS: env.BACKUPS } })
     const alone = boot({ handlers, bindings: { MEDIA: env.MEDIA } })
     const overOps = async (worker: typeof both) =>
@@ -417,11 +425,13 @@ describe('GET /v1/backups/<date>', () => {
       expiresAt: '2026-12-01T00:00:00.000Z',
       scopes: ['content:read', 'content:write', 'content:publish', 'schema:admin'],
     })
-    await env.BACKUPS.put(backupKey(SITE_KEY, '2026-10-18'), '{"hollware":"backup/2"}')
-    await env.MEDIA.put(backupKey(SITE_KEY, '2026-10-18'), '{"in":"media"}')
+    await env.BACKUPS.put(backupKey(await scope(), '2026-10-18'), '{"hollware":"backup/2"}')
+    await env.MEDIA.put(backupKey(await scope(), '2026-10-18'), '{"in":"media"}')
     const worker = boot({ bindings: { MEDIA: env.MEDIA, BACKUPS: env.BACKUPS } })
     const alone = boot({ bindings: { MEDIA: env.MEDIA } })
 
+    await env.BACKUPS.put(backupKey(SITE_KEY, '2026-10-19'), '{}')
+    await env.BACKUPS.put(backupKey(SITE_KEY + '@2025-01-01T00:00:00.000Z', '2026-10-19'), '{}')
     const mine = await worker.send('/v1/backups/2026-10-18', { token: owner.token })
     const missing = await worker.send('/v1/backups/2026-10-19', { token: owner.token })
     const none = await worker.send('/v1/backups/2026-10-18')
@@ -437,5 +447,16 @@ describe('GET /v1/backups/<date>', () => {
     ])
     expect(mine.headers.get('cache-control')).toBe('private, no-store')
     expect(unscoped.headers.get('www-authenticate')).toContain('scope="site:owner"')
+    const created = await env.DB.prepare('SELECT created_at FROM sites WHERE id=?1')
+      .bind(SITE_KEY)
+      .first<string>('created_at')
+    const stamp = (at: string | null) =>
+      env.DB.prepare('UPDATE sites SET created_at=?1 WHERE id=?2').bind(at, SITE_KEY).run()
+    await stamp('2026-12-01T00:00:00.000Z')
+    try {
+      expect((await worker.send('/v1/backups/2026-10-18', { token: owner.token })).status).toBe(503)
+    } finally {
+      await stamp(created)
+    }
   })
 })
