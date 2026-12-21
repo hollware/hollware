@@ -162,7 +162,7 @@ export function publish(cwd: string, remote: string): void {
 
 function reviewed(context: Context, refs: readonly PushedRef[]): boolean {
   if (context.review(context.cwd, refs)) return true
-  console.error('pre-push: the Codex review did not pass, so nothing is signed or sent.')
+  console.error('pre-push: the adversarial review did not pass, so nothing is signed or sent.')
   return false
 }
 

@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import {
   accessSync,
   chmodSync,
@@ -100,7 +100,7 @@ export function parseAnswer(text: string): Answer {
   } catch {
     parsed = null
   }
-  if (!fits(parsed, 'answer')) throw new Error('Codex answered outside the output schema')
+  if (!fits(parsed, 'answer')) throw new Error('The reviewer answered outside the output schema')
   return parsed as Answer
 }
 
@@ -216,7 +216,7 @@ export function withScratch<T>(work: (scratch: string) => T): T {
   }
 }
 
-export function codexRunner(job: Job): string {
+function runCodex(job: Job, workdir: string, scratch: string): string {
   const bin = codexBin(job.env)
   if (bin === null) {
     throw new Error('no codex binary on PATH: npm i -g @openai/codex, or set HOLLWARE_CODEX_BIN')
@@ -228,58 +228,121 @@ export function codexRunner(job: Job): string {
   if (!job.env['CODEX_API_KEY']?.trim() && !existsSync(auth)) {
     throw new Error('Codex has no credential: run codex login, or set CODEX_API_KEY')
   }
+  const home = join(scratch, 'home')
+  mkdirSync(home, { mode: 0o700 })
+  const real = realpathSync(bin)
+  const sidecar = join(dirname(real), 'codex-code-mode-host')
+  const readable = isExecutable(sidecar) ? [real, sidecar] : [real]
+  writeFileSync(join(home, 'config.toml'), codexConfig(readable))
+  const hide = [realpathSync(scratch), scratch, job.env['CODEX_API_KEY']?.trim() ?? '']
+  if (existsSync(auth)) {
+    copyFileSync(auth, join(home, 'auth.json'))
+    chmodSync(join(home, 'auth.json'), 0o600)
+    hide.push(...strings(JSON.parse(readFileSync(auth, 'utf8'))))
+  }
+  const out = join(scratch, 'answer.json')
+  const schema = join(scratch, 'schema.json')
+  writeFileSync(schema, job.schema)
+  const kept = [...CHILD_ENV, ...PROXY_ENV]
+  const env = Object.fromEntries([...kept.map((key) => [key, job.env[key]]), ['CODEX_HOME', home]])
+  const args = ['exec', '--ignore-rules', '--config', 'model_reasoning_effort=medium']
+  const files = ['--output-schema', schema, '--output-last-message', out]
+  const run = spawnSync(
+    bin,
+    [...args, '--model', job.model, ...files, '--json', '--cd', workdir, '-'],
+    {
+      cwd: workdir,
+      env,
+      input: job.prompt,
+      encoding: 'utf8',
+      timeout: 30 * 60 * 1000,
+      killSignal: 'SIGKILL',
+      maxBuffer: 512 * 1024 * 1024,
+    },
+  )
+  if (run.status !== 0 || !existsSync(out)) {
+    const stderr = `${run.stderr ?? ''}\n${run.error?.message ?? ''}`
+    throw new Error(failureMessage(run.stdout ?? '', stderr, hide))
+  }
+  return redact(readFileSync(out, 'utf8'), hide)
+}
+
+function runClaude(job: Job, workdir: string, scratch: string): string {
+  const env = Object.fromEntries(
+    [...CHILD_ENV, 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'ANTHROPIC_API_KEY'].map((key) => [
+      key,
+      job.env[key],
+    ]),
+  )
+  const tools = ['Read', 'Grep', 'Glob']
+  const run = spawnSync(
+    'claude',
+    [
+      '-p',
+      '--model',
+      job.model,
+      '--restricted',
+      '--safe-mode',
+      '--strict-mcp-config',
+      '--no-session-persistence',
+      '--tools',
+      ...tools,
+      '--allowedTools',
+      ...tools,
+      '--output-format',
+      'json',
+      '--json-schema',
+      job.schema,
+    ],
+    {
+      cwd: workdir,
+      env,
+      input: job.prompt,
+      encoding: 'utf8',
+      timeout: 30 * 60 * 1000,
+      killSignal: 'SIGKILL',
+      maxBuffer: 16 * 1024 * 1024,
+    },
+  )
+  if (run.status !== 0)
+    throw new Error(
+      'Claude failed to review the commit. Check claude auth status and the installed CLI version.',
+    )
+  const response: {
+    is_error?: boolean
+    structured_output?: unknown
+    modelUsage?: Record<string, unknown>
+  } = JSON.parse(run.stdout)
+  if (
+    response.is_error !== false ||
+    !response.structured_output ||
+    !Object.hasOwn(response.modelUsage ?? {}, job.model)
+  )
+    throw new Error('Claude gave no structured verdict from the requested model')
+  return redact(JSON.stringify(response.structured_output), [
+    realpathSync(scratch),
+    scratch,
+    job.env['ANTHROPIC_API_KEY'] ?? '',
+  ])
+}
+
+export function reviewRunner(job: Job): string {
   return withScratch((scratch) => {
     const workdir = exportTree(job.cwd, job.head, scratch)
     const inputs = join(workdir, '.codex-review')
     mkdirSync(inputs)
     const diff = (from: string) =>
-      spawnSync('git', ['diff', '--no-color', '--no-ext-diff', from, job.head], {
+      execFileSync('git', ['diff', '--no-color', '--no-ext-diff', from, job.head], {
+        stdio: 'pipe',
         cwd: job.cwd,
         encoding: 'utf8',
         maxBuffer: 512 * 1024 * 1024,
-      }).stdout
+      })
     writeFileSync(join(inputs, 'change.diff'), diff(job.mergeBase))
     if (job.deltaFrom !== null) writeFileSync(join(inputs, 'delta.diff'), diff(job.deltaFrom))
     writeFileSync(join(inputs, 'prior.json'), `${JSON.stringify(job.prior, null, 2)}\n`)
-    const home = join(scratch, 'home')
-    mkdirSync(home, { mode: 0o700 })
-    const real = realpathSync(bin)
-    const sidecar = join(dirname(real), 'codex-code-mode-host')
-    const readable = isExecutable(sidecar) ? [real, sidecar] : [real]
-    writeFileSync(join(home, 'config.toml'), codexConfig(readable))
-    const hide = [realpathSync(scratch), scratch, job.env['CODEX_API_KEY']?.trim() ?? '']
-    if (existsSync(auth)) {
-      copyFileSync(auth, join(home, 'auth.json'))
-      chmodSync(join(home, 'auth.json'), 0o600)
-      hide.push(...strings(JSON.parse(readFileSync(auth, 'utf8'))))
-    }
-    const out = join(scratch, 'answer.json')
-    const schema = join(scratch, 'schema.json')
-    writeFileSync(schema, job.schema)
-    const kept = [...CHILD_ENV, ...PROXY_ENV]
-    const env = Object.fromEntries([
-      ...kept.map((key) => [key, job.env[key]]),
-      ['CODEX_HOME', home],
-    ])
-    const args = ['exec', '--ignore-rules', '--config', 'model_reasoning_effort=medium']
-    const files = ['--output-schema', schema, '--output-last-message', out]
-    const run = spawnSync(
-      bin,
-      [...args, '--model', job.model, ...files, '--json', '--cd', workdir, '-'],
-      {
-        cwd: workdir,
-        env,
-        input: job.prompt,
-        encoding: 'utf8',
-        timeout: 30 * 60 * 1000,
-        killSignal: 'SIGKILL',
-        maxBuffer: 512 * 1024 * 1024,
-      },
-    )
-    if (run.status !== 0 || !existsSync(out)) {
-      const stderr = `${run.stderr ?? ''}\n${run.error?.message ?? ''}`
-      throw new Error(failureMessage(run.stdout ?? '', stderr, hide))
-    }
-    return redact(readFileSync(out, 'utf8'), hide)
+    return job.model.startsWith('claude-')
+      ? runClaude(job, workdir, scratch)
+      : runCodex(job, workdir, scratch)
   })
 }

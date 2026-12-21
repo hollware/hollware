@@ -1395,33 +1395,49 @@ describe('hollware import puts each entry in its place in the tree', () => {
     expect(out.some((line) => line.startsWith('moved      help/es/facturacion/pagos'))).toBe(true)
   })
 
-  it('never arranges or publishes a replacement for the imported draft', async () => {
-    let reads = 0
-    const stub = await serve({
-      site: { key: 'help-site', locales: ['es'], collections: ['help'] },
-      declared: { help: { maxDepth: 3 } },
-      before(call, entries) {
-        if (call.tool !== 'get_entry' || call.args['slug'] !== 'b' || ++reads !== 2) return
-        for (const entry of entries.values()) if (entry.slug === 'b') entry.id = id(800)
-      },
-    })
-    await runImport(temp.make({ 'help/es/a.md': post('A'), 'help/es/b.md': post('B') }), stub.url)
-    reads = 0
-    const result = await runImport(
-      temp.make({
-        'help/es/a.md': post('A'),
-        'help/es/b.md': post('B'),
-        '_order.json': JSON.stringify({ 'help/es': ['b', 'a'] }),
-      }),
-      stub.url,
-      ['--publish'],
-    )
-    expect([
-      result.code,
-      stub.calls.filter((c) => c.tool === 'move_entry' && c.args['id'] === id(800)),
-      tools(stub.calls).includes('publish'),
-    ]).toEqual([1, [], false])
-  })
+  it.each(['replacement', 'edit', 'move response'])(
+    'stops before publishing a reordered draft after a concurrent %s',
+    async (race) => {
+      let reads = 0
+      const stub = await serve({
+        site: { key: 'help-site', locales: ['es'], collections: ['help'] },
+        declared: { help: { maxDepth: 3 } },
+        before(call, entries) {
+          if (
+            race === 'move response'
+              ? call.tool !== 'move_entry'
+              : call.tool !== 'get_entry' || call.args['slug'] !== 'b' || ++reads !== 2
+          )
+            return
+          for (const entry of entries.values()) {
+            if (entry.slug !== 'b') continue
+            if (race === 'replacement') entry.id = id(800)
+            else entry.version++
+          }
+        },
+      })
+      await runImport(temp.make({ 'help/es/a.md': post('A'), 'help/es/b.md': post('B') }), stub.url)
+      reads = 0
+      const result = await runImport(
+        temp.make({
+          'help/es/a.md': post('A'),
+          'help/es/b.md': post('B'),
+          '_order.json': JSON.stringify({ 'help/es': ['b', 'a'] }),
+        }),
+        stub.url,
+        ['--publish'],
+      )
+      expect([
+        result.code,
+        stub.calls.some(
+          (c) =>
+            c.tool === 'move_entry' &&
+            c.args['id'] === [...stub.entries.values()].find((entry) => entry.slug === 'b')?.id,
+        ),
+        tools(stub.calls).includes('publish'),
+      ]).toEqual([1, race === 'move response', false])
+    },
+  )
 
   it('orders siblings as the order file of an export says, and leaves the order alone without one', async () => {
     const stub = await helpSite()

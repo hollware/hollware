@@ -233,7 +233,7 @@ describe('review gate', () => {
           rule: 'review-gate/hook',
           file: 'scripts/pre-push.ts',
           message:
-            'the hook must import reviewPushed from ./review.ts and give it as the review of its context: a push would be signed and sent with no Codex review',
+            'the hook must import reviewPushed from ./review.ts and give it as the review of its context: a push would be signed and sent with no adversarial review',
         },
         {
           rule: 'review-gate/task',

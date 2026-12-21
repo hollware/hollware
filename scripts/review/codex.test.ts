@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 import {
-  codexRunner,
+  reviewRunner,
   exportTree,
   failureMessage,
   type Job,
@@ -141,7 +141,7 @@ describe('the isolated Codex run', () => {
       JSON.stringify({ summary: 'S.', findings: [{ ...finding, line: 1.5 }], questions: [] }),
       JSON.stringify({ summary: 'S.', findings: [], questions: [{ question: 'Q?' }] }),
     ]) {
-      expect(() => parseAnswer(wrong)).toThrow('Codex answered outside the output schema')
+      expect(() => parseAnswer(wrong)).toThrow('The reviewer answered outside the output schema')
     }
   })
 
@@ -181,7 +181,7 @@ describe('the isolated Codex run', () => {
         CODEX_API_KEY: 'k',
         SECRET: 's',
       }
-      expect(codexRunner(job(root, head, env))).toBe(ANSWER)
+      expect(reviewRunner(job(root, head, env))).toBe(ANSWER)
     } finally {
       if (before === undefined) delete process.env['TMPDIR']
       else process.env['TMPDIR'] = before
@@ -191,12 +191,12 @@ describe('the isolated Codex run', () => {
     expect(readFileSync(join(seen, 'inputs'), 'utf8')).toBe('change.diff\nprior.json\n')
     expect(readdirSync(scratch)).toEqual([])
     const missing = { HOLLWARE_CODEX_BIN: join(seen, 'none'), CODEX_API_KEY: 'k' }
-    expect(() => codexRunner(job(root, head, missing))).toThrow('no codex binary on PATH')
+    expect(() => reviewRunner(job(root, head, missing))).toThrow('no codex binary on PATH')
     const failed = fakeCodex(`printf '%s' '${ANSWER}' > "$out"\necho 'rate limited' >&2\nexit 3`)
     const env = { PATH: process.env['PATH'], HOLLWARE_CODEX_BIN: failed, CODEX_API_KEY: 'k' }
-    expect(() => codexRunner(job(root, head, env))).toThrow('Codex gave no verdict: rate limited')
+    expect(() => reviewRunner(job(root, head, env))).toThrow('Codex gave no verdict: rate limited')
     const unauthenticated = { HOLLWARE_CODEX_BIN: bin, HOME: seen }
-    expect(() => codexRunner(job(root, head, unauthenticated))).toThrow('Codex has no credential')
+    expect(() => reviewRunner(job(root, head, unauthenticated))).toThrow('Codex has no credential')
   })
 
   it('removes its scratch, credentials included, when the hook is stopped by SIGTERM', async () => {
@@ -208,7 +208,7 @@ describe('the isolated Codex run', () => {
     const file = join(temporary('codex-script-'), 'run.ts')
     writeFileSync(
       file,
-      `import { codexRunner } from ${JSON.stringify(join(import.meta.dirname, 'codex.ts'))}\ncodexRunner(${JSON.stringify(job(root, head, env))})\n`,
+      `import { reviewRunner } from ${JSON.stringify(join(import.meta.dirname, 'codex.ts'))}\nreviewRunner(${JSON.stringify(job(root, head, env))})\n`,
     )
     const child = spawn('node', [file], { env: { ...process.env, TMPDIR: scratch } })
     const exited = new Promise((done) => child.on('exit', done))
@@ -217,5 +217,43 @@ describe('the isolated Codex run', () => {
     child.kill('SIGTERM')
     await exited
     expect(readdirSync(scratch)).toEqual([])
+  })
+})
+
+describe('the Claude review', () => {
+  it('reads the isolated inputs with only file tools and requires a verdict from the named model', () => {
+    const { root, head } = repo()
+    const dir = temporary('review-bin-')
+    const bin = join(dir, 'claude')
+    const model = 'claude-opus-5-5'
+    const run = () =>
+      reviewRunner({
+        ...job(root, head, { PATH: dir + ':' + process.env['PATH'], CODEX_API_KEY: 'unused' }),
+        model,
+      })
+    const response = (fields: object) => {
+      writeFileSync(
+        bin,
+        `#!/bin/sh
+test -f .codex-review/change.diff && test -z "$CODEX_API_KEY" || exit 1
+printf '%s' "$*" > '${dir}/args'
+printf '%s' '${JSON.stringify({ is_error: false, structured_output: JSON.parse(ANSWER), modelUsage: { [model]: {} }, ...fields })}'
+`,
+      )
+      chmodSync(bin, 0o755)
+    }
+    response({})
+    expect(run()).toBe(ANSWER)
+    expect(readFileSync(join(dir, 'args'), 'utf8')).toBe(
+      '-p --model claude-opus-5-5 --restricted --safe-mode --strict-mcp-config --no-session-persistence --tools Read Grep Glob --allowedTools Read Grep Glob --output-format json --json-schema {}',
+    )
+    for (const invalid of [
+      { is_error: true },
+      { modelUsage: { other: {} } },
+      { structured_output: null },
+    ]) {
+      response(invalid)
+      expect(run).toThrow('Claude gave no structured verdict')
+    }
   })
 })
