@@ -37,7 +37,7 @@ catalog:
   '@modelcontextprotocol/conformance': 0.2.0
   '@modelcontextprotocol/server': 2.4.0
   '@nuxt/kit': 4.7.1
-  '@nuxt/ui': 4.12.0
+  '@nuxt/ui': 4.13.3
   '@pinia/colada': 2.0.3
   '@playwright/test': 1.66.0
   '@react-router/dev': 8.5.5

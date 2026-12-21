@@ -6,5 +6,5 @@
     "types": ["node"],
     "lib": ["ES2024", "DOM", "DOM.Iterable"]
   },
-  "include": ["src", "app", "headers.ts", "ui-sources.ts", "vite.config.ts", "vite.app.config.ts"]
+  "include": ["vite.app.config.ts", "vite.config.ts", "headers.ts", "ui-sources.ts", "src", "app"]
 }

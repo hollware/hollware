@@ -124,4 +124,4 @@ same change. Register guards in `tests/AGENTS.md`. Never weaken or delete one to
 4. Read the changelogs of anything 0.x or pre-release before committing, and
    record notable changes in the commit message.
 5. Held (see git log): comark 0.9, `@cloudflare/vite-plugin` 1, `@astrojs/cloudflare`
-   14, `@nuxt/ui` 4.12.0, h3 1, `@types/node` 24, MCP 2.4, js-yaml 5.5.
+   14, h3 1, `@types/node` 24, MCP 2.4, js-yaml 5.5.
