@@ -38,7 +38,6 @@
     "types:check": "vue-tsc --noEmit -p tsconfig.json"
   },
   "devDependencies": {
-    "@codemirror/commands": "catalog:",
     "@codemirror/lang-markdown": "catalog:",
     "@codemirror/language": "catalog:",
     "@codemirror/lint": "catalog:",
@@ -50,7 +49,6 @@
     "@fontsource-variable/schibsted-grotesk": "catalog:",
     "@hollware/core": "workspace:*",
     "@iconify-json/lucide": "catalog:",
-    "@iconify/vue": "catalog:",
     "@lezer/highlight": "catalog:",
     "@nuxt/ui": "catalog:",
     "@pinia/colada": "catalog:",

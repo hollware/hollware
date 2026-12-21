@@ -191,9 +191,6 @@ catalogs:
     '@cloudflare/workers-oauth-provider':
       specifier: 1.4.2
       version: 1.4.2
-    '@codemirror/commands':
-      specifier: 6.11.2
-      version: 6.11.2
     '@codemirror/lang-markdown':
       specifier: 6.5.3
       version: 6.5.3
@@ -230,9 +227,6 @@ catalogs:
     '@iconify-json/lucide':
       specifier: 1.2.167
       version: 1.2.167
-    '@iconify/vue':
-      specifier: 5.0.6
-      version: 5.0.6
     '@levischuck/tiny-cbor':
       specifier: 0.4.2
       version: 0.4.2
@@ -684,9 +678,6 @@ importers:
 
   packages/admin:
     devDependencies:
-      '@codemirror/commands':
-        specifier: 'catalog:'
-        version: 6.11.2
       '@codemirror/lang-markdown':
         specifier: 'catalog:'
         version: 6.5.3
@@ -720,9 +711,6 @@ importers:
       '@iconify-json/lucide':
         specifier: 'catalog:'
         version: 1.2.167
-      '@iconify/vue':
-        specifier: 'catalog:'
-        version: 5.0.6(vue@3.5.47(typescript@6.0.3))
       '@lezer/highlight':
         specifier: 'catalog:'
         version: 1.2.5
@@ -1011,9 +999,6 @@ importers:
       '@hollware/client':
         specifier: workspace:*
         version: link:../client
-      '@hollware/core':
-        specifier: workspace:*
-        version: link:../core
       comark:
         specifier: 'catalog:'
         version: 0.9.2(shiki@4.6.1)
