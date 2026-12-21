@@ -1033,6 +1033,14 @@
       "RunWrangler": "type",
       "WranglerResult": "type",
       "main": "value"
+    },
+    "./vite": {
+      "ChunkGraph": "type",
+      "ChunkModule": "type",
+      "HollwarePlugin": "type",
+      "WorkerBuild": "type",
+      "WorkerChunkGroup": "type",
+      "hollware": "value"
     }
   }
 }

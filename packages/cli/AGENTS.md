@@ -3,6 +3,9 @@
 - Only the entry point in `src/index.ts` touches process. Inject streams, clock, randomness,
   working directory, temporary files and Wrangler through `Io`. Trust Node and system CAs for TLS-inspecting proxies.
   Load commands lazily so help and version avoid the MCP client.
+- `src/vite.ts` is `hollware/vite`, the plugin a project's `vite.config.ts` builds its Worker with. It
+  resolves the shims from the Vite root, as Vite does, and owns the Worker's chunks: `lazyChunks`
+  merges two lazy chunks only when neither reaches the other through a third (`tests/vite.test.ts`).
 - Never load hollware.config.ts. Use the nearest project Wrangler binary, with inherited
   credentials, never a global Wrangler or npx. Otherwise call Hollware over MCP.
   See `tests/wrangler.test.ts`, `tests/token.test.ts`, `tests/init.test.ts`,

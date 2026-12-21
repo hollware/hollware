@@ -205,7 +205,11 @@ describe('package manifests', () => {
           scripts: { publint: 'publint --strict' },
           publishConfig: {
             bin: { hollware: './dist/index.mjs' },
-            exports: PUBLISHED_EXPORTS,
+            exports: {
+              '.': PUBLISHED_EXPORTS['.'],
+              './vite': { types: './dist/vite.d.mts', default: './dist/vite.mjs' },
+              './package.json': './package.json',
+            },
             access: 'public',
           },
         }),
@@ -216,7 +220,7 @@ describe('package manifests', () => {
           rule: 'manifest/publish-config',
           file: 'packages/cli/package.json',
           message:
-            '"publishConfig" must hold {"access":"public","provenance":true} and nothing else besides "exports" and "bin", found {"bin":{"hollware":"./dist/index.mjs"},"exports":{".":{"types":"./dist/index.d.mts","default":"./dist/index.mjs"},"./package.json":"./package.json"},"access":"public"}',
+            '"publishConfig" must hold {"access":"public","provenance":true} and nothing else besides "exports" and "bin", found {"bin":{"hollware":"./dist/index.mjs"},"exports":{".":{"types":"./dist/index.d.mts","default":"./dist/index.mjs"},"./vite":{"types":"./dist/vite.d.mts","default":"./dist/vite.mjs"},"./package.json":"./package.json"},"access":"public"}',
         },
         {
           rule: 'manifest/scripts',

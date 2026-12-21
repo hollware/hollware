@@ -7,6 +7,7 @@ import {
   checkBudgets,
   checkRun,
   checkStartup,
+  chunkCycles,
   gzipBytes,
   measureAdmin,
   measureBuild,
@@ -59,8 +60,9 @@ function module(
   startup: boolean,
   packages: string[] = [],
   sources: string[] = [],
+  imports: string[] = [],
 ): ModuleSize {
-  return { file, bytes: 0, gzipBytes: 0, startup, packages, sources }
+  return { file, bytes: 0, gzipBytes: 0, startup, packages, sources, imports }
 }
 
 function measurement(
@@ -83,10 +85,10 @@ describe('budgets.json', () => {
       readFileSync(join(import.meta.dirname, '..', 'budgets.json'), 'utf8'),
     )
 
-    expect(budgets.main.gzipKiB).toBe(128)
-    expect(budgets.total.gzipKiB).toBe(564)
-    expect(budgets.adminEntry.gzipKiB).toBe(223)
-    expect(budgets.admin.gzipKiB).toBe(1005)
+    expect(budgets.main.gzipKiB).toBe(124)
+    expect(budgets.total.gzipKiB).toBe(556)
+    expect(budgets.adminEntry.gzipKiB).toBe(222)
+    expect(budgets.admin.gzipKiB).toBe(998)
     expect(budgets.startup.ms).toBe(50)
     expect(budgets.lazyPackages.packages).toEqual([
       'comark',
@@ -434,6 +436,74 @@ function buildFixture(): void {
   )
   write('node_modules/left-pad/index.js', 'module.exports = 1')
 }
+
+describe('chunkCycles', () => {
+  it('finds no cycle where every chunk imports only chunks that do not import it back', () => {
+    expect(
+      chunkCycles([
+        module('index.js', true, [], [], ['a.js', 'b.js']),
+        module('a.js', false, [], [], ['b.js']),
+        module('b.js', false),
+      ]),
+    ).toEqual([])
+  })
+
+  it('finds each group of chunks that import each other, through any number of chunks', () => {
+    expect(
+      chunkCycles([
+        module('index.js', true, [], [], ['c.js']),
+        module('a.js', false, [], [], ['b.js']),
+        module('b.js', false, [], [], ['a.js', 'd.js']),
+        module('c.js', false, [], [], ['d.js']),
+        module('d.js', false, [], [], ['e.js']),
+        module('e.js', false, [], [], ['c.js', 'f.js']),
+        module('f.js', false),
+        module('g.js', false, [], [], ['g.js']),
+      ]),
+    ).toEqual([['a.js', 'b.js'], ['c.js', 'd.js', 'e.js'], ['g.js']])
+  })
+
+  it('fails a build whose chunks import each other, and names them', () => {
+    const modules = [
+      ...PLACED,
+      module('assets/c.js', false, [], [], ['assets/d.js']),
+      module('assets/d.js', false, [], [], ['assets/c.js']),
+    ]
+    expect(checkBudgets(measurement(1, 1, modules), BUDGETS)).toEqual([
+      {
+        rule: 'chunk-cycle',
+        message:
+          'The chunks assets/c.js, assets/d.js import each other, so one of them runs before a chunk it reads from has set its exports, and the Worker answers 500 or throws. Build the Worker with hollware() of hollware/vite, which merges lazy chunks only where no two import each other, and break any import cycle of the sources.',
+      },
+    ])
+  })
+
+  it('reads the static imports of each chunk from the Vite manifest, not its dynamic ones', () => {
+    buildFixture()
+    expect(
+      Object.fromEntries(measureBuild(directory).modules.map((m) => [m.file, m.imports])),
+    ).toEqual({
+      'assets/lazy.js': ['assets/shared.js'],
+      'assets/leaf.js': [],
+      'assets/shared.js': ['assets/leaf.js'],
+      'index.js': ['assets/shared.js'],
+    })
+    write(
+      '.vite/manifest.json',
+      JSON.stringify({
+        main: { file: 'index.js', isEntry: true, imports: ['shared'], dynamicImports: ['lazy'] },
+        shared: { file: 'assets/shared.js', imports: ['leaf'] },
+        leaf: { file: 'assets/leaf.js', imports: ['shared'] },
+        lazy: { file: 'assets/lazy.js', imports: ['shared'] },
+      }),
+    )
+    expect(
+      checkBudgets(measureBuild(directory), BUDGETS)
+        .filter((violation) => violation.rule === 'chunk-cycle')
+        .map((violation) => violation.message.split(' import ')[0]),
+    ).toEqual(['The chunks assets/leaf.js, assets/shared.js'])
+  })
+})
 
 describe('measureBuild', () => {
   it('requires the actual readers in a release build', () => {

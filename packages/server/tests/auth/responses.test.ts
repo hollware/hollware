@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import { insufficientScope, unauthorized } from '../../src/auth/responses.ts'
-import type { TokenRejection } from '../../src/auth/token.ts'
+import type { TokenRejection } from '../../src/auth/token-check.ts'
 
 async function wire(response: Response) {
   return {

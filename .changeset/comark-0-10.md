@@ -10,7 +10,7 @@
 
 Update Comark to 0.10.1. The reparse rebuilds every stored document once, because the Comark version changed.
 
-Existing projects add two groups to `build.rolldownOptions.output.codeSplitting.groups` in `vite.config.ts`, after `preview` and before `lazy`, as the starter has them: `markdown` for Comark and its parser, and `yaml` for js-yaml. Without them a build can mix Comark with Hollware's modules in chunks that import each other, and the Worker then answers 500 to every request.
+Existing projects build their Worker with `hollware()` of `hollware/vite`, which merges no chunks that import each other: without it a build can mix Comark with Hollware's modules in such chunks, and the Worker then answers 500.
 
 What readers can see:
 

@@ -12,7 +12,7 @@ import type * as z from 'zod'
 
 import { cross } from '../../src/boundary.ts'
 import { compileCandidate } from '../../src/ops/candidate.ts'
-import { generationOf } from '../../src/ops/changesets.ts'
+import { generationOf } from '../../src/ops/generation.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { reviewDigest } from '../../src/ops/review-target.ts'
 import { runDueActivations } from '../../src/schedule/run.ts'

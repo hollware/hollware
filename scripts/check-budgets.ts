@@ -113,6 +113,7 @@ export interface ModuleSize {
   readonly startup: boolean
   readonly packages: readonly string[]
   readonly sources: readonly string[]
+  readonly imports: readonly string[]
 }
 
 export interface Measurement {
@@ -210,7 +211,15 @@ function graphOf(directory: string) {
   const manifest = readJson(manifestPath)
   const chunks = isRecord(manifest) ? Object.values(manifest).filter(isRecord) : []
   const byKey = new Map(Object.entries(isRecord(manifest) ? manifest : {}))
-  return (roots: string[]) => {
+  const importsOf = (file: string): string[] => {
+    const chunk = chunks.find((entry) => entry.file === file)
+    const keys = chunk !== undefined && Array.isArray(chunk.imports) ? chunk.imports : []
+    return keys
+      .map((key) => byKey.get(String(key)))
+      .flatMap((entry) => (isRecord(entry) && typeof entry.file === 'string' ? [entry.file] : []))
+      .sort()
+  }
+  const closure = (roots: string[]) => {
     const files = new Set<string>()
     const pending: unknown[] = roots.map((root) => {
       const entry = chunks.find((chunk) => chunk.file === root)
@@ -226,13 +235,14 @@ function graphOf(directory: string) {
     }
     return files
   }
+  return { closure, importsOf }
 }
 
 export function measureBuild(directory: string, requireReaders = false): Measurement {
   const config = readJson(join(directory, 'wrangler.json'))
   const main = isRecord(config) && typeof config.main === 'string' ? config.main : undefined
   if (main === undefined) throw new Error(`${directory}/wrangler.json has no "main"`)
-  const closure = graphOf(directory)
+  const { closure, importsOf } = graphOf(directory)
   const startup = closure([main])
   const roots = new Set<string>()
   const modules = moduleFiles(directory)
@@ -248,6 +258,7 @@ export function measureBuild(directory: string, requireReaders = false): Measure
         startup: startup.has(file),
         packages: packagesIn(sources),
         sources: ownSourcesIn(path, sources),
+        imports: importsOf(file),
       }
     })
   if (!modules.some((module) => module.file === main)) {
@@ -316,6 +327,7 @@ export interface Violation {
     | 'no-lazy-chunk'
     | 'warm-write-ceiling'
     | 'startup-ceiling'
+    | 'chunk-cycle'
   readonly message: string
 }
 
@@ -348,6 +360,41 @@ export function checkAdmin(measurement: AdminMeasurement, budgets: Budgets): Vio
     ),
     ...overCeiling('admin-ceiling', 'the whole admin', measurement.totalGzipBytes, budgets.admin),
   ]
+}
+
+export function chunkCycles(modules: readonly ModuleSize[]): string[][] {
+  const importsOf = new Map(modules.map((module) => [module.file, module.imports]))
+  const order = new Map<string, number>()
+  const low = new Map<string, number>()
+  const stack: string[] = []
+  const cycles: string[][] = []
+  const visit = (file: string): void => {
+    order.set(file, order.size)
+    low.set(file, order.get(file) ?? 0)
+    stack.push(file)
+    for (const next of importsOf.get(file) ?? []) {
+      if (!importsOf.has(next)) continue
+      if (!order.has(next)) {
+        visit(next)
+        low.set(file, Math.min(low.get(file) ?? 0, low.get(next) ?? 0))
+      } else if (stack.includes(next)) {
+        low.set(file, Math.min(low.get(file) ?? 0, order.get(next) ?? 0))
+      }
+    }
+    if (low.get(file) !== order.get(file)) return
+    const component: string[] = []
+    for (let top = stack.pop(); top !== undefined; top = stack.pop()) {
+      component.push(top)
+      if (top === file) break
+    }
+    if (component.length > 1 || (importsOf.get(file) ?? []).includes(file)) {
+      cycles.push(component.sort())
+    }
+  }
+  for (const module of [...modules].sort((a, b) => a.file.localeCompare(b.file))) {
+    if (!order.has(module.file)) visit(module.file)
+  }
+  return cycles.sort((a, b) => (a[0] ?? '').localeCompare(b[0] ?? ''))
 }
 
 export function checkBudgets(measurement: Measurement, budgets: Budgets): Violation[] {
@@ -388,6 +435,12 @@ export function checkBudgets(measurement: Measurement, budgets: Budgets): Violat
         rule: 'read-imports-write',
         message: `An RPC read loads ${heavy} through ${m.file}.`,
       })
+  }
+  for (const cycle of chunkCycles(measurement.modules)) {
+    violations.push({
+      rule: 'chunk-cycle',
+      message: `The chunks ${cycle.join(', ')} import each other, so one of them runs before a chunk it reads from has set its exports, and the Worker answers 500 or throws. Build the Worker with hollware() of hollware/vite, which merges lazy chunks only where no two import each other, and break any import cycle of the sources.`,
+    })
   }
   const withMaps = measurement.modules.some((module) => module.packages.length > 0)
   for (const name of budgets.lazyPackages.packages) {

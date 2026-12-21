@@ -4,7 +4,7 @@ import { actorOf } from './actor.ts'
 import { collectionOfEntry } from './collections.ts'
 import { entrySummary } from './answers.ts'
 import { lookupFor, warningKey } from './changeset.ts'
-import { liveIn } from './changesets.ts'
+import { liveIn } from './generation.ts'
 import { menusLinking } from './menu-read.ts'
 import { notOpen } from './changeset-open.ts'
 import {

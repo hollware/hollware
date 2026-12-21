@@ -18,6 +18,7 @@ export function publishedManifest(
   }
   const binName = unscoped[dir]
   const subpaths: Record<string, readonly string[]> = {
+    'packages/cli': ['vite'],
     'packages/client': ['webhooks'],
     'packages/core': ['webhooks'],
     'packages/server': ['mcp-shims', 'otel-shims'],

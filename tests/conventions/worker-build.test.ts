@@ -1,20 +1,13 @@
+import { join } from 'node:path'
 import { describe, expect, it } from 'vite-plus/test'
-import { checkWorkerBuild } from '../guards/worker-build.ts'
+import { hollware } from '../../packages/cli/src/vite.ts'
+import { LAZY_MERGE_BYTES } from '../../packages/cli/src/vite/groups.ts'
+import { checkWorkerBuild, type WorkerPlugin } from '../guards/worker-build.ts'
 import { describeViolations, type TextFile } from '../guards/types.ts'
 import { file } from '../support/fixtures.ts'
-import { readText } from '../support/repo.ts'
+import { readText, REPO_ROOT } from '../support/repo.ts'
 
 const read = (path: string) => file(path, readText(path))
-
-const RESOLVE = `  resolve: {
-    alias: {
-      '@modelcontextprotocol/server/_shims': fileURLToPath(
-        import.meta.resolve('@hollware/server/mcp-shims'),
-      ),
-      '@opentelemetry/api': fileURLToPath(import.meta.resolve('@hollware/server/otel-shims')),
-    },
-  },
-`
 
 const ALIAS = `  "alias": {
     "@modelcontextprotocol/server/_shims": "@hollware/server/mcp-shims",
@@ -25,219 +18,157 @@ const ALIAS = `  "alias": {
 const wrangler = (alias = ALIAS) =>
   file('w/wrangler.jsonc', `{\n  // the conformance Worker\n  "name": "w",\n${alias}}\n`)
 
-const check = (input: { playground: TextFile; starter: TextFile; conformance?: TextFile }) =>
-  checkWorkerBuild({ conformance: wrangler(), ...input })
+const IMPORT = "import { hollware } from 'hollware/vite'\n"
 
-const config = (path: string, build: string, resolve = RESOLVE) =>
-  file(path, `export default defineConfig({\n${resolve}  build: {\n${build}\n  },\n})\n`)
+const config = (path: string, body = '  plugins: [cloudflare(), hollware()],\n', head = IMPORT) =>
+  file(path, `${head}export default defineConfig({\n${body}})\n`)
 
-const STARTUP = String.raw`    minify: true,
-    rolldownOptions: {
-      output: {
-        chunkFileNames: '[hash].js',
-        codeSplitting: {
-          groups: [
-            { name: 'startup', tags: ['$initial'] },
-            { name: 'read', test: /\/(alternates|block-reads|menu-targets|revision-reads|translation-states|cloudflare|fallbacks|indexed|layout-read|menu-read|parts|redirects|search|versions|where)(?:\.ts|-[0-9a-f]+\.mjs)$/ },
-            { name: 'preview', test: '/candidate' },
-            { name: 'markdown', test: /\/node_modules\/(?:comark|@comark\/html|markdown-exit|linkify-it|mdurl|uc\.micro|punycode\.js|character-entities(?:-legacy)?)\// },
-            { name: 'yaml', test: /\/node_modules\/js-yaml\// },
-            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 98_304 },
-          ],
+const environment = () => hollware().configEnvironment()
+
+const alias = () => hollware().config({ root: join(REPO_ROOT, 'apps/playground') }).resolve.alias
+
+const real = (): WorkerPlugin => ({
+  environment: environment(),
+  alias: alias(),
+  mergeBytes: LAZY_MERGE_BYTES,
+})
+
+const check = (input: {
+  playground?: TextFile
+  starter?: TextFile
+  conformance?: TextFile
+  plugin?: WorkerPlugin
+}) =>
+  checkWorkerBuild({
+    playground: config('p/vite.config.ts'),
+    starter: config('s/vite.config.ts'),
+    conformance: wrangler(),
+    plugin: real(),
+    ...input,
+  }).map(({ rule, file }) => [rule, file])
+
+const groups = (): unknown[] => environment().build.rolldownOptions.output.codeSplitting.groups
+
+const withGroups = (replaced: unknown[]): WorkerPlugin => {
+  const { build } = environment()
+  return {
+    ...real(),
+    environment: {
+      build: {
+        ...build,
+        rolldownOptions: {
+          output: { ...build.rolldownOptions.output, codeSplitting: { groups: replaced } },
         },
       },
-    },`
+    },
+  }
+}
 
 describe('worker build', () => {
-  it('the starter builds its Worker as the playground that budgets.json measures, in one startup chunk and merged lazy ones, named by their hash', () => {
+  it('the playground and the starter build their Worker with the plugin whose chunks budgets.json measures', () => {
     const violations = checkWorkerBuild({
       playground: read('apps/playground/vite.config.ts'),
       starter: read('templates/starter/vite.config.ts'),
       conformance: read('tests/conformance/worker/wrangler.jsonc'),
+      plugin: real(),
     })
     expect(describeViolations(violations)).toEqual([])
   })
 
   describe('self-test: the guard fails on a bad fixture', () => {
-    it('reports a build with no startup group, in either project', () => {
-      expect(
-        check({
-          playground: config('p/vite.config.ts', '    minify: true,'),
-          starter: config('s/vite.config.ts', STARTUP),
-        }).map(({ rule, file }) => [rule, file]),
-      ).toEqual([
-        ['worker-build/one-startup-chunk', 'p/vite.config.ts'],
-        ['worker-build/merged-lazy-chunks', 'p/vite.config.ts'],
-        ['worker-build/short-chunk-names', 'p/vite.config.ts'],
-        ['worker-build/as-measured', 's/vite.config.ts'],
-      ])
-      expect(
-        check({
-          playground: config('p/vite.config.ts', STARTUP),
-          starter: config('s/vite.config.ts', '    minify: true,'),
-        }).map(({ rule, file }) => [rule, file]),
-      ).toEqual([['worker-build/as-measured', 's/vite.config.ts']])
-    })
-
-    it('reports a build whose lazy chunks are not merged, or merged up to another size', () => {
-      for (const unmerged of [
-        STARTUP.replace(
-          "            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 98_304 },\n",
-          '',
+    it('reports a config without the plugin, or with a build or a resolve of its own', () => {
+      for (const bad of [
+        config('p/vite.config.ts', '  plugins: [cloudflare()],\n'),
+        config('p/vite.config.ts', '  plugins: [cloudflare(), hollware({})],\n'),
+        config('p/vite.config.ts', undefined, ''),
+        config('p/vite.config.ts', undefined, "import { hollware } from './vite'\n"),
+        config('p/vite.config.ts', '  plugins: [cloudflare(), hollware()],\n  build: {},\n'),
+        config(
+          'p/vite.config.ts',
+          '  plugins: [cloudflare(), hollware()],\n  resolve: { alias: {} },\n',
         ),
-        STARTUP.replace('98_304', '0'),
-        STARTUP.replace('indexed|', ''),
-        STARTUP.replace('menu-targets', 'menus'),
-        STARTUP.replace('/candidate', '/other'),
-        STARTUP.replace('|linkify-it', ''),
-        STARTUP.split('\n')
-          .filter((line) => !line.includes("name: 'yaml'"))
-          .join('\n'),
-        STARTUP.split('\n')
-          .filter((line) => !line.includes("name: 'read'"))
-          .join('\n'),
+        config('p/vite.config.ts', '  plugins: [cloudflare(), hollware()],\n  ...more,\n'),
       ]) {
-        expect(
-          check({
-            playground: config('p/vite.config.ts', unmerged),
-            starter: config('s/vite.config.ts', unmerged),
-          }),
-        ).toEqual([
-          expect.objectContaining({
-            rule: 'worker-build/merged-lazy-chunks',
-            file: 'p/vite.config.ts',
-          }),
-        ])
+        expect(check({ playground: bad })).toEqual([['worker-build/plugin', 'p/vite.config.ts']])
       }
+      expect(
+        check({ starter: config('s/vite.config.ts', '  plugins: [cloudflare()],\n') }),
+      ).toEqual([['worker-build/plugin', 's/vite.config.ts']])
     })
 
-    it('reports groups in another order, or another group before them', () => {
-      const startup = "            { name: 'startup', tags: ['$initial'] },\n"
-      const lazy =
-        "            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 98_304 },\n"
-      for (const moved of [
-        STARTUP.replace(startup, '').replace(lazy, lazy + startup),
-        STARTUP.replace(startup, "            { name: 'all', priority: 1 },\n" + startup),
-      ]) {
-        expect(
-          check({
-            playground: config('p/vite.config.ts', moved),
-            starter: config('s/vite.config.ts', moved),
-          }).map(({ rule }) => rule),
-        ).toEqual(['worker-build/one-startup-chunk', 'worker-build/merged-lazy-chunks'])
-      }
-      const extra = STARTUP.replace(lazy, lazy + "            { name: 'more', priority: 1 },\n")
+    it('reads a plugin list over several lines, and a config written as a function of the command', () => {
       expect(
         check({
-          playground: config('p/vite.config.ts', extra),
-          starter: config('s/vite.config.ts', extra),
-        }).map(({ rule }) => rule),
-      ).toEqual(['worker-build/merged-lazy-chunks'])
-    })
-
-    it('reports groups that are disabled, or not written as a literal', () => {
-      const groups = STARTUP.slice(STARTUP.indexOf('groups: ['), STARTUP.indexOf('],') + 2)
-      for (const hidden of [
-        STARTUP.replace('codeSplitting: {', 'codeSplitting: false && {'),
-        STARTUP.replace(groups, 'groups,'),
-        STARTUP.replace("tags: ['$initial']", "tags: ['$initial', ...more]"),
-      ]) {
-        expect(
-          check({
-            playground: config('p/vite.config.ts', hidden),
-            starter: config('s/vite.config.ts', hidden),
-          }).map(({ rule, file }) => [rule, file]),
-        ).toEqual([
-          ['worker-build/one-startup-chunk', 'p/vite.config.ts'],
-          ['worker-build/merged-lazy-chunks', 'p/vite.config.ts'],
-          ['worker-build/short-chunk-names', 'p/vite.config.ts'],
-        ])
-      }
-    })
-
-    it('reads the build of a config written as a function of the command', () => {
-      const build = config('p/vite.config.ts', STARTUP).text
-      expect(
-        check({
-          playground: file('p/vite.config.ts', build),
           starter: file(
             's/vite.config.ts',
-            build
-              .replace('defineConfig({', 'defineConfig(({ command }) => ({')
-              .replace('})\n', '}))\n'),
+            `${IMPORT}export default defineConfig(({ command }) => ({\n  plugins: [\n    cloudflare({ config: command === 'serve' ? () => ({}) : undefined }),\n    hollware(),\n  ],\n}))\n`,
           ),
         }),
       ).toEqual([])
     })
 
-    it('reports a startup group that is not the one of the startup', () => {
-      const other = STARTUP.replace("'$initial'", "'$dynamic'")
-      expect(
-        check({
-          playground: config('p/vite.config.ts', other),
-          starter: config('s/vite.config.ts', other),
-        }).map(({ rule, file }) => [rule, file]),
-      ).toEqual([
-        ['worker-build/one-startup-chunk', 'p/vite.config.ts'],
-        ['worker-build/merged-lazy-chunks', 'p/vite.config.ts'],
-      ])
-    })
-
-    it('reports chunks named otherwise, or by default', () => {
-      for (const named of [
-        STARTUP.replace("'[hash].js'", "'assets/[name]-[hash].js'"),
-        STARTUP.replace("        chunkFileNames: '[hash].js',\n", ''),
+    it('reports a plugin whose first group is not the startup', () => {
+      const [startup, read, preview, lazy] = groups()
+      for (const groups of [
+        [read, startup, preview, lazy],
+        [{ name: 'startup', tags: ['$dynamic'] }, read, preview, lazy],
       ]) {
-        expect(
-          check({
-            playground: config('p/vite.config.ts', named),
-            starter: config('s/vite.config.ts', named),
-          }).map(({ rule, file }) => [rule, file]),
-        ).toEqual([['worker-build/short-chunk-names', 'p/vite.config.ts']])
+        expect(check({ plugin: withGroups(groups) })).toEqual([
+          ['worker-build/one-startup-chunk', 'packages/cli/src/vite/groups.ts'],
+          ['worker-build/merged-lazy-chunks', 'packages/cli/src/vite/groups.ts'],
+        ])
       }
     })
 
-    it('reports a starter that builds otherwise', () => {
-      expect(
-        check({
-          playground: config('p/vite.config.ts', STARTUP),
-          starter: config('s/vite.config.ts', STARTUP.replace('minify: true', 'minify: false')),
-        }),
-      ).toEqual([
-        expect.objectContaining({ rule: 'worker-build/as-measured', file: 's/vite.config.ts' }),
-      ])
+    it('reports reads, previews or lazy chunks grouped otherwise, or merged up to another size', () => {
+      const [startup, read, preview, lazy] = groups()
+      const merged = ['worker-build/merged-lazy-chunks', 'packages/cli/src/vite/groups.ts']
+      for (const groups of [
+        [startup, read, preview],
+        [startup, preview, read, lazy],
+        [startup, { name: 'read', test: /\/(search|where)\.ts$/ }, preview, lazy],
+        [startup, read, { name: 'preview', test: '/other' }, lazy],
+        [startup, read, preview, { name: 'lazy', entriesAware: true }],
+        [startup, read, preview, lazy, { name: 'more' }],
+      ]) {
+        expect(check({ plugin: withGroups(groups) })).toEqual([merged])
+      }
+      expect(check({ plugin: { ...real(), mergeBytes: 16_384 } })).toEqual([merged])
+    })
+
+    it('reports a Worker that is not minified, or whose chunks are named otherwise', () => {
+      const { build: built } = environment()
+      for (const build of [
+        { ...built, minify: false },
+        {
+          ...built,
+          rolldownOptions: {
+            output: { ...built.rolldownOptions.output, chunkFileNames: '[name].js' },
+          },
+        },
+      ]) {
+        expect(check({ plugin: { ...real(), environment: { build } } })).toEqual([
+          ['worker-build/short-chunk-names', 'packages/cli/src/vite/groups.ts'],
+        ])
+      }
     })
 
     it('reports a Worker that bundles the copy of JSON Schema the MCP SDK inlines, or its OpenTelemetry API', () => {
-      for (const resolve of [
-        '',
-        RESOLVE.replace('@hollware/server/mcp-shims', '@modelcontextprotocol/server/_shims'),
-        RESOLVE.replace("'@modelcontextprotocol/server/_shims'", "'@modelcontextprotocol/server'"),
-        RESOLVE.replace("_shims'", "_shims '"),
-        RESOLVE.replace("mcp-shims'", "mcp-shims '"),
-        RESOLVE.replace('    },\n  },', "    },\n    conditions: ['node'],\n  },"),
-        RESOLVE.replace(
-          "      '@opentelemetry/api': fileURLToPath(import.meta.resolve('@hollware/server/otel-shims')),\n",
-          '',
-        ),
-        RESOLVE.replace("'@hollware/server/otel-shims'", "'@opentelemetry/api'"),
+      const shims = alias()
+      for (const bad of [
+        {},
+        { ...shims, zod: '/repo/zod-mini.ts' },
+        { '@modelcontextprotocol/server/_shims': shims['@modelcontextprotocol/server/_shims'] },
+        { ...shims, '@opentelemetry/api': '/repo/node_modules/@opentelemetry/api/index.js' },
+        {
+          ...shims,
+          '@modelcontextprotocol/server/_shims': '/repo/packages/server/src/otel-shims.ts',
+        },
       ]) {
-        expect(
-          check({
-            playground: config('p/vite.config.ts', STARTUP, resolve),
-            starter: config('s/vite.config.ts', STARTUP, resolve),
-          }).map(({ rule, file }) => [rule, file]),
-        ).toEqual([['worker-build/mcp-shims', 'p/vite.config.ts']])
+        expect(check({ plugin: { ...real(), alias: bad } })).toEqual([
+          ['worker-build/mcp-shims', 'packages/cli/src/vite/groups.ts'],
+        ])
       }
-    })
-
-    it('reports a starter that resolves the MCP SDK otherwise', () => {
-      expect(
-        check({
-          playground: config('p/vite.config.ts', STARTUP),
-          starter: config('s/vite.config.ts', STARTUP, ''),
-        }).map(({ rule, file }) => [rule, file]),
-      ).toEqual([['worker-build/as-measured', 's/vite.config.ts']])
     })
 
     it('reports a conformance Worker that runs the MCP SDK with its own JSON Schema', () => {
@@ -247,26 +178,16 @@ describe('worker build', () => {
         ALIAS.replace('mcp-shims",', 'mcp-shims",\n    "zod": "zod/mini",'),
         ALIAS.replace('    "@opentelemetry/api": "@hollware/server/otel-shims",\n', ''),
       ]) {
-        expect(
-          check({
-            playground: config('p/vite.config.ts', STARTUP),
-            starter: config('s/vite.config.ts', STARTUP),
-            conformance: wrangler(alias),
-          }).map(({ rule, file }) => [rule, file]),
-        ).toEqual([['worker-build/conformance-as-deployed', 'w/wrangler.jsonc']])
+        expect(check({ conformance: wrangler(alias) })).toEqual([
+          ['worker-build/conformance-as-deployed', 'w/wrangler.jsonc'],
+        ])
       }
     })
 
     it('reads a checkout with CRLF line endings as one with LF', () => {
-      const crlf = (path: string) => {
-        const lf = config(path, STARTUP)
-        return file(path, lf.text.replaceAll('\n', '\r\n'))
-      }
+      const crlf = (path: string) => file(path, config(path).text.replaceAll('\n', '\r\n'))
       expect(
-        check({
-          playground: crlf('p/vite.config.ts'),
-          starter: crlf('s/vite.config.ts'),
-        }),
+        check({ playground: crlf('p/vite.config.ts'), starter: crlf('s/vite.config.ts') }),
       ).toEqual([])
     })
   })

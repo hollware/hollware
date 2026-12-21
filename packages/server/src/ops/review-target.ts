@@ -7,7 +7,7 @@ import type {
   ProductionBase,
   StoredChangeset,
 } from '../ports.ts'
-import { generationOf } from './changesets.ts'
+import { generationOf } from './generation.ts'
 import type { OperationContext } from './types.ts'
 
 export interface ReviewedState {

@@ -8,10 +8,10 @@ export {
 } from './responses.ts'
 export { effectiveScopes, isRole, ROLE_SCOPES, ROLES, type Role } from './roles.ts'
 export { missingScopes } from './scopes.ts'
-export {
-  checkPersonalToken,
-  type TokenCheck,
-  type TokenCheckOptions,
-  type TokenPrincipal,
-  type TokenRejection,
-} from './token.ts'
+export { checkPersonalToken } from './token.ts'
+export type {
+  TokenCheck,
+  TokenCheckOptions,
+  TokenPrincipal,
+  TokenRejection,
+} from './token-check.ts'

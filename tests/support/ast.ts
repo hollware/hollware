@@ -416,7 +416,7 @@ function configObject(argument: ESTree.Expression): ESTree.ObjectExpression | un
   return node.body.type === 'BlockStatement' ? undefined : objectOf(node.body)
 }
 
-function defaultConfigValue(
+export function defaultConfigValue(
   path: string,
   text: string,
   name: string,
