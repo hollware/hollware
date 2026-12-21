@@ -1104,6 +1104,8 @@ async function writeDrafts(
           `the site has an entry at this path, ${current.id}, that the export did not have`,
         )
       }
+      if (exported !== undefined && current.id !== exported.id)
+        throw new Conflict('the exported entry no longer owns this path')
       if (exported !== undefined && sha256(file.markdown) === exported.sha256) {
         drafts.unchanged += 1
         drafts.entries.push({ file, summary: current })
@@ -1112,6 +1114,10 @@ async function writeDrafts(
       }
       const base =
         exported === undefined || current.revision === exported.revision ? current : exported
+      if (base === exported && current.version < exported.version)
+        throw new Conflict(
+          `the site is at version ${current.version}, and the export was of version ${exported.version}`,
+        )
       if (base === exported && current.version === exported.version) {
         throw new Conflict(
           `the site is at version ${current.version} with another revision than ${exported.revision}, the one the export or the last import had`,

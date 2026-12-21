@@ -1040,6 +1040,24 @@ describe('the consumer of the events Queue', () => {
     ])
   })
 
+  it('keeps a late recovery within the deferred dispatch until a manual resend', async () => {
+    const { site, id } = await missingSite('queued')
+    const store = env.SITES.get(env.SITES.idFromName(site))
+    const late = () => store.deferEvent(site, { id, generation: 0 }, NOW, false)
+    const db = routed(env.DB, site)
+    const abandon = () =>
+      db
+        .prepare("UPDATE outbox SET state='abandoned', abandoned_at=?1 WHERE id=?2")
+        .bind(NOW, id)
+        .run()
+    await late()
+    await abandon()
+    expect(await late()).toBe(true)
+    await sendAgain(connect(db), site, id, NOW)
+    await abandon()
+    expect(await late()).toBe(false)
+  })
+
   it('keeps the intent of a dead letter during a restore and drops an obsolete copy', async () => {
     const worker = boot()
     await worker.ready()

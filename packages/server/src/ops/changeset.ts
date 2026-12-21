@@ -11,6 +11,7 @@ import {
   conflictAt,
   entrySummary,
   refusalVerdict,
+  unionViolations,
   verdictView,
   type EntrySummary,
 } from './answers.ts'
@@ -116,7 +117,7 @@ export async function checkChangeset(
   const actor = actorOf(context)
   const now = context.clock.now().toISOString()
   const whole = await productionBasis(context)
-  const basis = { version: whole.version }
+  const basis = context.site.families.size ? whole : { version: whole.version }
   const publishing = new Set(input.publish.map(({ id }) => id))
   const leaving = new Set(input.unpublish.map(({ id }) => id))
   const lookup = lookupFor(context.store.lookup(site), publishing, leaving)
@@ -295,6 +296,17 @@ export async function checkChangeset(
       entry: broken.entry,
       verdict: broken.verdict,
       failedEntry: broken.entry.id,
+    }
+  }
+  if (referrers.length) {
+    const extra = new Map(referrers.map(({ entry, verdict }) => [entry.id, verdict.warnings]))
+    for (const [index, item] of checked.entries()) {
+      const rendered = extra.get(item.write.entryId)
+      if (!rendered?.length) continue
+      const warnings = unionViolations(item.verdict.warnings, rendered)
+      const verdict = { ...item.verdict, warnings }
+      const acknowledged = warnings.map(({ contract, path }) => ({ contract, path }))
+      checked[index] = { ...item, verdict, write: { ...item.write, verdict, acknowledged } }
     }
   }
   return { outcome: 'checked' as const, checked, unpublishes, basis: whole }

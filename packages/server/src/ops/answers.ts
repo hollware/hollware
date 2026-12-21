@@ -70,6 +70,21 @@ export function publishedSummary(view: EntrySummaryView): EntrySummary {
   }
 }
 
+export const unionViolations = (a: readonly Violation[], b: readonly Violation[]) => [
+  ...a,
+  ...b.filter(
+    (item) =>
+      !a.some(
+        (other) =>
+          item.contract === other.contract &&
+          item.path === other.path &&
+          (item.params?.['href'] !== undefined
+            ? item.params['href'] === other.params?.['href']
+            : item.message === other.message),
+      ),
+  ),
+]
+
 export function verdictView(verdict: Verdict): VerdictOutput {
   return {
     ok: verdict.ok,
