@@ -1,3 +1,5 @@
+import { matchingSite } from '../structure/store.ts'
+import { creationOf } from '../structure/compiling.ts'
 import { backupBucketOf, backupKey } from '../backup/run.ts'
 import { isSiteKey, type ResolvedAdmin, type ResolvedAuth, type ResolvedSite } from '@hollware/core'
 import { insufficientScope } from '../auth/index.ts'
@@ -481,11 +483,19 @@ export function createGateway(options: GatewayOptions): Gateway {
     )
   })
 
+  const checkedStore = async (env: HollwareEnv, key: string) => {
+    const content = siteDb(env, key)
+    const site = sites.get(key)
+    await matchingSite(env.DB, content, key, site && creationOf(site))
+    return content
+  }
+
   app.get('/v1/backups/:date', (c) =>
     protectWrites(c, 'v1', async (principal) => {
       if (missingScopes(principal, ['site:owner']).length > 0) {
         return insufficientScope(['site:owner'], oauth(c.env.HOLLWARE_PUBLIC_URL).metadataUrls.v1)
       }
+      await checkedStore(c.env, principal.site)
       const date = c.req.param('date')
       const bucket = backupBucketOf(c.env)
       const object =
@@ -517,7 +527,7 @@ export function createGateway(options: GatewayOptions): Gateway {
       const refused = refusedWholeSite(principal, oauth(c.env.HOLLWARE_PUBLIC_URL).metadataUrls.v1)
       if (refused !== null) return refused
       const id = c.req.param('id')
-      const media = mediaOfEnv(c.env, siteDb(c.env, principal.site))
+      const media = mediaOfEnv(c.env, await checkedStore(c.env, principal.site))
       const row =
         media === null || !ASSET_ID.test(id) ? null : await media.catalog.byId(principal.site, id)
       const file =

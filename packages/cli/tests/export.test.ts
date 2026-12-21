@@ -744,6 +744,106 @@ describe('hollware export and its images', () => {
       readStdin: () => Promise.resolve(`${TOKEN}\n`),
     })
 
+  it('validates the corpus before uploading exported files or restoring localized alts', async () => {
+    const { stub } = await siteWithAnImage()
+    const base = temp.make()
+    await runExport(base, 'backup', stub.url, ['--published'])
+    const target = await serve({ maxBytes: 20 })
+    const result = await run(['import', join(base, 'backup'), '--url', target.url], {
+      readStdin: async () => TOKEN,
+    })
+    expect([result.code, target.assets.size, calls(target, 'upload_asset')]).toEqual([1, 0, []])
+  })
+
+  it('streams a large MP4 to the original site endpoint without a base64 tool call', async () => {
+    const id = 'ast_' + 'a'.repeat(26)
+    const bytes = Buffer.alloc(3 * 1024 * 1024, 7)
+    const root = temp.make({
+      'blog/en/video.md': post('Video'),
+      '_assets/assets.json': JSON.stringify({
+        [id + '.mp4']: { alt: 'A & B', filename: 'a b.mp4' },
+      }),
+    })
+    writeFileSync(join(root, '_assets', id + '.mp4'), bytes)
+    const seen: unknown[] = []
+    const target = await serve({
+      respond(request) {
+        const url = new URL(request.url)
+        if (url.pathname !== '/v1/assets') return
+        seen.push(
+          request.method,
+          request.headers.get('authorization') === 'Bearer ' + TOKEN,
+          url.searchParams.get('filename'),
+          url.searchParams.get('alt'),
+          request.headers.get('content-length'),
+        )
+        return Response.json(
+          {
+            outcome: 'created',
+            asset: {
+              id,
+              reference: 'asset:' + id,
+              url: url.origin + '/assets/docs/' + id,
+              format: 'video/mp4',
+              originalFormat: 'video/mp4',
+              width: null,
+              height: null,
+              bytes: bytes.length,
+              originalBytes: bytes.length,
+              alt: 'A & B',
+              filename: 'a b.mp4',
+              createdAt: '2026-10-13T10:00:00.000Z',
+            },
+          },
+          { status: 201 },
+        )
+      },
+    })
+    const result = await run(['import', root, '--url', target.url], {
+      readStdin: async () => TOKEN,
+    })
+    expect([result.code, result.err, seen, calls(target, 'upload_asset').length]).toEqual([
+      0,
+      [],
+      ['PUT', true, 'a b.mp4', 'A & B', String(bytes.length)],
+      0,
+    ])
+  })
+
+  it('leaves live translations of asset alt text alone while staging Markdown', async () => {
+    const { stub, id } = await siteWithAnImage()
+    const image = stub.assets.get(id)
+    if (image) stub.assets.set(id, { ...image, alts: { es: 'Anterior' } })
+    const base = temp.make()
+    await runExport(base, 'backup', stub.url, ['--published'])
+    const change = 'chs_' + '1'.padStart(26, '0')
+    const target = await serve({
+      changesets: [
+        {
+          id: change,
+          title: 'Copy',
+          status: 'open',
+          createdBy: 'usr_00000000000000000000000001',
+          createdAt: '2026-12-11T10:00:00.000Z',
+          updatedAt: '2026-12-11T10:00:00.000Z',
+          abandonedAt: null,
+          activatedAt: null,
+          releaseId: null,
+          generation: 0,
+        },
+      ],
+    })
+    const result = await run(
+      ['import', join(base, 'backup'), '--url', target.url, '--changeset', change],
+      { readStdin: async () => TOKEN },
+    )
+    expect([
+      result.code,
+      calls(target, 'update_asset'),
+      result.out.some((line) => line.includes('es') && line.includes('alt text')),
+    ]).toEqual([0, [], true])
+  })
+
   it('refuses a manifest that names a file outside _assets, and uploads nothing', async () => {
     const { root } = await exportedBackup()
     writeFileSync(

@@ -52,8 +52,7 @@ async function publishAttempt(
       'Publish without publishAt; a person who may publish approves it.',
     )
   }
-  if (!mayPublish && input.group.length > 0)
-    return askForReview({ ...input, unpublish: [] }, context)
+  if (!mayPublish) return askForReview({ ...input, unpublish: [] }, context)
   if (input.group.length > 0) return publishGroup(input, context, attempts)
   const actor = actorOf(context)
   const basis = await judgedBasis(context)
@@ -65,9 +64,7 @@ async function publishAttempt(
     context.site.families.size &&
     collection.contracts.some(({ rule }) => rule?.name === 'internal-links-resolve')
   )
-    return mayPublish
-      ? publishGroup(input, context, attempts)
-      : askForReview({ ...input, unpublish: [] }, context)
+    return publishGroup(input, context, attempts)
   if (entry.version !== input.version) {
     return { outcome: 'conflict', conflict: conflictAt(entry.version, entry.headRevision) }
   }
@@ -99,32 +96,6 @@ async function publishAttempt(
     return { outcome: 'needs_acknowledgement', entry: summary, verdict: verdictView(verdict) }
   }
   const acknowledgedWarnings = verdict.warnings.map(({ contract, path }) => ({ contract, path }))
-  if (!mayPublish) {
-    const asked = await context.store.requestReview(context.site.key, {
-      items: [{ entryId: entry.id, expectedVersion: input.version, action: 'publish' }],
-      acknowledged: acknowledgedWarnings,
-      actor,
-    })
-    switch (asked.outcome) {
-      case 'pending_review':
-      case 'held':
-        return {
-          outcome: 'pending_review',
-          entry: summary,
-          verdict: verdictView(verdict),
-          review: reviewView(asked.review),
-        }
-      case 'conflict':
-        return {
-          outcome: 'conflict',
-          conflict: conflictAt(asked.currentVersion, asked.headRevision),
-        }
-      case 'not_found':
-        return { outcome: 'not_found' }
-      default:
-        throw unexpectedAnswer(context, 'publish', asked)
-    }
-  }
   if (isLater(context, input.publishAt)) {
     if (entry.status === 'published') {
       throw new HollwareError(
@@ -357,23 +328,30 @@ export async function askForReview(
         action: 'unpublish' as const,
       })),
     ],
-    acknowledged: found.checked.flatMap(({ verdict }) =>
-      verdict.warnings.map(({ contract, path }) => ({ contract, path })),
-    ),
+    acknowledged: found.acknowledged,
     actor: actorOf(context),
   })
   switch (asked.outcome) {
     case 'pending_review':
     case 'held':
-      if (
-        asked.outcome === 'held' &&
-        (members.length > 1 || unpublish.length || asked.review.entryId !== input.id)
-      ) {
-        return {
-          outcome: 'conflict' as const,
-          review: reviewView(asked.review),
-          failedEntry: asked.entryId,
-        }
+      if (asked.outcome === 'held') {
+        const items = (await context.store.reviewItems(context.site.key, [asked.review.id])).get(
+          asked.review.id,
+        )
+        const only = items?.[0]
+        if (
+          members.length !== 1 ||
+          unpublish.length ||
+          items?.length !== 1 ||
+          only?.action !== 'publish' ||
+          only.entryId !== input.id ||
+          only.revisionId !== main.revision
+        )
+          return {
+            outcome: 'conflict' as const,
+            review: reviewView(asked.review),
+            failedEntry: asked.entryId,
+          }
       }
       return {
         outcome: 'pending_review' as const,

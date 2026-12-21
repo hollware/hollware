@@ -1,4 +1,5 @@
 import {
+  EXTENSIONS,
   isRefusal,
   createDraft,
   describeSite,
@@ -386,7 +387,7 @@ async function importNotion(
                     key: image.key,
                     filename: image.filename,
                     alt: image.alt,
-                    data: () => Buffer.from(image.bytes).toString('base64'),
+                    data: () => Buffer.from(image.bytes),
                   })),
                 },
         }
@@ -485,7 +486,7 @@ export interface PendingImage {
   filename: string
   alt: string
   alts?: Readonly<Record<string, string>>
-  data: () => string
+  data: () => Buffer<ArrayBuffer>
 }
 
 interface Images {
@@ -544,9 +545,8 @@ async function importFiles({
     const saved = given === undefined ? undefined : ofThisSite(site.key, given, directory, out)
     const manifest = saved?.manifest
     const changeset = asked === undefined ? undefined : await openChangeset(session, asked)
-    const moved = await uploadImages(session, images, dryRun, out)
-    const files = withAssetIds(corpus.files, moved)
-    const checks = await validateAll(session, files, changeset)
+    if (dryRun && images) out(`Would upload ${count(images.list.length, 'image')} ${images.from}.`)
+    const checks = await validateAll(session, corpus.files, changeset)
     if (changeset !== undefined) checkRoots(checks, changeset)
     if (dryRun) out(dryRunReport(checks))
     const refused = checks.filter(
@@ -559,6 +559,9 @@ async function importFiles({
       )
       return 0
     }
+    const moved = await uploadImages(session, images, changeset, out)
+    const files = withAssetIds(corpus.files, moved)
+    for (const [i, check] of checks.entries()) check.file = files[i] ?? check.file
     out(`Validated ${count(checks.length, 'file')}: none would be refused.`)
 
     const synced = new Map<string, Exported>()
@@ -1329,7 +1332,7 @@ function pendingOf(found: LocalImages): Images | undefined {
         key: image.key,
         filename: image.filename,
         alt: image.alt,
-        data: () => readFileSync(image.path).toString('base64'),
+        data: () => readFileSync(image.path),
       })),
   }
 }
@@ -1356,7 +1359,8 @@ function manifestImages(root: string, directory: string): Images | undefined {
     .map((name): PendingImage => {
       const { alt, alts, filename } = manifest[name] ?? {}
       if (
-        !/^ast_[0-9a-f]{26}\.[a-z]+$/.test(name) ||
+        !/^ast_[0-9a-f]{26}\./.test(name) ||
+        !Object.values(EXTENSIONS).includes(name.slice(31)) ||
         typeof alt !== 'string' ||
         !(alts === undefined || isAlts(alts))
       ) {
@@ -1370,7 +1374,7 @@ function manifestImages(root: string, directory: string): Images | undefined {
         filename: typeof filename === 'string' && filename !== '' ? filename : name,
         alt,
         ...(alts === undefined ? {} : { alts }),
-        data: () => readFileSync(join(root, '_assets', name)).toString('base64'),
+        data: () => readFileSync(join(root, '_assets', name)),
       }
     })
   return { from: `of ${directory}/_assets`, list }
@@ -1379,23 +1383,20 @@ function manifestImages(root: string, directory: string): Images | undefined {
 export async function uploadImages(
   session: Session,
   images: Images | undefined,
-  dryRun: boolean,
+  changeset: string | undefined,
   out: (message: string) => void,
 ): Promise<Map<string, string>> {
   const moved = new Map<string, string>()
   if (images === undefined) return moved
-  if (dryRun) {
-    out(`Would upload ${count(images.list.length, 'image')} ${images.from}.`)
-    return moved
-  }
   let created = 0
   let existing = 0
   for (const image of images.list) {
-    const answer = await session.call(uploadAsset, {
-      filename: image.filename,
-      alt: image.alt,
-      data: image.data(),
-    })
+    const { filename, alt } = image
+    const data = image.data()
+    const answer =
+      data.length > 3 * 1024 * 1024 - 8192
+        ? await session.putAsset(filename, alt, data)
+        : await session.call(uploadAsset, { filename, alt, data: data.toString('base64') })
     if (answer.outcome === 'created') created += 1
     else if (answer.outcome === 'exists') existing += 1
     else {
@@ -1408,7 +1409,12 @@ export async function uploadImages(
     }
     if (answer.asset.id !== image.key) moved.set(image.key, answer.asset.id)
     for (const [locale, alt] of Object.entries(image.alts ?? {})) {
-      await session.call(updateAsset, { id: answer.asset.id, alt, locale })
+      if (answer.asset.alts?.[locale] === alt) continue
+      if (changeset)
+        out(
+          `Skipped ${printable(locale)} alt text for ${answer.asset.id}. Asset translations are live outside the ChangeSet.`,
+        )
+      else await session.call(updateAsset, { id: answer.asset.id, alt, locale })
     }
   }
   out(`Images: ${created} uploaded, ${existing} already there.`)
