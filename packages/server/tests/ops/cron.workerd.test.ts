@@ -49,6 +49,12 @@ async function siteWithTwoVersions() {
   const clock = { now: () => now }
   const key = `cron-${crypto.randomUUID().slice(0, 8)}`
   const seeded = await seedSite(env.DB, key)
+  const scope =
+    key +
+    '@' +
+    (await env.DB.prepare('SELECT created_at FROM sites WHERE id=?1')
+      .bind(key)
+      .first<string>('created_at'))
   await env.DB.prepare('UPDATE sites SET definition = ?1, version = 1 WHERE id = ?2')
     .bind(JSON.stringify(DEFINITION), key)
     .run()
@@ -218,7 +224,8 @@ async function siteWithTwoVersions() {
           .bind(id)
           .first<{ status: string }>()
       )?.status,
-    backedUp: async () => (await env.BACKUPS.head(backupKey(key, '2026-12-15'))) !== null,
+    scope,
+    backedUp: async () => (await env.BACKUPS.head(backupKey(scope, '2026-12-15'))) !== null,
   }
 }
 
@@ -631,9 +638,9 @@ describe('the steps of the cron trigger', () => {
   it('delete no old backup once the definition moves while the one of today is kept', async () => {
     const site = await siteWithTwoVersions()
     await site.tick()
-    const old = backupKey(site.key, '2025-01-01')
+    const old = backupKey(site.scope, '2025-01-01')
     await env.BACKUPS.put(old, '{}')
-    await env.BACKUPS.delete(backupKey(site.key, '2026-12-15'))
+    await env.BACKUPS.delete(backupKey(site.scope, '2026-12-15'))
     const behind = async () => {
       await siteSql(site.key)
         .prepare('UPDATE sites SET version = version + 1, updated_at = ?2 WHERE id = ?1')

@@ -441,7 +441,15 @@ describe('the daily backup of the cron', () => {
   it('goes to BACKUPS when the Worker binds it, and not to MEDIA', async () => {
     const worker = boot({ bindings: { MEDIA: env.MEDIA, BACKUPS: env.BACKUPS } })
     await worker.ready()
-    const key = backupKey(SITE_KEY, NOW.slice(0, 10))
+    const created = await env.DB.prepare('SELECT created_at FROM sites WHERE id=?1')
+      .bind(SITE_KEY)
+      .first<string>('created_at')
+    const key = backupKey(SITE_KEY + '@' + created, NOW.slice(0, 10))
+    const previous = SITE_KEY + '@2025-01-01T00:00:00.000Z'
+    const old = backupKey(previous, '2025-01-01')
+    await env.BACKUPS.put(backupKey(previous, NOW.slice(0, 10)), 'previous')
+    await env.BACKUPS.put(old, 'previous')
+    await env.BACKUPS.put(backupKey(SITE_KEY, NOW.slice(0, 10)), 'legacy')
     await Promise.all([env.BACKUPS.delete(key), env.MEDIA.delete(key)])
 
     await worker.worker.scheduled(
@@ -452,6 +460,7 @@ describe('the daily backup of the cron', () => {
     await worker.settle()
 
     expect([(await env.BACKUPS.head(key))?.key, await env.MEDIA.head(key)]).toEqual([key, null])
+    expect(await (await env.BACKUPS.get(old))?.text()).toBe('previous')
   })
 })
 

@@ -32,7 +32,7 @@ export type Manifest = z.output<typeof manifest>
 
 type Entry = z.output<typeof schemas.entry>
 
-export function sha256(text: string): string {
+export function sha256(text: string | Uint8Array): string {
   return createHash('sha256').update(text).digest('hex')
 }
 
