@@ -21,7 +21,9 @@ export async function importClients(env: HollwareEnv) {
   const key = 'admin-origins'
   const origins = adminOrigins(env)
   if ((await valueOf(db, key)) === origins) return
-  await rememberClients(db, env.OAUTH_KV, origins)
+  const found = await rememberClients(db, env.OAUTH_KV, origins)
+  for (const issuer of issuersOf(env.HOLLWARE_PREVIOUS_ADMIN_ORIGINS ?? ''))
+    if (!found.has(issuer)) throw new Error(issuer)
   await db
     .prepare('INSERT OR REPLACE INTO _hollware_meta (key,value) VALUES (?1,?2)')
     .bind(key, origins)
@@ -70,19 +72,15 @@ export async function rememberClients(
   origins: string,
   held?: () => void,
 ) {
-  const issuers = new Set(
-    origins
-      .split(/\s+/)
-      .filter((value) => /^https?:\/\//i.test(value) && URL.canParse(value))
-      .map((value) => new URL(value).origin),
-  )
-  for (const issuer of issuers) {
+  const found = new Set<string>()
+  for (const issuer of issuersOf(origins)) {
     held?.()
     const clients = await Promise.all(
       ['/callback', '/admin/callback'].map((path) => kv.get(KEY + issuer + path)),
     )
     for (const client of clients) {
       if (!client) continue
+      found.add(issuer)
       held?.()
       await db
         .prepare('INSERT OR IGNORE INTO _hollware_meta (key,value) VALUES (?1,?2)')
@@ -90,6 +88,16 @@ export async function rememberClients(
         .run()
     }
   }
+  return found
+}
+
+function issuersOf(origins: string) {
+  return new Set(
+    origins
+      .split(/\s+/)
+      .filter((value) => /^https?:\/\//i.test(value) && URL.canParse(value))
+      .map((value) => new URL(value).origin),
+  )
 }
 
 export async function registeredClients(
@@ -113,6 +121,23 @@ export async function registeredClients(
     .run()
   if (!written.meta.changes) return registeredClients(db, kv, user)
   return adminClientIds(db)
+}
+
+export async function isAdminClient(
+  db: D1Database,
+  kv: KVNamespace,
+  user: string,
+  client: unknown,
+): Promise<boolean> {
+  const found = await db
+    .prepare(
+      'SELECT ?3 IN (SELECT value FROM _hollware_meta WHERE key GLOB ?2)k,EXISTS(SELECT 1 FROM admin_sign_outs WHERE user_id=?1 AND origins IS NOT NULL)p',
+    )
+    .bind(user, KEY + '*', String(client))
+    .first<{ k: number; p: number }>()
+  return found?.k || !found?.p
+    ? found?.k === 1
+    : (await registeredClients(db, kv, user)).has(String(client))
 }
 
 export async function adminClientIds(db: D1Database) {

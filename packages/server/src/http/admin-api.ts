@@ -61,15 +61,7 @@ import {
   signInsOf,
 } from '../identity/store.ts'
 import { adminClient, adminOrigins, registeredClients } from '../oauth/admin.ts'
-import {
-  everyGrant,
-  grantsOf,
-  markedAdmin,
-  openSince,
-  sinceFor,
-  siteOf,
-  type SignIns,
-} from '../oauth/grants.ts'
+import { closes, everyGrant, grantsOf, markedAdmin, siteOf, type SignIns } from '../oauth/grants.ts'
 import {
   ACTIVITY_CSV_COLUMNS,
   ActivityInputError,
@@ -1239,8 +1231,7 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
       markedAdmin(grant) ||
       (await (known ??= registeredClients(c.env.DB, c.env.OAUTH_KV, userId))).has(grant.clientId)
     const openFor = (signIns: SignIns) => async (grant: GrantSummary) =>
-      openSince(grant.metadata, sinceFor(true, signIns)) ||
-      (openSince(grant.metadata, signIns.since) && !(await isAdmin(grant)))
+      !(await closes(grant.metadata, signIns, () => isAdmin(grant)))
     return { helpers: oauth.authorizationServer.getOAuthApi(c.env), isAdmin, openFor }
   }
 

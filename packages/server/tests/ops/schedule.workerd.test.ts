@@ -257,6 +257,44 @@ describe('publishAt', () => {
     expect(granted).toEqual([])
   })
 
+  it('has from an app connected after a sign-out everywhere what it asked since, without reading pending origins from KV', async () => {
+    const world = await newWorld(env.DB, 'schedule-app-pending')
+    const userId = world.tenant.userId
+    const site = world.tenant.key
+    const at = '2026-10-13T09:30:00.000Z'
+    await grant(world, 'app-since', '2026-10-13T09:45:00.000Z')
+    await env.DB.prepare('UPDATE users SET admin_sign_ins_since=?2 WHERE id=?1')
+      .bind(userId, at)
+      .run()
+    await env.DB.prepare(
+      "INSERT INTO admin_sign_outs (id,user_id,site_id,closed_before,origins,created_at,updated_at) VALUES ('anm_app_pending',?1,?2,?3,'https://previous.example',?3,?3)",
+    )
+      .bind(userId, site, at)
+      .run()
+    const kv = new Proxy(env.OAUTH_KV, {
+      get(target, name) {
+        if (name === 'get')
+          return (key: string, ...args: unknown[]) =>
+            key.startsWith('hollware:admin-client:')
+              ? Promise.reject(new Error('KV unavailable'))
+              : Reflect.apply(target.get.bind(target), target, [key, ...args])
+        const value: unknown = Reflect.get(target, name)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    const asked = (askedAt: string) =>
+      scopesNow(
+        { db: env.DB, kv },
+        { kind: 'oauth_client', userId, tokenId: null, meta: { oauthClient: CLIENT } },
+        site,
+        world.time.clock.now(),
+        askedAt,
+      )
+
+    expect((await asked('2026-10-13T10:00:00.000Z')).includes('content:publish')).toBe(true)
+    await expect(asked('2026-10-13T09:29:59.999Z')).rejects.toMatchObject({ code: 'unavailable' })
+  })
+
   it.each([
     ['marked as the admin, of a client no admin registered', 'marked-admin', true],
     ['of a client the admin registered, written before grants were marked', ADMIN, false],

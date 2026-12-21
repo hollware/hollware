@@ -695,7 +695,7 @@ export async function signOutEverywhere(
           id: sql`excluded.id`,
           siteId: site,
           closedBefore: sql`excluded.closed_before`,
-          origins: sql`nullif(trim(coalesce(origins,'') || ' ' || coalesce(nullif(excluded.origins,origins),'')),'')`,
+          origins: sql`coalesce(excluded.origins,origins)`,
           cursor: null,
           pass: 0,
           createdAt: sql`max(${adminSignOuts.createdAt},${at})`,
