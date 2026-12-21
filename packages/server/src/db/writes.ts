@@ -1043,7 +1043,7 @@ export function insertEventWhere(
     createdAt: now,
     updatedAt: now,
     generation: 0,
-    abandon: 0,
+    abandon: sql`0`,
     state: 'pending',
   }
   return db
