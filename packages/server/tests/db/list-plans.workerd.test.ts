@@ -322,3 +322,35 @@ describe('the redirects a site lists', () => {
     expect([rows.length, prepared.length]).toEqual([30, 1])
   })
 })
+
+it('seeks past the link cursor without sorting the whole collection', async () => {
+  const { db, prepared } = recordStatements(content)
+  await sqlStore(db).unlinked(site, ['blog'], 'routes', 20, 'blog_en_6_x')
+  const lines = await plan(prepared[0] ?? '', [
+    site,
+    '["blog"]',
+    'routes',
+    20,
+    'pipeline',
+    'blog_en_6_x',
+  ])
+  expect(lines).toContainEqual(expect.stringMatching(/^SEARCH e USING INDEX .* \(id>\?\)/))
+  expect(lines).not.toContainEqual(expect.stringContaining('ORDER BY'))
+})
+
+it('builds a list of destination paths once when promoting a version', async () => {
+  const { db, prepared } = recordStatements(content)
+  await sqlStore(db).redirectPlan(site, {
+    changeset: 'pending',
+    promotions: [{ from: 'docs', to: 'blog' }],
+    deletions: [],
+    kept: [],
+    dropped: [],
+  })
+  const statement = prepared.find((query) => query.includes('from entries s')) ?? ''
+  const lines = await plan(
+    statement,
+    Array.from(statement.matchAll(/\?/g), () => site),
+  )
+  expect(lines).toContainEqual(expect.stringMatching(/^LIST SUBQUERY /))
+})

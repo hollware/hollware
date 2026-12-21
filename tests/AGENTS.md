@@ -23,11 +23,11 @@ What each guard binds, one line per file of `tests/conventions/` and `tests/meta
 - `tests/conventions/no-claude-md.test.ts`: no `CLAUDE.md`, tracked or not.
 - `tests/conventions/core-purity.test.ts`: web platform only, tested in Node and workerd.
 - `tests/conventions/server-types.test.ts`: `packages/server/src` type-checks with the generated Workers runtime types only, so a Node global is a type error.
-- `tests/conventions/schema.test.ts`: keys, timestamps, site ownership and same-site foreign keys.
+- `tests/conventions/schema.test.ts`: each table has an `id` primary key and timestamps; one outside `TABLES_WITHOUT_SITE` has `site_id`, its foreign key to `sites` and `UNIQUE(id, site_id)`, and its foreign keys to site tables carry `site_id`.
 - `tests/conventions/shipped-migrations.test.ts`: no migration of a `@hollware/server@*` tag is edited or removed, with the tags there to compare.
 - `tests/conventions/declared-imports.test.ts`: every bare import is declared by its package; `virtual:` only per `VIRTUAL_IMPORTS`.
 - `tests/conventions/brand.test.ts`: site and admin share one dark look (one theme block; same Nuxt UI colors, radius, width; no slot changed), text at 4.5:1; the sign-in pages its ground and accent; every logo and icon one mark; no `rounded-full`; the media kit in theme colors.
-- `tests/conventions/starter-template.test.ts`: scaffolding uses the synchronized starter template.
+- `tests/conventions/starter-template.test.ts`: create-hollware's template is `templates/starter`, synced by `scripts/sync-starter.ts` on build or pack, not committed: its files, the catalog's exact versions, `HOLLWARE_VERSION`, a standalone tsconfig.
 - `tests/conventions/install-tag.test.ts`: READMEs, hollware.com and the starter install with the tag of changesets' pre mode, none after.
 - `tests/conventions/catalog-deps.test.ts`: every dependency is `catalog:` or `workspace:*`, but a caret-range peer also a catalog dev dependency.
 - `tests/conventions/single-copies.test.ts`: each of `SINGLE_COPY_PACKAGES` has one version.
@@ -68,7 +68,7 @@ What each guard binds, one line per file of `tests/conventions/` and `tests/meta
 - `tests/conventions/comments.test.ts`: no comment but a shebang, a top `/// <reference>`, a reasoned `@ts-expect-error` or `oxlint-disable-next-line`, theme markers, action pins, pnpm reasons, `ZIZMOR_IGNORES`, migration breakpoints, shipped migrations, TSDoc of exports.
 - `tests/conventions/doc-refs.test.ts`: reject stale documents and unknown threat identifiers.
 - `tests/conventions/threats.test.ts`: each threat of `tests/security/threats.ts` cites existing tests or why it is accepted.
-- `tests/conventions/workerd-tests.test.ts`: workers imports require workerd tests with correct module caching.
+- `tests/conventions/workerd-tests.test.ts`: `*.workerd.test.ts` names the tests importing `vitest` or `cloudflare:*`; no `fsModuleCache: true`.
 - `tests/conventions/mcp-directory.test.ts`: on `/mcp` and `/mcp/editorial`, but `MCP_DIRECTORY` (sizes `≤bytes`, the rest `×count`, each once): texts within 2 KiB; tools titled, hints as their effect has them but the test's; a description naming what it answers, or answering as a tool of its surface with that `outputSchema` or a part, not itself or a cycle; no name or title twice; no tool called that the surface lacks, but the test's references. Not caught: an unlisted name in prose with no call verb.
 - `tests/meta/agents-paths.test.ts`: backticked paths in `AGENTS.md` and `README.md` files exist.
 - `tests/meta/agents-commands.test.ts`: cited commands exist and root tasks are discoverable.
@@ -76,7 +76,7 @@ What each guard binds, one line per file of `tests/conventions/` and `tests/meta
 - `tests/meta/package-lists.test.ts`: Layout, README table and changeset README list the real packages.
 - `tests/meta/agents-size.test.ts`: 12,000 characters per file, 32 KiB per chain.
 - `tests/meta/test-projects.test.ts`: all tests belong to a project or a local check.
-- `tests/meta/disabled-tests.test.ts`: all tests run without skips, focus or conditional exclusions.
+- `tests/meta/disabled-tests.test.ts`: no test is skipped, postponed, focused or conditioned, with no exception.
 - `tests/meta/test-bar.test.ts`: imports the TypeScript checker resolves, or a failure; no test whose own assertions (or else its hooks') only check that a value exists or was called; no expected value computed by code the test does not exercise, via aliases, `length`/`size`, builtin wrappers and support helpers, but `DERIVED_EXPECTED` (per test and callee); no mock of a module here, by path, constant, alias, `import()`. Not caught: other properties of a result, a helper's arguments.
 - `tests/meta/contributing.test.ts`: `CONTRIBUTING.md` agrees on Node.js, pnpm and the commands table.
 - `tests/meta/exceptions.test.ts`: exception lists keep their recorded size; none lives outside `tests/guards/exceptions.ts`.

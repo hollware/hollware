@@ -1145,9 +1145,9 @@ describe('a ChangeSet that promotes a content version', () => {
     ])
   })
 
-  it('opens a public copy with a link to a private sibling and protects the copy readers follow', async () => {
+  async function copyWithSibling(visibility: 'public' | 'private') {
     const world = await setUp()
-    await versionedNotes(world, 'private')
+    await versionedNotes(world, visibility)
     const page = await world.writer().createDraft({
       collection: 'notes@2',
       locale: 'en',
@@ -1186,6 +1186,35 @@ describe('a ChangeSet that promotes a content version', () => {
       .writer()
       .getEntry({ collection: 'notes@3', locale: 'en', slug: 'guide', formats: ['html'] })
     expect(read.entry?.html).toContain('/notes/3.x/naming/')
+    return { world, guide: page.entry?.id ?? '' }
+  }
+
+  it.each(['private', 'public'] as const)(
+    'keeps the source of a rewritten link in a %s sibling',
+    async (visibility) => {
+      const { world, guide } = await copyWithSibling(visibility)
+      const quiet = await world.writer().unpublish({ id: guide })
+      expect(quiet.outcome).toBe('unpublished')
+      const source = await world
+        .writer()
+        .getEntry({ collection: 'notes@2', locale: 'en', slug: 'naming' })
+      const id = source.entry?.id ?? ''
+      const off = await world.writer().unpublish({ id })
+      expect([off.outcome, off.referrers?.map(({ entry }) => entry.collection)]).toEqual([
+        'blocked',
+        ['notes@3'],
+      ])
+      if (visibility === 'private') {
+        const rename = await world
+          .writer()
+          .moveEntry({ id, version: source.entry?.version ?? 0, slug: 'changed' })
+        expect(rename.outcome).toBe('blocked')
+      }
+    },
+  )
+
+  it('opens a public copy with a link to a private sibling and protects the copy readers follow', async () => {
+    const { world } = await copyWithSibling('private')
     const sibling = await world
       .writer()
       .getEntry({ collection: 'notes@3', locale: 'en', slug: 'naming' })

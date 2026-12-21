@@ -75,13 +75,16 @@ export function linkKey(site: ResolvedSite, parser = `${PIPELINE_VERSION} ${COMA
   const routes = routesOf(site)
   return sha256Hex(
     JSON.stringify(
-      site.families.size ? [routes, parser, routesOf(wholeSite(site))] : [routes, parser],
+      site.families.size
+        ? [routes, parser, 'links:2', routesOf(wholeSite(site))]
+        : [routes, parser],
     ),
   )
 }
 
 async function heldLinks(context: Reading, collections: readonly string[]) {
   const routes = await linkKey(context.site)
+  const site = wholeSite(context.site)
   let after = ''
   for (;;) {
     const read = await context.store.unlinked(context.site.key, collections, routes, PAGE, after)
@@ -109,7 +112,6 @@ async function heldLinks(context: Reading, collections: readonly string[]) {
             to === undefined
               ? []
               : [{ target: keyOf(to.slug.includes('/') ? { ...to, slug: to.slugPath } : to), href }]
-          const site = wholeSite(context.site)
           const family = site.collections.get(collection)?.edition?.family
           if (family) {
             const raw = linkTarget(site, href)
@@ -118,7 +120,7 @@ async function heldLinks(context: Reading, collections: readonly string[]) {
               raw.collection !== collection &&
               site.collections.get(raw.collection)?.edition?.family === family
             )
-              links.push({ target: '@' + collection, href })
+              links.push({ target: '@' + collection, href }, { target: '@' + raw.collection, href })
           }
           return links
         }),
@@ -206,7 +208,11 @@ async function linkBreaks(
   const linking = linksOf(context.site.collections.values())
   const gone = retiring.filter((entry) => entry.unpublished)
   if ((gone.length === 0 && plan.dropped.size === 0) || linking.size === 0) return
-  if (plan.direct && context.site.localeFallbacks.size === 0) {
+  if (
+    plan.direct &&
+    context.site.localeFallbacks.size === 0 &&
+    !context.site.collections.get(plan.direct.entry.collection)?.edition
+  ) {
     const { collection, locale } = plan.direct.entry
     if (
       (
@@ -238,9 +244,11 @@ async function linkBreaks(
         : [key + slug]
     }),
   )
-  for (const collection of new Set(retiring.map((entry) => entry.collection))) {
-    if (published.site.collections.get(collection)?.edition?.default === false)
-      keys.push('@' + collection)
+  const retired = new Set(gone.map(keyOf))
+  const affected = new Set(retiring.map(({ collection }) => collection))
+  for (const key of plan.dropped) affected.add(key.slice(0, key.indexOf('/')))
+  for (const collection of affected) {
+    if (plan.was.collections.get(collection)?.edition) keys.push('@' + collection)
   }
   await settled(published, [...linking.keys()], found, (routes, into) =>
     paged(
@@ -261,14 +269,22 @@ async function linkBreaks(
         for (const original of new Set(hrefs)) {
           const href = rewritten.get(original) ?? original
           const at = await reached(published, href)
-          if (at === null || (!ids.has(at.id) && plan.dropped.size === 0)) continue
-          const next = ids.has(at.id) ? original : href
+          if (at === null) continue
+          const source = href === original ? undefined : linkTarget(wholeSite(plan.was), original)
+          const losesSource =
+            source &&
+            (retired.has(keyOf(source)) ||
+              plan.dropped.has(`${source.collection}/${source.locale}/path:${source.slugPath}`))
+          if (!losesSource && !ids.has(at.id) && plan.dropped.size === 0) continue
+          const next = losesSource || ids.has(at.id) ? original : href
           if ((await reached(after, next)) !== null) continue
           const lasting =
             published.site.collections.get(at.matched.collection)?.edition?.state !== 'deleted'
-          const reaching = lasting
-            ? at.matched
-            : (gone.find(({ id }) => id === at.id) ?? at.matched)
+          const reaching = losesSource
+            ? source
+            : lasting
+              ? at.matched
+              : (gone.find(({ id }) => id === at.id) ?? at.matched)
           const { collection: named, locale: where, slug } = reaching
           const [facts = null, ...others] = await lookup.lookupMany(
             [where, ...fallbacksOf(published, where, undefined)].map((locale) => ({
@@ -278,6 +294,7 @@ async function linkBreaks(
             })),
           )
           if (
+            !losesSource &&
             plan.dropped.size === 0 &&
             typeof view === 'string' &&
             lasting &&
@@ -294,10 +311,10 @@ async function linkBreaks(
               contract: contract.id,
               severity: contract.severity,
               path: '/body',
-              message: `The link ${JSON.stringify(href)} reaches ${entry}${OFF}`,
+              message: `The link ${JSON.stringify(next)} reaches ${entry}${OFF}`,
               fix: FIX,
               code: `internal-links-resolve.${facts === null ? 'missing' : 'unpublished'}`,
-              params: { href, entry, status: facts?.status ?? '' },
+              params: { href: next, entry, status: facts?.status ?? '' },
             })),
           )
         }
