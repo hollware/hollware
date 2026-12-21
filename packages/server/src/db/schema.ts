@@ -35,6 +35,7 @@ export const users = sqliteTable(
     email: text('email'),
     emailVerifiedAt: text('email_verified_at'),
     signInsSince: text('sign_ins_since'),
+    adminSignInsSince: text('admin_sign_ins_since'),
     kind: text('kind', { enum: ['person', 'agent'] })
       .notNull()
       .default('person'),
@@ -137,6 +138,25 @@ export const grantCleanups = sqliteTable(
     index('grant_cleanups_order').on(t.createdAt, t.id),
     index('grant_cleanups_user').on(t.userId),
     foreignKey({ name: 'grant_cleanups_site', columns: [t.siteId], foreignColumns: [sites.id] }),
+  ],
+)
+
+export const adminSignOuts = sqliteTable(
+  'admin_sign_outs',
+  {
+    id: id('anm'),
+    siteId: siteId(),
+    userId: text('user_id').notNull(),
+    closedBefore: text('closed_before').notNull(),
+    cursor: text('cursor'),
+    pass: integer('pass').notNull().default(0),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('admin_sign_outs_id_site').on(t.id, t.siteId),
+    unique('admin_sign_outs_user').on(t.userId),
+    index('admin_sign_outs_order').on(t.createdAt, t.id),
+    foreignKey({ name: 'admin_sign_outs_site', columns: [t.siteId], foreignColumns: [sites.id] }),
   ],
 )
 

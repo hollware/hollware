@@ -198,6 +198,7 @@ describe('hollware on a real local D1', () => {
         email: 'owner@example.com',
         email_verified_at: NOW,
         sign_ins_since: null,
+        admin_sign_ins_since: null,
         created_at: NOW,
         updated_at: NOW,
         kind: 'person',

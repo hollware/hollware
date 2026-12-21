@@ -72,6 +72,11 @@ Run `*.workerd.test.ts` in `server:workerd` with local D1 and SiteStores.
 - `src/events/agents.ts` grants an hour per delivery. Owners can issue lasting agent tokens
   with at most author scopes.
 
+- Admin callbacks use D1 registrations. On upgrade, adopt the issuer's two legacy callback
+  keys directly. Never infer a complete registration set from KV listings. Sign-out cuts
+  off older admin sessions immediately. Grant deletion runs later under the cleanup lease.
+  See `tests/http/account.workerd.test.ts`.
+
 ## Decisions
 
 - Effects of a change (events, webhooks) go through the outbox, in the change's batch; never in

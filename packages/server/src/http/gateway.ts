@@ -32,7 +32,7 @@ import { installReadApi } from './read-api.ts'
 import { refusedReviewRoute, refusedWholeSite } from './whole-site.ts'
 import type { Handlers } from '../ops/types.ts'
 import { installIdentity } from '../identity/routes.ts'
-import { signInsSince } from '../identity/store.ts'
+import { signInsOf } from '../identity/store.ts'
 import { installAuthorize } from '../oauth/authorize.ts'
 import { adminClient } from '../oauth/admin.ts'
 import { closedGrant, dropClosed } from '../oauth/grants.ts'
@@ -312,8 +312,8 @@ export function createGateway(options: GatewayOptions): Gateway {
   app.all('/oauth/*', async (c) => {
     const refresh = await refreshTokenOf(c.req.raw)
     if (refresh === null) return authorizationServer(c)
-    const since = await signInsSince(connect(c.env.DB), refresh.userId)
-    if (await closedGrant(c.env.OAUTH_KV, refresh, since)) return closedAnswer()
+    const signIns = await signInsOf(connect(c.env.DB), refresh.userId)
+    if (await closedGrant(c.env.DB, c.env.OAUTH_KV, refresh, signIns)) return closedAnswer()
     const now = Math.floor(clock.now().getTime() / 1000)
     const reused = await spentRefresh(c.env.OAUTH_KV, refresh, now)
     const record = () =>

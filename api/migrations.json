@@ -71,5 +71,6 @@
   "0069_sign_ins_since.sql": "78280fd666b1522720cb338c8e91d01036b34084220268b2fd4dc478c4774b19",
   "0070_retention_fence.sql": "32566491bde8fd81605e2ccc84d0f62a8204eda1a12a7556bc177233a35c3284",
   "0071_grant_cleanups.sql": "349ed0764da2ef2645abe7de3fa24426fb04d4e13929339d21e4313e5f029d72",
-  "0072_grant_cleanups_rejoin.sql": "a42b7d2a9fd64ea0df9213dfe92262f7ea631f2cad85bcd1170b0d1a742851e0"
+  "0072_grant_cleanups_rejoin.sql": "a42b7d2a9fd64ea0df9213dfe92262f7ea631f2cad85bcd1170b0d1a742851e0",
+  "0073_admin_sign_out.sql": "86a3e8f5f07b1e94f4c7038e4dd8088466e9d59b2f51a26626c0811cc7ca82f7"
 }

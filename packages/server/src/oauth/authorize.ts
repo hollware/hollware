@@ -112,7 +112,7 @@ export function installAuthorize(app: Hono<GatewayEnv>, options: AuthorizeOption
         const { redirectTo } = await oauth.completeAuthorization({
           request,
           userId: signedIn.userId,
-          metadata: { site: membership.site, signedInAt: signedIn.createdAt },
+          metadata: { site: membership.site, signedInAt: signedIn.createdAt, admin: true },
           scope: grantableScopes(membership.role, request.scope),
           props,
         })

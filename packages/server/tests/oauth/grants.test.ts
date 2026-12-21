@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { dropClosed, everyGrant, grantsOf } from '../../src/oauth/grants.ts'
+import { dropClosed, everyGrant, grantsOf, openSince, sinceFor } from '../../src/oauth/grants.ts'
 
 const BEFORE = '2026-10-18T10:00:00.000Z'
 const CLOSED = '2026-10-18T10:00:00.001Z'
@@ -74,9 +74,22 @@ describe('grantsOf', () => {
   it('lists the open grants that closed ones come before, up to a thousand', async () => {
     const { helpers, pages } = holding([...repeated(1250, BEFORE), ...repeated(1201, CLOSED)])
 
-    const open = await grantsOf(helpers, 'usr_a', CLOSED)
+    const open = await grantsOf(helpers, 'usr_a', ({ metadata }) => openSince(metadata, CLOSED))
 
     expect([open.length, open[0]?.id, pages.at(-1)]).toEqual([1000, 'grant-1250', 2200])
-    expect((await grantsOf(helpers, 'usr_a', null)).at(-1)?.id).toBe('grant-999')
+    expect((await grantsOf(helpers, 'usr_a', () => true)).at(-1)?.id).toBe('grant-999')
+  })
+})
+
+describe('sinceFor', () => {
+  it('closes the admin from the later of a proof of the address and a signing out, other apps from the proof', () => {
+    expect([
+      sinceFor(true, { since: null, adminSince: null }),
+      sinceFor(true, { since: null, adminSince: CLOSED }),
+      sinceFor(true, { since: BEFORE, adminSince: CLOSED }),
+      sinceFor(true, { since: CLOSED, adminSince: BEFORE }),
+      sinceFor(true, { since: BEFORE, adminSince: null }),
+      sinceFor(false, { since: BEFORE, adminSince: CLOSED }),
+    ]).toEqual([null, CLOSED, CLOSED, CLOSED, BEFORE, BEFORE])
   })
 })
