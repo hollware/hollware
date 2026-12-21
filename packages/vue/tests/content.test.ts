@@ -91,8 +91,8 @@ describe('<HollwareContent>', () => {
     })
 
     expect(seen).toEqual([
-      { plan: 'pro', key: 0 },
-      { plan: 'pro', 'data-hw-block': 'blk_test', key: 0 },
+      { plan: 'pro', key: '0' },
+      { plan: 'pro', 'data-hw-block': 'blk_test', key: '0' },
     ])
     expect(html).toContain(BOUND_HTML)
   })
@@ -274,8 +274,8 @@ describe('<HollwareContent> with blockIds', () => {
       '<section data-node="group" data-hw-block="blk_test"><output data-id="blk_probe"></output></section>',
     )
     expect(seen).toEqual([
-      { plan: 'pro', __node: node, key: 0 },
-      { plan: 'pro', __node: node, 'data-hw-block': 'blk_test', key: 0 },
+      { plan: 'pro', __node: node, key: '0' },
+      { plan: 'pro', __node: node, 'data-hw-block': 'blk_test', key: '0' },
     ])
   })
 
@@ -375,7 +375,7 @@ describe('<HollwareContent> with blockIds', () => {
         blockIds: true,
       }),
     ).toBe(
-      '<div class="comark-content"><panel data-hw-block="blk_real">Real</panel><panel as="hollware-block:blk_real:panel">Spoofed</panel><aside class="my-callout" as="callout" data-hw-block="blk_alias">Aliased</aside><panel as="aside" data-hw-block="blk_plain">Plain</panel></div>',
+      '<div class="comark-content"><panel data-hw-block="blk_real">Real</panel><panel>Spoofed</panel><aside class="my-callout" as="callout" data-hw-block="blk_alias">Aliased</aside><panel as="aside" data-hw-block="blk_plain">Plain</panel></div>',
     )
   })
 })

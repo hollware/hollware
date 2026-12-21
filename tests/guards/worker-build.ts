@@ -9,6 +9,11 @@ const READ_GROUP = {
   name: 'read',
   test: /\/(alternates|block-reads|menu-targets|revision-reads|translation-states|cloudflare|fallbacks|indexed|layout-read|menu-read|parts|redirects|search|versions|where)(?:\.ts|-[0-9a-f]+\.mjs)$/,
 }
+const MARKDOWN_GROUP = {
+  name: 'markdown',
+  test: /\/node_modules\/(?:comark|@comark\/html|markdown-exit|linkify-it|mdurl|uc\.micro|punycode\.js|character-entities(?:-legacy)?)\//,
+}
+const YAML_GROUP = { name: 'yaml', test: /\/node_modules\/js-yaml\// }
 const LAZY_GROUP = { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 98_304 }
 const CHUNK_NAMES = '[hash].js'
 const MCP_SHIMS =
@@ -63,6 +68,8 @@ export function checkWorkerBuild(input: {
       STARTUP_GROUP,
       READ_GROUP,
       { name: 'preview', test: '/candidate' },
+      MARKDOWN_GROUP,
+      YAML_GROUP,
       LAZY_GROUP,
     ])
   ) {
@@ -70,7 +77,7 @@ export function checkWorkerBuild(input: {
       rule: 'worker-build/merged-lazy-chunks',
       file: playground.path,
       message:
-        'Keep the read group after startup, including indexed queries. Isolate candidate previews and merge remaining lazy chunks up to 96 KiB.',
+        'Keep the read group after startup, including indexed queries. Isolate candidate previews, the Markdown packages and js-yaml, and merge remaining lazy chunks up to 96 KiB: a merged chunk that mixes Comark with Hollware modules can import a chunk that imports it back, and the Worker then reads a constant before it is set.',
     })
   }
   if (

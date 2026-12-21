@@ -39,8 +39,7 @@
   "dependencies": {
     "@comark/vue": "catalog:",
     "@hollware/client": "workspace:*",
-    "@hollware/core": "workspace:*",
-    "comark": "catalog:"
+    "@hollware/core": "workspace:*"
   },
   "devDependencies": {
     "@nuxt/kit": "catalog:",

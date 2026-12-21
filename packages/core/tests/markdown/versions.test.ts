@@ -11,7 +11,7 @@ warmUpComark()
 
 describe('the version of Comark', () => {
   it('is the version of the comark that is installed', () => {
-    expect(comarkManifest.version).toBe('0.9.2')
+    expect(comarkManifest.version).toBe('0.10.1')
     expect(COMARK_VERSION).toBe(comarkManifest.version)
   })
 
@@ -22,38 +22,38 @@ describe('the version of Comark', () => {
 
   it('is stored with every result, next to the version of the pipeline', async () => {
     const { comarkVersion, pipelineVersion } = await accepted('Hello.')
-    expect(comarkVersion).toBe('0.9.2')
+    expect(comarkVersion).toBe('0.10.1')
     expect(pipelineVersion).toBe('4')
   })
 })
 
 describe('the version of the pipeline', () => {
   const PINNED: Record<string, Record<string, string>> = {
-    '0.9.2/4': {
-      'bench/long-post.md': 'e9c620bee9742d7a',
-      'blog/en/agents-write-with-contracts.md': '171b5a1641205dd7',
-      'blog/en/edge-caching-basics.md': '799082d4478824a9',
-      'blog/en/from-draft-to-published.md': 'cf6489ca20414fd3',
-      'blog/en/markdown-as-source-of-truth.md': '6254da7eadaa9c57',
-      'blog/en/one-deployment-many-sites.md': 'a023ea5245119e9e',
-      'blog/es/agentes-que-escriben-con-contratos.md': '272a6393f2076caf',
-      'blog/es/cache-en-el-borde.md': 'fb002607021bdf47',
-      'blog/es/del-borrador-a-publicado.md': '55b2e3fe4f22ff09',
-      'blog/es/markdown-como-fuente-de-verdad.md': '81ee58b0af2e8967',
-      'blog/es/un-despliegue-muchos-sitios.md': 'da45139732c18391',
-      'hostile/block-html.md': '542035f8d5eb708a',
-      'hostile/bom.md': '84fc75dab1bf90f6',
+    '0.10.1/4': {
+      'bench/long-post.md': 'bf3983799be7d8ef',
+      'blog/en/agents-write-with-contracts.md': 'e827e2975fe3cdf2',
+      'blog/en/edge-caching-basics.md': '0007011ebb4461b5',
+      'blog/en/from-draft-to-published.md': '8d715e044d719b91',
+      'blog/en/markdown-as-source-of-truth.md': '00464b1b38bdc012',
+      'blog/en/one-deployment-many-sites.md': 'c4353fb0d10a86cc',
+      'blog/es/agentes-que-escriben-con-contratos.md': '08daf9a3208ed955',
+      'blog/es/cache-en-el-borde.md': 'e38e8b622c152181',
+      'blog/es/del-borrador-a-publicado.md': 'd3f4f6c306b1abb5',
+      'blog/es/markdown-como-fuente-de-verdad.md': '599f125734042e74',
+      'blog/es/un-despliegue-muchos-sitios.md': '06fc75c8363fca8d',
+      'hostile/block-html.md': 'dfb14adbf22fd211',
+      'hostile/bom.md': '6661b8af07f0890c',
       'hostile/broken-frontmatter.md': '7f3db387730837cb',
-      'hostile/disallowed-attribute.md': 'e8d5ad21c6dd1b9d',
-      'hostile/nested-emphasis.md': 'a73827e0ad7166c3',
-      'hostile/raw-html.md': 'dc8b6d5caf07e5d6',
-      'hostile/unknown-component.md': 'b55b858b7049fe3c',
-      'hostile/unsafe-url.md': '59f22f012e262b25',
-      'invalid/broken-internal-link.md': '4a847353dadeb727',
-      'invalid/description-too-long.md': 'b70cc80bad4bade0',
-      'invalid/image-without-alt.md': '030a16f819be1976',
-      'invalid/missing-translation.md': '18f1f53ce2eace9a',
-      'invalid/seo-title-too-long.md': '63d4712a48b95fb5',
+      'hostile/disallowed-attribute.md': 'cec000ed338b087c',
+      'hostile/nested-emphasis.md': 'a14db61bf53abb1a',
+      'hostile/raw-html.md': '21777bf8ed7f1926',
+      'hostile/unknown-component.md': '767ac146fa275362',
+      'hostile/unsafe-url.md': '11bf1b5cd2ad052c',
+      'invalid/broken-internal-link.md': 'be2ed92445e7f949',
+      'invalid/description-too-long.md': 'c6c782ede1dc8f48',
+      'invalid/image-without-alt.md': '0d1ed18ce9009bc0',
+      'invalid/missing-translation.md': 'c8bf6818c7e8640c',
+      'invalid/seo-title-too-long.md': '49a2c09346ebc096',
     },
   }
 
