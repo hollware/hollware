@@ -108,6 +108,7 @@ export interface ModuleSize {
   readonly file: string
   readonly bytes: number
   readonly gzipBytes: number
+  readonly read?: boolean
   readonly startup: boolean
   readonly packages: readonly string[]
   readonly sources: readonly string[]
@@ -168,7 +169,7 @@ function ownSourcesIn(path: string, sources: readonly string[]): string[] {
     .sort()
 }
 
-function startupFiles(directory: string, main: string): Set<string> {
+function graphOf(directory: string) {
   const manifestPath = join(directory, '.vite', 'manifest.json')
   if (!existsSync(manifestPath)) {
     throw new Error(`${manifestPath} does not exist: the build must write its Vite manifest`)
@@ -176,25 +177,30 @@ function startupFiles(directory: string, main: string): Set<string> {
   const manifest = readJson(manifestPath)
   const chunks = isRecord(manifest) ? Object.values(manifest).filter(isRecord) : []
   const byKey = new Map(Object.entries(isRecord(manifest) ? manifest : {}))
-  const entry = chunks.find((chunk) => chunk.file === main)
-  if (entry === undefined) throw new Error(`the Vite manifest has no chunk for ${main}`)
-  const files = new Set<string>()
-  const pending: unknown[] = [entry]
-  for (let chunk = pending.pop(); chunk !== undefined; chunk = pending.pop()) {
-    if (!isRecord(chunk) || typeof chunk.file !== 'string' || files.has(chunk.file)) continue
-    files.add(chunk.file)
-    if (Array.isArray(chunk.imports)) {
-      for (const key of chunk.imports) pending.push(byKey.get(String(key)))
+  return (roots: string[]) => {
+    const files = new Set<string>()
+    const pending: unknown[] = roots.map((root) => {
+      const entry = chunks.find((chunk) => chunk.file === root)
+      if (entry === undefined) throw new Error(`the Vite manifest has no chunk for ${root}`)
+      return entry
+    })
+    for (let chunk = pending.pop(); chunk !== undefined; chunk = pending.pop()) {
+      if (!isRecord(chunk) || typeof chunk.file !== 'string' || files.has(chunk.file)) continue
+      files.add(chunk.file)
+      if (Array.isArray(chunk.imports)) {
+        for (const key of chunk.imports) pending.push(byKey.get(String(key)))
+      }
     }
+    return files
   }
-  return files
 }
 
 export function measureBuild(directory: string): Measurement {
   const config = readJson(join(directory, 'wrangler.json'))
   const main = isRecord(config) && typeof config.main === 'string' ? config.main : undefined
   if (main === undefined) throw new Error(`${directory}/wrangler.json has no "main"`)
-  const startup = startupFiles(directory, main)
+  const closure = graphOf(directory)
+  const startup = closure([main])
   const modules = moduleFiles(directory)
     .sort()
     .map((file): ModuleSize => {
@@ -213,11 +219,24 @@ export function measureBuild(directory: string): Measurement {
   if (!modules.some((module) => module.file === main)) {
     throw new Error(`the main module ${main} is not among the files of ${directory}`)
   }
+  const readers = closure(
+    modules
+      .filter(
+        (m) =>
+          !m.startup &&
+          m.sources.some((source) =>
+            /\/server\/src\/(?:ops\/(?:alternates|fallbacks|layout-read|menu-read|parts|redirects|search|versions|where)|(?:semantic|media)\/cloudflare)\.ts$/.test(
+              source,
+            ),
+          ),
+      )
+      .map((m) => m.file),
+  )
   const sum = (selected: readonly ModuleSize[]) =>
     selected.reduce((total, module) => total + module.gzipBytes, 0)
   return {
     main,
-    modules,
+    modules: modules.map((m) => ({ ...m, read: readers.has(m.file) })),
     startupGzipBytes: sum(modules.filter((module) => module.startup)),
     totalGzipBytes: sum(modules),
   }
@@ -250,6 +269,7 @@ export interface Violation {
     | 'total-ceiling'
     | 'admin-entry-ceiling'
     | 'admin-ceiling'
+    | 'read-imports-write'
     | 'not-lazy'
     | 'no-lazy-chunk'
     | 'warm-write-ceiling'
@@ -304,6 +324,21 @@ export function checkBudgets(measurement: Measurement, budgets: Budgets): Violat
     ),
   ]
 
+  for (const m of measurement.modules) {
+    if (!m.read || m.startup) continue
+    const heavy =
+      m.packages.find((name) => budgets.lazyPackages.packages.includes(name)) ??
+      m.sources.find((source) =>
+        /\/server\/src\/(?:mcp\/endpoint|ops\/(?:index|publish|create-draft)|db\/writes|http\/gateway|oauth\/grants)\.ts$/.test(
+          source,
+        ),
+      )
+    if (heavy)
+      violations.push({
+        rule: 'read-imports-write',
+        message: `An RPC read loads ${heavy} through ${m.file}.`,
+      })
+  }
   const withMaps = measurement.modules.some((module) => module.packages.length > 0)
   for (const name of budgets.lazyPackages.packages) {
     const inStartup = measurement.modules.filter(

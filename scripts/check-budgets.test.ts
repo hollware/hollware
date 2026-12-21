@@ -84,7 +84,7 @@ describe('budgets.json', () => {
     )
 
     expect(budgets.main.gzipKiB).toBe(128)
-    expect(budgets.total.gzipKiB).toBe(571)
+    expect(budgets.total.gzipKiB).toBe(566)
     expect(budgets.adminEntry.gzipKiB).toBe(227)
     expect(budgets.admin.gzipKiB).toBe(1012)
     expect(budgets.startup.ms).toBe(50)
@@ -436,6 +436,31 @@ function buildFixture(): void {
 }
 
 describe('measureBuild', () => {
+  it('finds a write pulled in by a lazy RPC read through its static imports only', () => {
+    buildFixture()
+    write(
+      '.vite/manifest.json',
+      JSON.stringify({
+        main: { file: 'index.js', dynamicImports: ['parts'] },
+        parts: { file: 'assets/shared.js', imports: ['leaf'], dynamicImports: ['lazy'] },
+        leaf: { file: 'assets/leaf.js' },
+        lazy: { file: 'assets/lazy.js' },
+      }),
+    )
+    write(
+      'assets/shared.js.map',
+      JSON.stringify({ sources: ['/repo/packages/server/src/ops/parts.ts'] }),
+    )
+    write('assets/leaf.js.map', JSON.stringify({ sources: [WRITES] }))
+    const found = checkBudgets(measureBuild(directory), BUDGETS)
+    expect(found).toEqual([
+      {
+        rule: 'read-imports-write',
+        message: 'An RPC read loads /repo/packages/server/src/db/writes.ts through assets/leaf.js.',
+      },
+    ])
+  })
+
   it('weighs each module by its gzipped bytes, and the startup and the whole by their sum', () => {
     buildFixture()
 

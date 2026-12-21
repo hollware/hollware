@@ -5,7 +5,11 @@ import { arrayAt, recordAt, stringAt } from '../support/values.ts'
 import type { TextFile, Violation } from './types.ts'
 
 const STARTUP_GROUP = { name: 'startup', tags: ['$initial'] }
-const LAZY_GROUP = { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 262_144 }
+const READ_GROUP = {
+  name: 'read',
+  test: /\/(alternates|cloudflare|fallbacks|layout-read|menu-read|parts|redirects|search|versions|where)(?:\.ts|-[0-9a-f]+\.mjs)$/,
+}
+const LAZY_GROUP = { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 49_152 }
 const CHUNK_NAMES = '[hash].js'
 const ONE_JSON_SCHEMA =
   "{alias:{'@modelcontextprotocol/server/_shims':fileURLToPath(import.meta.resolve('@hollware/server/mcp-shims'))}}"
@@ -25,7 +29,7 @@ const resolveOf = (config: TextFile): string | undefined =>
   compact(defaultConfigSource(config.path, config.text, 'resolve'))
 
 const buildOf = (config: TextFile): unknown => {
-  const build = defaultConfigEntry(config.path, config.text, 'build')
+  const build = defaultConfigEntry(config.path, config.text, 'build', true)
   return build.ok ? build.value : undefined
 }
 
@@ -48,14 +52,15 @@ export function checkWorkerBuild(input: {
     violations.push({
       rule: 'worker-build/one-startup-chunk',
       file: playground.path,
-      message: `Build the Worker with \`{ name: 'startup', tags: ['$initial'] }\` first in \`build.rolldownOptions.output.codeSplitting.groups\`, written as a literal: what runs at startup is one chunk, smaller gzipped than the many it would be split into.`,
+      message:
+        'Keep the startup and read groups separate before merging remaining lazy chunks up to 48 KiB.',
     })
   }
-  if (!isDeepStrictEqual(groups, [STARTUP_GROUP, LAZY_GROUP])) {
+  if (!isDeepStrictEqual(groups, [STARTUP_GROUP, READ_GROUP, LAZY_GROUP])) {
     violations.push({
       rule: 'worker-build/merged-lazy-chunks',
       file: playground.path,
-      message: `Build the Worker with \`{ name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 262_144 }\` after the startup group, and no other group: the lazy chunks of the same routes are merged up to 256 KiB.`,
+      message: `Build the Worker with \`{ name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 49_152 }\` after the startup group, and no other group: the lazy chunks of the same routes are merged up to 256 KiB.`,
     })
   }
   if (
