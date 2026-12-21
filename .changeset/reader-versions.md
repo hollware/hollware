@@ -9,4 +9,8 @@ Confirm warnings across the group together. Keep a request for one page separate
 
 Store daily backups under `backups/<site>@<created_at>/<date>.json` in R2. Old files remain intact outside automatic retention. Verify their site identity before copying them to the matching prefix to restore listing and downloads.
 
-Before switching Workers, verify which legacy dates belong to each creation against the historical site records. In this checkout run `node scripts/adopt-backups.ts --config <config> <site> <created_at> <date>...` with a dedicated Wrangler config pointing at the remote DB and remote BACKUPS (or MEDIA) bindings. Review the dates and repeat with `--apply`. It checks the active D1 creation and the backup site and timestamp, copies only to absent keys and leaves originals untouched. Repeat for any backups written during the rollout. Old backup files do not record the site creation, so never assign them from the date alone. Manage their retention separately.
+Required upgrade steps for each site with legacy backups, including sites in the trash
+
+1. Before switching Workers, compare the site's D1 `created_at` with historical site records. Select only dates you can attribute to that creation. The legacy format does not record the creation. Leave ambiguous objects isolated for manual recovery.
+2. In this checkout run `node scripts/adopt-backups.ts --config <config> <site> <created_at> <date>...` with a dedicated Wrangler config pointing at remote DB and remote BACKUPS (or MEDIA) bindings. Check the output against your inventory. The script verifies the D1 timestamp, site and backup dates without changing the site's trash status.
+3. Repeat with `--apply` and verify the copies before switching Workers. It keeps existing destination keys and original files. Repeat for any backups written during the rollout. The new Worker only lists and serves scoped backups. Manage retention of the old prefix separately after verifying the migration.

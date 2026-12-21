@@ -301,12 +301,12 @@ function runClaude(job: Job, workdir: string, scratch: string): string {
       encoding: 'utf8',
       timeout: 30 * 60 * 1000,
       killSignal: 'SIGKILL',
-      maxBuffer: 16 * 1024 * 1024,
+      maxBuffer: 512 * 1024 * 1024,
     },
   )
   if (run.status !== 0)
     throw new Error(
-      `Claude review failed (${run.error?.name ?? run.signal ?? run.status}). Check claude auth status and the installed CLI version.`,
+      `Claude review failed (${(run.error as NodeJS.ErrnoException | undefined)?.code ?? run.signal ?? run.status}). Check claude auth status and the installed CLI version.`,
     )
   let response: {
     is_error?: boolean
