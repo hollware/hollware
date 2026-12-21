@@ -19,7 +19,7 @@ current directory through its wrangler. POSIX shells only: it has not been tried
 | `token`      | Create, list and revoke personal tokens, and read tokens with `--read`           |
 | `invite`     | Invite a person to the admin by their address: admin, editor, author or reviewer |
 | `agent`      | Add, list and remove the agent members of a site, and revoke their grants        |
-| `import`     | Import Markdown over MCP, as drafts; from a Nuxt Content site with `--from`      |
+| `import`     | Import Markdown over MCP as drafts, from a directory or an edited export         |
 | `export`     | Export entries and their images over MCP, the layout `import` reads              |
 | `promote`    | Copy what one Hollware publishes to another, as one review                       |
 | `backup`     | List the daily backups of a site, and write one as files                         |

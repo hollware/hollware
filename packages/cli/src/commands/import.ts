@@ -324,7 +324,7 @@ function versionOf(
   return pinVersion(
     collections.filter((collection) => names.has(collection.name)),
     asked ?? exported,
-    false,
+    'import',
   )
 }
 

@@ -214,7 +214,7 @@ async function exportEntries(plan: Plan): Promise<number> {
     version = pinVersion(
       site.collections.filter((collection) => collections.includes(collection.name)),
       plan.contentVersion,
-      true,
+      'export',
     )
     const reading = pinned(session, version)
     const locales =

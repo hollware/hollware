@@ -14,14 +14,14 @@ export interface Pinned {
 export function pinVersion(
   collections: readonly Described[],
   asked: string | undefined,
-  reads: boolean,
+  command: 'import' | 'export' | 'promote',
 ): Pinned | undefined {
   const versioned = collections.filter((one) => one.contentVersions !== undefined)
   const [first] = versioned
   if (asked === undefined) {
     if (first === undefined) return undefined
     throw new CliError(
-      `${versioned.map((one) => `the collection ${printable(one.name)} has versions, ${versionsOf(one)}`).join('; ')}: name one with --content-version <key>, and its collection alone with --collection. Nothing was written.`,
+      `${versioned.map((one) => `the collection ${printable(one.name)} has versions, ${versionsOf(one)}`).join('; ')}: name one with --content-version <key>, and ${command === 'import' ? 'use a directory with that collection alone' : 'its collection alone with --collection'}. Nothing was written.`,
     )
   }
   if (first?.contentVersions === undefined) {
@@ -31,7 +31,7 @@ export function pinVersion(
   }
   if (collections.length > 1) {
     throw new CliError(
-      `--content-version names a version of one collection: give that one alone, --collection ${printable(first.name)}. Nothing was written.`,
+      `--content-version names a version of one collection: ${command === 'import' ? 'use a directory containing only' : 'give that one alone, --collection'} ${printable(first.name)}. Nothing was written.`,
     )
   }
   const { versions, aliases } = first.contentVersions
@@ -39,7 +39,7 @@ export function pinVersion(
     return { collection: first.name, key: asked }
   }
   const target = aliases[asked]
-  if (target !== undefined && reads) return { collection: first.name, key: target }
+  if (target !== undefined && command === 'export') return { collection: first.name, key: target }
   if (target !== undefined) {
     throw new CliError(
       `${printable(JSON.stringify(asked))} is an alias of the version ${printable(target)}, and a write goes to a version, never through an alias: --content-version ${printable(target)}. Nothing was written.`,

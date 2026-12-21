@@ -255,13 +255,13 @@ async function promoteWith(
   const version = pinVersion(
     from.collections.filter((one) => collections.includes(one.name)),
     options.contentVersion,
-    false,
+    'promote',
   )
   try {
     pinVersion(
       into.collections.filter((one) => collections.includes(one.name)),
       version?.key,
-      false,
+      'promote',
     )
   } catch (error) {
     if (!(error instanceof CliError)) throw error

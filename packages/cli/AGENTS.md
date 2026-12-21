@@ -61,7 +61,7 @@
   overwrite a different revision at that version. `--changeset <id>` edits an open ChangeSet without tree moves. Foreign or absent manifests match by collection, locale and slug.
   See `tests/edited-export.test.ts` and AC-2.0-23.
 - For versioned collections, import, export and promote require one collection and
-  --content-version. List choices and stop if missing. Persist the resolved key instead
+  `--content-version`, unless `_export.json` supplies the key for an import. List choices and stop if missing. Persist the resolved key instead
   of an alias. See `src/content-version.ts`, `tests/content-version.test.ts` and AC-2.1-12.
 
 ## Promote
