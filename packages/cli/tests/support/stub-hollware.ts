@@ -267,6 +267,7 @@ export function startStub(options: StubOptions): Promise<StubServer> {
     bytes: asset.served.length,
     originalFormat: asset.originalFormat,
     originalBytes: asset.original.length,
+    sha256: createHash('sha256').update(asset.original).digest('hex'),
     alt: asset.alt,
     ...(asset.alts === undefined ? {} : { alts: asset.alts }),
     filename: asset.filename,
@@ -743,7 +744,7 @@ export function startStub(options: StubOptions): Promise<StubServer> {
           const original = new Uint8Array(Buffer.from(args.data ?? '', 'base64'))
           const bytes = createHash('sha256').update(original).digest('hex')
           const id = `ast_${createHash('sha256').update(`${site.key}:${bytes}`).digest('hex').slice(0, 26)}`
-          const found = assets.get(id)
+          const found = assets.get(id) ?? assets.get('ast_' + bytes.slice(0, 26))
           if (found !== undefined)
             return reply(uploadAsset.outcomes, { outcome: 'exists', asset: assetView(found) })
           const asset: StubAsset = {

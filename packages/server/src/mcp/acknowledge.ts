@@ -22,9 +22,9 @@ export function warningsOf(output: PublishOutput): readonly Warning[] {
   return output.verdict?.warnings ?? []
 }
 
-function question(output: PublishOutput, warnings: readonly Warning[], group: number): string {
+function question(output: PublishOutput, warnings: readonly Warning[], group: boolean): string {
   const subject = group
-    ? `the group of ${group + 1} entries`
+    ? 'this group'
     : output.entry === undefined
       ? 'this entry'
       : `${output.entry.collection}/${output.entry.locale}/${output.entry.slug}`
@@ -41,7 +41,7 @@ export function askToAcknowledge(output: PublishOutput, input: PublishInput): In
   return inputRequired({
     inputRequests: {
       [QUESTION_KEY]: inputRequired.elicit({
-        message: question(output, warningsOf(output), input.group.length),
+        message: question(output, warningsOf(output), input.group.length > 0),
         requestedSchema: form,
       }),
     },

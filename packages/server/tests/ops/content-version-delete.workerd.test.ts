@@ -388,8 +388,17 @@ describe('delete_content_version', () => {
       '/docs/2.x/intro/ /docs/intro/ false',
       '/docs/2.x/setup/ /docs/setup/ false',
     ])
-    await backUpSite(siteSql(world.key), env.BACKUPS, world.context().site, NOW, async () => true)
-    const object = await env.BACKUPS.get(backupKey(world.key, '2026-12-14'))
+    await backUpSite(
+      siteSql(world.key),
+      env.BACKUPS,
+      world.context().site,
+      NOW,
+      async () => true,
+      '2026-01-01T00:00:00.000Z',
+    )
+    const object = await env.BACKUPS.get(
+      backupKey(world.key + '@2026-01-01T00:00:00.000Z', '2026-12-14'),
+    )
     const backup: Backup = JSON.parse((await object?.text()) ?? '{}')
     expect(backup.redirects.map(({ fromPath, toPath }) => `${fromPath} ${toPath}`)).toEqual([
       '/docs/install/ /docs/setup/',

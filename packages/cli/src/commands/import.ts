@@ -4,6 +4,7 @@ import {
   isRefusal,
   createDraft,
   describeSite,
+  getAsset,
   getChangeset,
   getEntry,
   isPersonalToken,
@@ -488,6 +489,7 @@ export interface PendingImage {
   alt: string
   alts?: Readonly<Record<string, string>>
   data: () => Buffer<ArrayBuffer>
+  planned?: { digest: string; id: string }
 }
 
 interface Images {
@@ -549,8 +551,14 @@ async function importFiles({
     if (dryRun && images) out(`Would upload ${count(images.list.length, 'image')} ${images.from}.`)
     const planned = new Map<string, string>()
     for (const image of images?.list ?? []) {
-      const id = await assetIdOf(site.key, sha256(image.data()))
-      planned.set(image.key, id)
+      const digest = sha256(image.data())
+      const legacy = 'ast_' + digest.slice(0, 26)
+      const { asset } = await session.call(getAsset, { id: legacy })
+      image.planned = {
+        digest,
+        id: asset?.sha256 === digest ? legacy : await assetIdOf(site.key, digest),
+      }
+      planned.set(image.key, image.planned.id)
     }
     const files = withAssetIds(corpus.files, planned)
     const checks = await validateAll(session, files, changeset)
@@ -566,7 +574,7 @@ async function importFiles({
       )
       return 0
     }
-    await uploadImages(session, images, changeset, out, planned)
+    await uploadImages(session, images, changeset, out)
     out(`Validated ${count(checks.length, 'file')}: none would be refused.`)
 
     const synced = new Map<string, Exported>()
@@ -776,7 +784,8 @@ async function arrange(
   let failed = 0
   const placed = new Map<string, number>()
   const touched = new Set<string>()
-  for (const { file, summary } of entries) {
+  for (const imported of entries) {
+    const { file, summary } = imported
     if (!nested.has(file.collection)) continue
     const parent = file.parent ?? null
     const siblings = `${file.collection}\u0000${file.locale}\u0000${parent ?? ''}`
@@ -794,6 +803,8 @@ async function arrange(
         slug: file.slug,
       })
       if (current.entry === undefined) throw new ToolFailure('get_entry not_found')
+      if (current.entry.id !== summary.id || current.entry.version !== summary.version)
+        throw new ToolFailure('the entry changed before it could be moved')
       if (fits(current.entry)) continue
       const answer = await session.call(moveEntry, {
         id: current.entry.id,
@@ -806,6 +817,12 @@ async function arrange(
           `move_entry ${answer.outcome}${answer.reason === undefined ? '' : ` (${answer.reason})`}`,
         )
       }
+      if (
+        answer.entry?.id !== summary.id ||
+        answer.entry.version !== summary.version + Number(answer.outcome === 'moved')
+      )
+        throw new ToolFailure('the entry changed while it was moved')
+      imported.summary = answer.entry
       touched.add(siblings)
       if (current.entry.parent !== parent)
         touched.add(`${file.collection}\u0000${file.locale}\u0000${current.entry.parent ?? ''}`)
@@ -1390,7 +1407,6 @@ export async function uploadImages(
   images: Images | undefined,
   changeset: string | undefined,
   out: (message: string) => void,
-  planned?: ReadonlyMap<string, string>,
 ): Promise<Map<string, string>> {
   const moved = new Map<string, string>()
   if (images === undefined) return moved
@@ -1399,6 +1415,10 @@ export async function uploadImages(
   for (const image of images.list) {
     const { filename, alt } = image
     const data = image.data()
+    if (image.planned && image.planned.digest !== sha256(data))
+      throw new CliError(
+        `The file ${printable(image.name)} changed after validation. Run the import again.`,
+      )
     const answer =
       data.length > 3 * 1024 * 1024 - 8192
         ? await session.putAsset(filename, alt, data)
@@ -1413,7 +1433,7 @@ export async function uploadImages(
     if (answer.asset === undefined) {
       throw new CliError(`could not upload ${printable(image.name)}: Hollware answered no asset.`)
     }
-    if (planned && planned.get(image.key) !== answer.asset.id)
+    if (image.planned && image.planned.id !== answer.asset.id)
       throw new CliError(
         `The uploaded file ${printable(image.name)} differs from the one validated. Check the file and run the import again.`,
       )
