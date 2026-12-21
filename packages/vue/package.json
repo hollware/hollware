@@ -39,8 +39,7 @@
   },
   "dependencies": {
     "@comark/vue": "catalog:",
-    "@hollware/client": "workspace:*",
-    "comark": "catalog:"
+    "@hollware/client": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

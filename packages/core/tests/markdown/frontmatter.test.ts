@@ -274,6 +274,17 @@ describe('the lines of the body', () => {
     expect(lines).toStrictEqual([5, 5, 5, 6])
   })
 
+  it('start after the first line that starts with three dashes, which closes the frontmatter as Comark 0.9 read it, so a stored file reads the same', async () => {
+    const { document, extracted } = await accepted('---\na: 1\n----\n# Hi\n--- x\nb')
+    expect(document.frontmatter).toStrictEqual({ a: 1 })
+    expect(document.nodes).toStrictEqual([
+      ['ul', {}, ['li', {}]],
+      ['h1', { id: 'hi' }, 'Hi'],
+      ['p', {}, '--- x\nb'],
+    ])
+    expect(extracted.headings[0]?.line).toBe(4)
+  })
+
   it('count a body that follows a second block of dashes as the body it is', async () => {
     const { document, extracted } = await accepted('---\na: 1\n---\nb: 2\n---\nbody')
     expect(document.frontmatter).toStrictEqual({ a: 1 })

@@ -77,6 +77,33 @@ describe('the HTML of a document the pipeline wrote', () => {
   })
 })
 
+describe('the HTML of a document Comark 0.9 stored', () => {
+  it('reads as it did until the reparse rebuilds it, which keeps the empty alt that was written', async () => {
+    const stored = documentOf(
+      [
+        ['p', {}, 'Look: ', ['img', { src: '/images/no-alt.png' }]],
+        ['ul', {}, ['li', {}, ['p', {}, 'a'], ['ul', {}, ['li', {}, 'b']]]],
+      ],
+      { title: 'An image without alt' },
+    )
+    expect(await renderHtml(stored)).toBe(
+      [
+        '<p>Look: <img src="/images/no-alt.png"></p>',
+        '<ul>',
+        '  <li>',
+        '    <p>a</p>',
+        '    <ul>',
+        '      <li>b</li>',
+        '    </ul>',
+        '  </li>',
+        '</ul>',
+      ].join('\n'),
+    )
+    const { document } = await accepted(contentFixture('invalid/image-without-alt.md'))
+    expect(await renderHtml(document)).toBe('<p>Look: <img src="/images/no-alt.png" alt=""></p>')
+  })
+})
+
 describe('the HTML of a document that no Markdown wrote', () => {
   it.each([
     ['a script element', [['script', {}, 'alert(1)']], marker('script')],

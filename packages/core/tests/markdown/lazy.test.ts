@@ -43,7 +43,8 @@ describe('the modules of the Markdown pipeline', () => {
       [...text.matchAll(/\bimport\(\s*['"]([^'"]+)['"]\s*\)/g)].map((match) => match[1])
     const byFile = Object.fromEntries(files.map(([name, text]) => [name, dynamic(text)]))
     expect(byFile['parser.ts']).toStrictEqual([
-      'comark',
+      'comark/core',
+      'comark/utils/yaml',
       'comark/plugins/components',
       'comark/plugins/attributes',
       'comark/plugins/task-list',

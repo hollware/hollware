@@ -7,6 +7,7 @@ interface Token {
   nesting: number
   attrs: [string, string][] | null
   map: [number, number] | null
+  hidden: boolean
   content: string
   children: Token[] | null
 }
@@ -127,6 +128,15 @@ function openTail(line: string): string {
   return line.slice(at).trim()
 }
 
+function leadsTightItem(token: Token, previous: Token | undefined): boolean {
+  return (
+    token.type === 'paragraph_open' &&
+    token.hidden &&
+    previous?.type === 'list_item_open' &&
+    previous.map?.[0] === token.map?.[0]
+  )
+}
+
 function rewriteTokens(state: CoreState): void {
   const { tokens } = state
   const leftOut: [string, string, string, string][] = []
@@ -173,7 +183,7 @@ function rewriteTokens(state: CoreState): void {
     } else if (token.map !== null && token.nesting >= 0) {
       const key = OPEN_TOKENS.has(token.type)
         ? OPEN_KEY
-        : LINE_TOKENS.has(token.type)
+        : LINE_TOKENS.has(token.type) && !leadsTightItem(token, tokens[kept - 1])
           ? LINE_KEY
           : undefined
       if (key !== undefined) {
@@ -257,18 +267,36 @@ export interface Parser {
   parseBody(markdown: string): Promise<MarkdownDocument>
 }
 
+const DELIMITER = '---'
+
+function splitWith(
+  parseYaml: (text: string) => unknown,
+): (markdown: string) => { content: string; data: unknown } {
+  return (markdown) => {
+    if (!markdown.startsWith(DELIMITER)) return { content: markdown, data: {} }
+    const close = markdown.indexOf(`\n${DELIMITER}`)
+    if (close === -1) return { content: markdown, data: {} }
+    const carriageReturn = markdown[close - 1] === '\r' ? 1 : 0
+    const text = markdown.slice(DELIMITER.length + 1, close - carriageReturn)
+    if (text === '') return { content: markdown, data: {} }
+    return {
+      content: markdown.slice(close + DELIMITER.length + 1 + carriageReturn),
+      data: parseYaml(text) ?? {},
+    }
+  }
+}
+
 async function createParser(own: ComarkPlugin): Promise<Parser> {
-  const [comark, components, attributes, taskList, alert, linkify] = await Promise.all([
-    import('comark'),
+  const [core, yaml, components, attributes, taskList, alert, linkify] = await Promise.all([
+    import('comark/core'),
+    import('comark/utils/yaml'),
     import('comark/plugins/components'),
     import('comark/plugins/attributes'),
     import('comark/plugins/task-list'),
     import('comark/plugins/alert'),
     import('comark/plugins/linkify'),
   ])
-  const parse = comark.createMarkdownParser({
-    autoClose: false,
-    registerDefaultPlugins: false,
+  const parse = core.createMarkdownParser({
     headingIds: false,
     plugins: [
       components.default(),
@@ -280,7 +308,7 @@ async function createParser(own: ComarkPlugin): Promise<Parser> {
     ],
   })
   return {
-    splitFrontmatter: (markdown) => comark.parseFrontmatter(markdown),
+    splitFrontmatter: splitWith(yaml.parseYaml),
     parseBody: (markdown) => parse(markdown),
   }
 }

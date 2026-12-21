@@ -142,8 +142,8 @@ describe('<HollwareLayout>', () => {
     })
 
     expect(seen).toEqual([
-      { plan: 'pro', key: 0 },
-      { plan: 'pro', 'data-hw-block': 'blk_test', key: 0 },
+      { plan: 'pro', key: '0' },
+      { plan: 'pro', 'data-hw-block': 'blk_test', key: '0' },
     ])
     expect(html).toContain(BOUND_HTML)
   })
