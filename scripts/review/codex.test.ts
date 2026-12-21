@@ -255,5 +255,7 @@ printf '%s' '${JSON.stringify({ is_error: false, structured_output: JSON.parse(A
       response(invalid)
       expect(run).toThrow('Claude gave no structured verdict')
     }
+    writeFileSync(bin, "#!/bin/sh\nprintf 'private output'\n")
+    expect(run).toThrow(/^Claude returned invalid JSON$/)
   })
 })
