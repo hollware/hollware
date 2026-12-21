@@ -306,15 +306,20 @@ function runClaude(job: Job, workdir: string, scratch: string): string {
   )
   if (run.status !== 0)
     throw new Error(
-      'Claude failed to review the commit. Check claude auth status and the installed CLI version.',
+      `Claude review failed (${run.error?.name ?? run.signal ?? run.status}). Check claude auth status and the installed CLI version.`,
     )
-  const response: {
+  let response: {
     is_error?: boolean
     structured_output?: unknown
     modelUsage?: Record<string, unknown>
-  } = JSON.parse(run.stdout)
+  }
+  try {
+    response = JSON.parse(run.stdout)
+  } catch {
+    throw new Error('Claude returned invalid JSON')
+  }
   if (
-    response.is_error !== false ||
+    response?.is_error !== false ||
     !response.structured_output ||
     !Object.hasOwn(response.modelUsage ?? {}, job.model)
   )

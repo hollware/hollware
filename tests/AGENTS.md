@@ -1,20 +1,20 @@
 # Tests
 
-In `tests/`: the guards of the repository's claims, the tests of its CI scripts and fixtures. A package's tests sit by its code.
+Repository guards, CI tests and fixtures live here. Package tests stay beside their code.
 
-- `tests/guards/` holds the guards: pure functions, `check...(input): Violation[]`, of repository facts as arguments, with no exceptions.
-- `tests/conventions/` tests one guard of a repository fact per file, `tests/meta/` one of the docs, tests and guards: on the repository and, in `describe('self-test: ...')`, on bad fixtures, asserting the exact violation.
-- `tests/support/` holds what guards stand on: the file list, readers of JSONC, Markdown, YAML, syntax trees and Vite+ tasks, fixtures.
+- `tests/guards/` exports pure `check...(input): Violation[]` functions without exceptions.
+- `tests/conventions/` checks repository facts. `tests/meta/` checks docs, tests and guards. One guard per file. Test the repository and assert exact violations on bad fixtures in `describe('self-test: ...')`.
+- `tests/support/` supplies fixtures, file lists and readers for JSONC, Markdown, YAML, syntax trees and Vite+ tasks.
 - `tests/ci/` runs the workflows' shell scripts (`tests/ci/AGENTS.md`).
 - `tests/acceptance/`: acceptance by stage (`tests/acceptance/AGENTS.md`).
 - `tests/conformance/`: the MCP conformance suite against `tests/conformance/worker`: runner, token proxy, probes, baselines, profile.
 - `tests/fixtures/` holds the tests' synthetic content (`tests/fixtures/README.md`).
 
-Run the guards with `pnpm exec vp test --project repo`. Prove one can fail with `node scripts/break-line.ts`. After a build, `node scripts/check-bins.ts` runs each bin with `--version`.
+Run `pnpm exec vp test --project repo`. Mutate with `node scripts/break-line.ts`. After a build, `node scripts/check-bins.ts` checks each bin with `--version`.
 
 ## Guards
 
-What each guard binds, one line per file of `tests/conventions/` and `tests/meta/`.
+One line per convention or meta guard.
 
 - `tests/conventions/manifests.test.ts`: packages share one manifest shape and version; `exports`/`bin` point at the source, `publishConfig` at `dist`; apps and templates are private; `tsconfig.base.json` sets `erasableSyntaxOnly`.
 - `tests/conventions/pre-push.test.ts`: pre-push runs `check:local` (changesets, `pnpm audit`), whose commands `ci.yml` (PRs, `main`), `release.yml`, `deploy.yml` verify, with a review before signing. `scripts/review.test.ts` and `scripts/review/codex.test.ts` bind model-specific verdicts and read-only review tools. `scripts/commit-subjects.test.ts`: Conventional Commits.
