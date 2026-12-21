@@ -108,7 +108,7 @@ export interface ModuleSize {
   readonly file: string
   readonly bytes: number
   readonly gzipBytes: number
-  readonly read?: boolean
+  readonly read?: 'published' | 'preview' | undefined
   readonly startup: boolean
   readonly packages: readonly string[]
   readonly sources: readonly string[]
@@ -146,10 +146,33 @@ function readJson(path: string): unknown {
   return JSON.parse(readFileSync(path, 'utf8'))
 }
 
-function sourcesOf(path: string): string[] {
+const READERS = [
+  'rpc/methods',
+  'db/reads',
+  'db/indexed',
+  'ops/read-handlers',
+  'ops/get-entry',
+  'ops/resolve',
+  'ops/describe-site',
+  'ops/list-entries',
+  'ops/search',
+].map((name) => '/server/src/' + name + '.ts')
+const PREVIEW = '/server/src/ops/candidate.ts'
+
+function sourcesOf(path: string, reads: Set<string>): string[] {
   if (!existsSync(`${path}.map`)) return []
   const map = readJson(`${path}.map`)
   const sources = isRecord(map) && Array.isArray(map.sources) ? map.sources : []
+  const contents = isRecord(map) && Array.isArray(map.sourcesContent) ? map.sourcesContent : []
+  for (const [i, source] of sources.entries()) {
+    if (typeof source !== 'string' || !READERS.some((file) => source.endsWith(file))) continue
+    const text: unknown = contents[i]
+    if (typeof text !== 'string')
+      throw new Error(`Missing source text for ${source} in ${path}.map`)
+    for (const [, name] of text.matchAll(/\bimport\(\s*['"](\.[^'"]+\.ts)['"]\s*\)/g)) {
+      if (name) reads.add(resolve(dirname(path), dirname(source), name).split('\\').join('/'))
+    }
+  }
   return sources.filter((source): source is string => typeof source === 'string')
 }
 
@@ -195,18 +218,19 @@ function graphOf(directory: string) {
   }
 }
 
-export function measureBuild(directory: string): Measurement {
+export function measureBuild(directory: string, requireReaders = false): Measurement {
   const config = readJson(join(directory, 'wrangler.json'))
   const main = isRecord(config) && typeof config.main === 'string' ? config.main : undefined
   if (main === undefined) throw new Error(`${directory}/wrangler.json has no "main"`)
   const closure = graphOf(directory)
   const startup = closure([main])
+  const roots = new Set<string>()
   const modules = moduleFiles(directory)
     .sort()
     .map((file): ModuleSize => {
       const path = join(directory, file)
       const content = readFileSync(path)
-      const sources = sourcesOf(path)
+      const sources = sourcesOf(path, roots)
       return {
         file,
         bytes: content.length,
@@ -219,24 +243,32 @@ export function measureBuild(directory: string): Measurement {
   if (!modules.some((module) => module.file === main)) {
     throw new Error(`the main module ${main} is not among the files of ${directory}`)
   }
-  const readers = closure(
-    modules
-      .filter(
-        (m) =>
-          !m.startup &&
-          m.sources.some((source) =>
-            /\/server\/src\/(?:ops\/(?:alternates|fallbacks|layout-read|menu-read|parts|redirects|search|versions|where)|(?:semantic|media)\/cloudflare)\.ts$/.test(
-              source,
-            ),
-          ),
-      )
-      .map((m) => m.file),
-  )
+  if (requireReaders) {
+    for (const file of READERS) {
+      if (!modules.some((m) => m.sources.some((source) => source.endsWith(file))))
+        throw new Error(`Missing RPC reader ${file} in the source maps`)
+    }
+  }
+  const reachable = (preview: boolean) =>
+    closure(
+      modules
+        .filter(
+          (m) =>
+            !m.startup &&
+            m.sources.some((source) => roots.has(source) && source.endsWith(PREVIEW) === preview),
+        )
+        .map((m) => m.file),
+    )
+  const published = reachable(false)
+  const previews = reachable(true)
   const sum = (selected: readonly ModuleSize[]) =>
     selected.reduce((total, module) => total + module.gzipBytes, 0)
   return {
     main,
-    modules: modules.map((m) => ({ ...m, read: readers.has(m.file) })),
+    modules: modules.map((m) => ({
+      ...m,
+      read: published.has(m.file) ? 'published' : previews.has(m.file) ? 'preview' : undefined,
+    })),
     startupGzipBytes: sum(modules.filter((module) => module.startup)),
     totalGzipBytes: sum(modules),
   }
@@ -327,7 +359,15 @@ export function checkBudgets(measurement: Measurement, budgets: Budgets): Violat
   for (const m of measurement.modules) {
     if (!m.read || m.startup) continue
     const heavy =
-      m.packages.find((name) => budgets.lazyPackages.packages.includes(name)) ??
+      m.packages.find(
+        (name) =>
+          budgets.lazyPackages.packages.includes(name) &&
+          !(
+            name === '@cfworker/json-schema' &&
+            m.read === 'preview' &&
+            m.sources.some((s) => s.endsWith(PREVIEW))
+          ),
+      ) ??
       m.sources.find((source) =>
         /\/server\/src\/(?:mcp\/endpoint|ops\/(?:index|publish|create-draft)|db\/writes|http\/gateway|oauth\/grants)\.ts$/.test(
           source,
@@ -631,7 +671,7 @@ export async function main(root: string, argv: readonly string[]): Promise<numbe
   const outDir = mkdtempSync(join(tmpdir(), 'check-budgets-'))
   try {
     const workerDirectory = buildPlayground(root, outDir, env)
-    const measurement = measureBuild(workerDirectory)
+    const measurement = measureBuild(workerDirectory, true)
     const startup = sizesOnly ? null : measureStartup(root, workerDirectory, env)
     const admin = measureAdmin(buildAdmin(root, join(outDir, 'admin'), env))
     const ofWorker = checkRun(measurement, startup, budgets)

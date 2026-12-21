@@ -5,7 +5,8 @@
   Load commands lazily so help and version avoid the MCP client.
 - Never load hollware.config.ts. Use the nearest project Wrangler binary, with inherited
   credentials, never a global Wrangler or npx. Otherwise call Hollware over MCP.
-  See `tests/wrangler.test.ts`, `tests/token.test.ts` and `tests/init.test.ts`. See `tests/boundary.test.ts` and `tests/bin.test.ts`.
+  See `tests/wrangler.test.ts`, `tests/token.test.ts`, `tests/init.test.ts`,
+  `tests/boundary.test.ts` and `tests/bin.test.ts`.
 - Bad arguments raise UsageError. Other actionable failures raise CliError. Print one message
   with the command on stderr and return 1. Let bugs escape except in import and export,
   which use withoutToken while holding credentials.

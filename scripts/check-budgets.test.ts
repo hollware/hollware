@@ -436,6 +436,44 @@ function buildFixture(): void {
 }
 
 describe('measureBuild', () => {
+  it('requires the actual readers in a release build', () => {
+    buildFixture()
+    expect(() => measureBuild(directory, true)).toThrow(
+      'Missing RPC reader /server/src/rpc/methods.ts',
+    )
+  })
+
+  it('allows the schema checker in the preview only while ordinary queries cannot load it', () => {
+    buildFixture()
+    const read = (query: string) => {
+      write(
+        'index.js.map',
+        JSON.stringify({
+          sources: ['/repo/packages/server/src/rpc/methods.ts'],
+          sourcesContent: ["import('../ops/candidate.ts')" + query],
+        }),
+      )
+      write(
+        'assets/lazy.js.map',
+        JSON.stringify({
+          sources: [
+            '/repo/packages/server/src/ops/candidate.ts',
+            '/repo/packages/server/src/ops/where.ts',
+            '/repo/node_modules/@cfworker/json-schema/index.js',
+          ],
+        }),
+      )
+      const budget = {
+        ...BUDGETS,
+        lazyPackages: { ...BUDGETS.lazyPackages, packages: ['@cfworker/json-schema'] },
+        lazySources: { ...BUDGETS.lazySources, files: [] },
+      }
+      return checkBudgets(measureBuild(directory), budget).map((v) => v.rule)
+    }
+    expect(read('')).toEqual([])
+    expect(read("; import('../ops/where.ts')")).toEqual(['read-imports-write'])
+  })
+
   it('finds a write pulled in by a lazy RPC read through its static imports only', () => {
     buildFixture()
     write(
@@ -448,8 +486,15 @@ describe('measureBuild', () => {
       }),
     )
     write(
+      'index.js.map',
+      JSON.stringify({
+        sources: ['/repo/packages/server/src/db/reads.ts'],
+        sourcesContent: ["import('./future-query.ts')"],
+      }),
+    )
+    write(
       'assets/shared.js.map',
-      JSON.stringify({ sources: ['/repo/packages/server/src/ops/parts.ts'] }),
+      JSON.stringify({ sources: ['/repo/packages/server/src/db/future-query.ts'] }),
     )
     write('assets/leaf.js.map', JSON.stringify({ sources: [WRITES] }))
     const found = checkBudgets(measureBuild(directory), BUDGETS)

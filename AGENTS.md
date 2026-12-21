@@ -48,6 +48,7 @@ The hook runs `vp run check:commit` before each commit. Install Chromium once wi
   mask DNS rebinding errors. It resets its local D1 and seeds it with the CLI.
 - A higher budget needs a reason. `scripts/check-budgets.ts` checks source maps for lazyPackages and
   lazySources in startup, fails above startup.ms and reports write costs.
+  It also rejects write handlers in the static imports of lazy RPC reads.
 
 ## Layout
 
