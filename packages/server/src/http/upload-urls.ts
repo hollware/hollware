@@ -8,7 +8,11 @@ import type { GatewayEnv } from './types.ts'
 export interface UploadUrlOptions {
   readonly sites: ReadonlyMap<string, ResolvedSite>
   readonly refresh?: (db: D1Database) => Promise<void>
-  readonly context: (c: Context<GatewayEnv>, site: ResolvedSite, requestId: string) => SharedContext
+  readonly context: (
+    c: Context<GatewayEnv>,
+    site: ResolvedSite,
+    requestId: string,
+  ) => Promise<SharedContext>
 }
 
 const UPLOAD_ID = /^upl_[0-9A-HJKMNP-TV-Z]{26}$/
@@ -43,7 +47,7 @@ export function installUploadUrls(app: Hono<GatewayEnv>, options: UploadUrlOptio
     }
     await options.refresh?.(c.env.DB)
     const site = options.sites.get(key)
-    const context = site === undefined ? null : options.context(c, site, c.get('requestId'))
+    const context = site === undefined ? null : await options.context(c, site, c.get('requestId'))
     const media = context?.media ?? null
     if (site === undefined || context === null || media === null) {
       await body?.cancel()

@@ -1,4 +1,5 @@
-import type { ResolvedSite } from '@hollware/core'
+import { creationOf } from '../structure/compiling.ts'
+import { HollwareError, type ResolvedSite } from '@hollware/core'
 import { analyticsSourcesOf } from '../analytics/env.ts'
 import { grantSecretsOf, membersOf } from '../auth/members.ts'
 import { backupsOf } from '../backup/run.ts'
@@ -55,13 +56,30 @@ function writesOf(limiter: RateLimiter | undefined): WriteLimiter | null {
   return { limit: async (key) => (await limiter.limit({ key })).success }
 }
 
-export function operationContext(
+export async function operationContext(
   deps: OperationContextDeps,
   env: HollwareEnv,
   executionCtx: Pick<ExecutionContext, 'waitUntil'>,
   site: ResolvedSite,
   requestId: string,
-): SharedContext {
+): Promise<SharedContext> {
+  const created = creationOf(site)
+  if (created !== undefined) {
+    const [listed, held] = await Promise.all(
+      [env.DB, siteDb(env, site.key)].map((db) =>
+        db
+          .prepare('SELECT created_at FROM sites WHERE id = ?1')
+          .bind(site.key)
+          .first<string>('created_at'),
+      ),
+    )
+    if (listed !== created || held !== created)
+      throw new HollwareError(
+        'unavailable',
+        'The site and its content have different creation dates.',
+        'Restore the matching site and content together.',
+      )
+  }
   const { clock, log } = deps
   return {
     site,

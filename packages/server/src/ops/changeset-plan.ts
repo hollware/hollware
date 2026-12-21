@@ -121,14 +121,28 @@ export async function referrersIn(context: OperationContext, changeset: string, 
     const held = byId.get(row.entry.id)
     if (!held) byId.set(row.entry.id, row)
     else {
-      const errors = [...held.verdict.errors, ...row.verdict.errors]
+      const union = (a: typeof held.verdict.errors, b: typeof held.verdict.errors) => [
+        ...a,
+        ...b.filter(
+          (item) =>
+            !a.some(
+              (other) =>
+                item.contract === other.contract &&
+                item.path === other.path &&
+                (item.params?.['href'] !== undefined
+                  ? item.params['href'] === other.params?.['href']
+                  : item.message === other.message),
+            ),
+        ),
+      ]
+      const errors = union(held.verdict.errors, row.verdict.errors)
       byId.set(row.entry.id, {
         ...held,
         verdict: {
           ...held.verdict,
           ok: errors.length === 0,
           errors,
-          warnings: [...held.verdict.warnings, ...row.verdict.warnings],
+          warnings: union(held.verdict.warnings, row.verdict.warnings),
         },
       })
     }

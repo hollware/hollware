@@ -597,6 +597,7 @@ export const outbox = sqliteTable(
     sentAt: text('sent_at'),
     abandonedAt: text('abandoned_at'),
     ...timestamps(),
+    abandon: integer('abandon', { mode: 'boolean' }).notNull().default(false),
     generation: integer('generation').notNull().default(0),
     state: text('state', { enum: ['pending', 'queued', 'delivered', 'abandoned'] })
       .notNull()

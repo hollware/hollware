@@ -1020,8 +1020,12 @@ describe('the consumer of the events Queue', () => {
     expect(outcome).toEqual({
       sent: [],
       verdicts: [`ack ${id}`, `ack ${id}`],
-      again: [{ body: { site, id, abandon: true }, delaySeconds: 60 }],
+      again: [],
     })
+    await consumed(worker, [{ site, id }], {}, async () => undefined)
+    expect(await unsentEvents(connect(routed(env.DB, site)), site, NOW)).toEqual([
+      { id, generation: 1, abandon: true },
+    ])
   })
 
   it('defers the events of a site whose version it cannot read before one of them, and delivers the others', async () => {

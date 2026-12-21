@@ -89,7 +89,7 @@ export function installAssetUpload(app: Hono<GatewayEnv>, options: AssetUploadOp
         return insufficientScope(uploadAssetSpec.scopes, options.metadataUrl(c))
       }
       const context: OperationContext = {
-        ...options.context(c, site, requestId),
+        ...(await options.context(c, site, requestId)),
         principal,
         view: 'head',
         client: CLIENT,

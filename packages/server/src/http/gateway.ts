@@ -261,7 +261,7 @@ export function createGateway(options: GatewayOptions): Gateway {
         requestId,
         resourceMetadataUrl: oauth(c.env.HOLLWARE_PUBLIC_URL).metadataUrls[resource],
         ...(resource === 'editorial' ? { profile: 'editorial' as const } : {}),
-        context: contextOf(c, site, requestId),
+        context: await contextOf(c, site, requestId),
         ...(principal.kind === 'read'
           ? {}
           : {

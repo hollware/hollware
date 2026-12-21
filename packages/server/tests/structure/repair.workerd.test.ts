@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vitest'
 
+import { mirror } from '../../src/structure/store.ts'
 import { siteDb } from '../../src/site/content.ts'
 import { repairDefinition } from '../../src/structure/repair.ts'
 import { seedSite } from '../support/sites.ts'
@@ -65,6 +66,25 @@ it('never repairs a recreated site from an older store with a higher version', a
   expect([await listed(), await history(), await events()]).toEqual([
     { version: 6, definition: LISTED, deleted_at: null },
     [],
+    [],
+  ])
+})
+
+it('rejects a mirror already read before a site was recreated without recording it', async () => {
+  const { site, listed, history } = await behind()
+  const at = AT.toISOString()
+  await expect(
+    mirror(
+      env.DB,
+      site,
+      null,
+      at,
+      { createdAt: 'another-creation', version: 7, definition: LIVE, deletedAt: null },
+      { id: 'sit_replaced', at, before: LISTED, after: LIVE },
+    ),
+  ).rejects.toThrow('not recorded')
+  expect([await listed(), await history()]).toEqual([
+    { version: 6, definition: LISTED, deleted_at: null },
     [],
   ])
 })

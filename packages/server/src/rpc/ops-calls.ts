@@ -129,7 +129,7 @@ export function opsCalls(deps: OpsDeps): OpsCalls {
     const site = siteOf(principal)
     const audit = auditOf(env, principal, requestId)(CLIENT)
     const context: OperationContext = {
-      ...operationContext(deps, env, ctx, site, requestId),
+      ...(await operationContext(deps, env, ctx, site, requestId)),
       principal,
       view: 'head',
       client: CLIENT,
@@ -172,7 +172,7 @@ export function opsCalls(deps: OpsDeps): OpsCalls {
         ...(new URL(request.url).pathname === '/mcp/editorial'
           ? { profile: 'editorial' as const }
           : {}),
-        context: operationContext(deps, env, ctx, siteOf(principal), requestId),
+        context: await operationContext(deps, env, ctx, siteOf(principal), requestId),
         audit: {
           log: auditOf(env, principal, requestId),
           defer: (work) => {
