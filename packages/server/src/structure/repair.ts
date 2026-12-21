@@ -11,15 +11,24 @@ export const BEHIND = `SELECT version, definition, deleted_at, created_at FROM s
       AND (state = 'running' OR mirror_next_at IS NOT NULL))`
 
 export async function holdsSite(
+  db: D1Like,
   content: D1Like,
   site: string,
   version: number,
   createdAt?: string,
 ): Promise<boolean> {
-  const held = await content
-    .prepare('SELECT version,created_at FROM sites WHERE id = ?1')
-    .bind(site)
-    .first<{ version: number; created_at: string }>()
+  const [current, held] = await Promise.all([
+    createdAt === undefined ? null : listedSite(db, site),
+    content
+      .prepare('SELECT version,created_at FROM sites WHERE id = ?1')
+      .bind(site)
+      .first<{ version: number; created_at: string }>(),
+  ])
+  if (
+    createdAt !== undefined &&
+    (!current?.served || current.created_at !== createdAt || current.version > version)
+  )
+    return false
   return (
     held === null ||
     (held.version <= version && (createdAt === undefined || held.created_at === createdAt))
@@ -29,10 +38,10 @@ export async function holdsSite(
 export async function listedSite(d1: D1Like, site: string) {
   return d1
     .prepare(
-      'SELECT version, (definition IS NOT NULL AND deleted_at IS NULL) AS served FROM sites WHERE id = ?1',
+      'SELECT version, created_at, (definition IS NOT NULL AND deleted_at IS NULL) AS served FROM sites WHERE id = ?1',
     )
     .bind(site)
-    .first<{ version: number; served: number }>()
+    .first<{ version: number; created_at: string; served: number }>()
 }
 
 interface Held {

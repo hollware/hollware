@@ -47,7 +47,13 @@ export function installUploadUrls(app: Hono<GatewayEnv>, options: UploadUrlOptio
     }
     await options.refresh?.(c.env.DB)
     const site = options.sites.get(key)
-    const context = site === undefined ? null : await options.context(c, site, c.get('requestId'))
+    const context =
+      site === undefined
+        ? null
+        : await options.context(c, site, c.get('requestId')).catch(async (error: unknown) => {
+            await body?.cancel()
+            throw error
+          })
     const media = context?.media ?? null
     if (site === undefined || context === null || media === null) {
       await body?.cancel()

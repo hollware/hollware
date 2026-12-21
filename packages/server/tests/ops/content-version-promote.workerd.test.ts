@@ -1256,6 +1256,45 @@ describe('a ChangeSet that promotes a content version', () => {
     expect(moved.outcome).toBe('invalid')
   })
 
+  it.each(['private', 'public'] as const)(
+    'checks a republished guide after its twin disappears with a %s source',
+    async (visibility) => {
+      const { world } = await copyWithSibling(visibility)
+      const get = async (slug: string) =>
+        (await world.writer().getEntry({ collection: 'notes@3', locale: 'en', slug })).entry
+      const guide = await get('guide')
+      const naming = await get('naming')
+      const edit = await world.writer().updateDraft({
+        id: guide?.id ?? '',
+        version: guide?.version ?? 0,
+        markdown: '---\ntitle: Edited\n---\n\nRead [naming](/notes/2.x/naming/).\n',
+      })
+      const asked = await world.writer().requestReview({
+        id: guide?.id ?? '',
+        version: edit.entry?.version ?? 0,
+        unpublish: [{ id: naming?.id ?? '', version: naming?.version ?? 0 }],
+      })
+      expect([edit.outcome, asked.outcome]).toEqual([
+        'saved',
+        visibility === 'public' ? 'pending_review' : 'blocked',
+      ])
+    },
+  )
+
+  it('checks incoming links when the retiring default and its replacement swap visibility', async () => {
+    const world = await setUp()
+    await linking(world, '/docs/only-old/')
+    const docs = { collection: 'docs', contentVersion: '2.x' }
+    await world.approver().updateContentVersion({ ...docs, visibility: 'private' })
+    const changeset = (await world.writer().createChangeset({ title: 'Swap' })).changeset.id
+    await world.writer().updateContentVersion({ ...docs, visibility: 'public', changeset })
+    await world.writer().setContentVersionAlias({ ...docs, alias: 'stable', changeset })
+    await world
+      .writer()
+      .updateContentVersion({ ...docs, contentVersion: '1.x', visibility: 'private', changeset })
+    expect((await goLive(world, changeset)).outcome).toBe('blocked')
+  })
+
   it('protects a staged guide losing the published twin that rewrites a private link', async () => {
     const { world } = await copyWithSibling('private')
     const id = (await world.writer().createChangeset({ title: 'Hide twin' })).changeset.id
