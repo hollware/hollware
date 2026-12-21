@@ -16,7 +16,7 @@ catalog:
   '@changesets/cli': 3.2.0
   '@cloudflare/vite-plugin': 1.72.3
   '@cloudflare/vitest-plugin': 1.13.0
-  '@cloudflare/workers-oauth-provider': 1.4.2
+  '@cloudflare/workers-oauth-provider': 1.5.0
   '@codemirror/commands': 6.11.2
   '@codemirror/lang-markdown': 6.5.3
   '@codemirror/language': 6.13.1
