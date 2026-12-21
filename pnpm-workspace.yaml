@@ -33,9 +33,9 @@ catalog:
   '@iconify/vue': 5.0.6
   '@levischuck/tiny-cbor': 0.4.2
   '@lezer/highlight': 1.2.5
-  '@modelcontextprotocol/client': 2.4.0
+  '@modelcontextprotocol/client': 2.6.0
   '@modelcontextprotocol/conformance': 0.2.0
-  '@modelcontextprotocol/server': 2.4.0
+  '@modelcontextprotocol/server': 2.6.0
   '@nuxt/kit': 4.7.1
   '@nuxt/ui': 4.12.0
   '@pinia/colada': 2.0.3
