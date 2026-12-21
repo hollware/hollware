@@ -92,6 +92,11 @@ export function plannedReading<Context extends Reading>(
     ...context,
     store: {
       ...store,
+      linkedPages: (site, query) =>
+        store.linkedPages(
+          site,
+          plan.arriving?.size ? { ...query, publishing: [...plan.arriving.keys()] } : query,
+        ),
       findEntryById: async (site, id, view) =>
         plan.arriving?.get(id) ?? store.findEntryById(site, id, view),
       findEntry: async (site, ref, view) => {

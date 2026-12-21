@@ -1,5 +1,5 @@
 import { creationOf } from '../structure/compiling.ts'
-import { HollwareError, type ResolvedSite } from '@hollware/core'
+import type { ResolvedSite } from '@hollware/core'
 import { analyticsSourcesOf } from '../analytics/env.ts'
 import { grantSecretsOf, membersOf } from '../auth/members.ts'
 import { backupsOf } from '../backup/run.ts'
@@ -13,7 +13,7 @@ import type { Clock, Structure, WriteLimiter } from '../ports.ts'
 import { previewGrantsOf } from '../preview/grants.ts'
 import { semanticOfEnv } from '../semantic/cloudflare.ts'
 import { newWebhookSecret, seal } from '../structure/seal.ts'
-import { createSecretStore, createStructureStore } from '../structure/store.ts'
+import { matchingSite, createSecretStore, createStructureStore } from '../structure/store.ts'
 import type { EnqueueFailedLog } from './types.ts'
 
 export interface OperationContextDeps {
@@ -64,22 +64,7 @@ export async function operationContext(
   requestId: string,
 ): Promise<SharedContext> {
   const created = creationOf(site)
-  if (created !== undefined) {
-    const [listed, held] = await Promise.all(
-      [env.DB, siteDb(env, site.key)].map((db) =>
-        db
-          .prepare('SELECT created_at FROM sites WHERE id = ?1')
-          .bind(site.key)
-          .first<string>('created_at'),
-      ),
-    )
-    if (listed !== created || held !== created)
-      throw new HollwareError(
-        'unavailable',
-        'The site and its content have different creation dates.',
-        'Restore the matching site and content together.',
-      )
-  }
+  if (created !== undefined) await matchingSite(env.DB, siteDb(env, site.key), site.key, created)
   const { clock, log } = deps
   return {
     site,

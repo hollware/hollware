@@ -158,6 +158,8 @@ function without(context: Reading, ids: ReadonlySet<string>): Reading {
     ...context,
     store: {
       ...store,
+      linkedPages: (site, query) =>
+        store.linkedPages(site, ids.size ? { ...query, retiring: [...ids] } : query),
       findEntry: async (...args) => shown(await store.findEntry(...args)),
       findEntryById: async (...args) => shown(await store.findEntryById(...args)),
       listEntries: async (...args) => {
@@ -442,9 +444,18 @@ async function fieldBreaks(
   )
 }
 
-async function referrersOf(context: OperationContext, found: Found, view: View = 'published') {
+async function referrersOf(
+  context: OperationContext,
+  found: Found,
+  view: View = 'published',
+  arriving?: WritePlan['arriving'],
+) {
   if (found.size === 0) return []
-  const views = await context.store.findSummaries(context.site.key, [...found.keys()], view)
+  const keys = [...found.keys()].filter((id) => !arriving?.has(id))
+  const views = [
+    ...(keys.length ? await context.store.findSummaries(context.site.key, keys, view) : []),
+    ...[...(arriving?.values() ?? [])].filter(({ entry }) => found.has(entry.id)),
+  ]
   const summary = (await import('./review-target.ts')).underReviewGrant(context)
     ? publishedSummary
     : entrySummary
@@ -494,7 +505,7 @@ export async function brokenReferrers(
   ) {
     await openedBreaks(context, plan, lookup, found, new Set(gone.map(({ id }) => id)))
   }
-  return referrersOf(context, found, plan.arriving ? 'head' : plan.view)
+  return referrersOf(context, found, plan.view, plan.arriving)
 }
 
 export function unwritten(was: ResolvedSite, site: ResolvedSite): WritePlan {
@@ -666,7 +677,9 @@ async function openedBreaks(
       cursor = page.nextCursor
     } while (cursor !== null)
   }
-  const moved = opened.some(({ name }) => servedIn(plan.was, name) !== null)
+  const moved = [...new Set([...plan.was.families.keys(), ...context.site.families.keys()])].some(
+    (family) => stableOf(plan.was, family) !== stableOf(context.site, family),
+  )
   const linking = linksOf(context.site.collections.values())
   if (linking.size === 0) return
   const collections = moved

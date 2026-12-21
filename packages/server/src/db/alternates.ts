@@ -87,17 +87,18 @@ export async function linkedPages(
     ),
     eq(entries.collection, query.collection),
   )
+  const visible = (page: typeof entries | typeof source) =>
+    and(
+      query.publishing?.length
+        ? sql`(${page.status}='published' or ${oneOf(page.id, query.publishing)})`
+        : sql`${page.status}='published'`,
+      query.retiring?.length ? sql`not ${oneOf(page.id, query.retiring)}` : undefined,
+      isNull(page.changesetId),
+      isNull(page.deletedAt),
+    )
   const found =
     staged === undefined
-      ? await rows.where(
-          and(
-            matching,
-            sql`${source.status}='published'`,
-            isNull(source.changesetId),
-            sql`${entries.status}='published'`,
-            isNull(entries.changesetId),
-          ),
-        )
+      ? await rows.where(and(matching, visible(source), visible(entries)))
       : await rows
           .leftJoin(
             item,

@@ -184,6 +184,7 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
           const one = sites.get(site.key)
           if (one === undefined) return null
           const held = await holdsSite(
+            env.DB,
             content,
             site.key,
             definitionVersionOf(one) ?? 0,
@@ -392,6 +393,7 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
         if (site === undefined) return (await listedSite(env.DB, key)) === null ? null : 'wait'
         const holds = async () => {
           const held = await holdsSite(
+            env.DB,
             siteDb(env, key),
             key,
             definitionVersionOf(site) ?? 0,

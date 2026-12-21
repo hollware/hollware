@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vitest'
 
-import { mirror } from '../../src/structure/store.ts'
+import { createStructureStore, mirror } from '../../src/structure/store.ts'
 import { siteDb } from '../../src/site/content.ts'
 import { repairDefinition } from '../../src/structure/repair.ts'
 import { seedSite } from '../support/sites.ts'
@@ -58,6 +58,26 @@ async function behind(trashed: string | null = null) {
     ).results.map(({ payload }) => JSON.parse(payload).cacheTags)
   return { site, content, listed, history, events }
 }
+
+it.each(['trash', 'restore'] as const)(
+  'refuses to %s the store of an earlier site',
+  async (action) => {
+    const deleted = action === 'trash' ? null : BEFORE
+    const { site, content } = await behind(deleted)
+    await env.DB.prepare("UPDATE sites SET created_at='2030-01-01' WHERE id=?1").bind(site).run()
+    const store = createStructureStore(
+      env.DB,
+      () => AT,
+      () => content,
+    )
+    await expect(store[action](site, { userId: 'other', meta: null })).rejects.toMatchObject({
+      code: 'unavailable',
+    })
+    expect(
+      await content.prepare('SELECT version,deleted_at FROM sites WHERE id=?1').bind(site).first(),
+    ).toEqual({ version: 7, deleted_at: deleted })
+  },
+)
 
 it('never repairs a recreated site from an older store with a higher version', async () => {
   const { site, content, listed, history, events } = await behind()

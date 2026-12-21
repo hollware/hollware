@@ -1,5 +1,5 @@
 import { isGuardFailure, unreachableRefusal } from '../db/errors.ts'
-import { FORMER_PERSON, newId } from '@hollware/core'
+import { FORMER_PERSON, HollwareError, newId } from '@hollware/core'
 import type { D1Like } from '../db/d1.ts'
 import type { StructureActor, StructureStore } from '../ports.ts'
 
@@ -138,6 +138,30 @@ export async function mirror(
   await heldChange(db, site, committed.version, change)
 }
 
+export async function matchingSite(db: D1Like, content: D1Like, site: string, expected?: string) {
+  const [listed, held] = await Promise.all(
+    [db, content].map((store) =>
+      store
+        .prepare('SELECT created_at,deleted_at FROM sites WHERE id = ?1')
+        .bind(site)
+        .first<{ created_at: string; deleted_at: string | null }>(),
+    ),
+  )
+  if (
+    !listed ||
+    !held ||
+    listed.created_at !== held.created_at ||
+    (expected !== undefined &&
+      (listed.created_at !== expected || listed.deleted_at !== null || held.deleted_at !== null))
+  )
+    throw new HollwareError(
+      'unavailable',
+      'The site and its content do not match.',
+      'Restore the matching site and content together.',
+    )
+  return listed.created_at
+}
+
 export function createStructureStore(
   db: D1Like,
   now: () => Date,
@@ -273,13 +297,14 @@ export function createStructureStore(
 
     async trash(site, actor) {
       const content = contentOf(site)
+      const created = await matchingSite(db, content, site)
       const at = now().toISOString()
       await fencePurge(db, site, at)
       const moved = await content
         .prepare(
-          'UPDATE sites SET deleted_at = ?1, version = version + 1, updated_at = ?1 WHERE id = ?2 AND deleted_at IS NULL AND definition IS NOT NULL RETURNING version, definition,created_at',
+          'UPDATE sites SET deleted_at = ?1, version = version + 1, updated_at = ?1 WHERE id = ?2 AND created_at=?3 AND deleted_at IS NULL AND definition IS NOT NULL RETURNING version, definition,created_at',
         )
-        .bind(at, site)
+        .bind(at, site, created)
         .first<{ version: number; definition: string | null; created_at: string }>()
       if (moved === null) return false
       await mirror(
@@ -300,12 +325,13 @@ export function createStructureStore(
 
     async restore(site, actor) {
       const content = contentOf(site)
+      const created = await matchingSite(db, content, site)
       const at = now().toISOString()
       const moved = await content
         .prepare(
-          'UPDATE sites SET deleted_at = NULL, version = version + 1, updated_at = ?1 WHERE id = ?2 AND deleted_at IS NOT NULL RETURNING version, definition,created_at',
+          'UPDATE sites SET deleted_at = NULL, version = version + 1, updated_at = ?1 WHERE id = ?2 AND created_at=?3 AND deleted_at IS NOT NULL RETURNING version, definition,created_at',
         )
-        .bind(at, site)
+        .bind(at, site, created)
         .first<{ version: number; definition: string | null; created_at: string }>()
       if (moved === null) return false
       await mirror(
@@ -345,6 +371,7 @@ export function createStructureStore(
 
     async counts(site) {
       const content = contentOf(site)
+      await matchingSite(db, content, site)
       const [collections, locales] = await content.batch<{ key: string; n: number }>([
         content
           .prepare(
