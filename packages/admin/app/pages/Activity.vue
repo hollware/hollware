@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { TableColumn } from '@nuxt/ui'
+import type { DataColumn } from '../lib/data-table.ts'
 import { AUDIT_ACTIONS } from '@hollware/core'
 import { useToast } from '@nuxt/ui/composables'
 import { useInfiniteQuery, useQuery } from '@pinia/colada'
@@ -26,7 +26,7 @@ const PAGE = 50
 
 const m = useMessages()
 const toast = useToast()
-const columns = computed<TableColumn<Row>[]>(() => [
+const columns = computed<DataColumn<Row>[]>(() => [
   { accessorKey: 'at', header: m.value.activity.columns.when },
   { id: 'who', header: m.value.activity.columns.who },
   { id: 'action', header: m.value.activity.columns.action },

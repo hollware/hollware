@@ -124,5 +124,4 @@ same change. Register guards in `tests/AGENTS.md`. Never weaken or delete one to
 4. Read the changelogs of anything 0.x or pre-release before committing, and
    record notable changes in the commit message.
 5. Held (see git log): `@cloudflare/vite-plugin` 1 and `@astrojs/cloudflare` 14
-   (v2 drops Wrangler configuration), `@nuxt/ui` 4.12.0, h3 1 (Nitro 2's),
-   `@tanstack/vue-table` 8.
+   (v2 drops Wrangler configuration), h3 1 (Nitro 2's).

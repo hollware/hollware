@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { TableColumn } from '@nuxt/ui'
+import type { DataColumn } from '../lib/data-table.ts'
 import DataTable from '../components/DataTable.vue'
 import Page from '../components/Page.vue'
 import { sortable } from '../lib/columns.ts'
@@ -34,7 +34,7 @@ const rows = computed<Row[]>(() =>
     path: Object.values(collection.routes)[0] ?? '',
   })),
 )
-const columns = computed<TableColumn<Row>[]>(() => [
+const columns = computed<DataColumn<Row>[]>(() => [
   { accessorKey: 'name', header: sortable(m.value.collections.columns.name) },
   { accessorKey: 'fields', header: sortable(m.value.collections.columns.fields) },
   { accessorKey: 'rules', header: sortable(m.value.collections.columns.rules) },

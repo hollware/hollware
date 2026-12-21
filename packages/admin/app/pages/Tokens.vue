@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { TableColumn } from '@nuxt/ui'
+import type { DataColumn } from '../lib/data-table.ts'
 import DataTable from '../components/DataTable.vue'
 import Page from '../components/Page.vue'
 import { sortable } from '../lib/columns.ts'
@@ -32,7 +32,7 @@ type Token = {
 }
 
 const m = useMessages()
-const columns = computed<TableColumn<Token>[]>(() => [
+const columns = computed<DataColumn<Token>[]>(() => [
   { accessorKey: 'label', header: sortable(m.value.tokens.columns.label) },
   { accessorKey: 'kind', header: sortable(m.value.tokens.columns.kind) },
   { accessorKey: 'user', header: sortable(m.value.tokens.columns.person) },

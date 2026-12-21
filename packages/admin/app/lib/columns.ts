@@ -1,10 +1,10 @@
 import UButton from '@nuxt/ui/components/Button.vue'
-import type { Column } from '@tanstack/vue-table'
 import { h } from 'vue'
 import { useMessages } from '../i18n/index.ts'
+import type { DataColumnOf } from './data-table.ts'
 
-export function sortable<Row>(label: string) {
-  return ({ column }: { column: Column<Row> }) => {
+export function sortable<Row extends Record<string, unknown>>(label: string) {
+  return ({ column }: { column: DataColumnOf<Row> }) => {
     const sorted = column.getIsSorted()
     return h(UButton, {
       color: 'neutral',
