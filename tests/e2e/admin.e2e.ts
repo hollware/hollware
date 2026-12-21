@@ -63,15 +63,22 @@ test('AC-0.3-3: the owner writes a post in the editor and publishes it', async (
 })
 
 test('the owner reads the history of an entry and goes back to an earlier version', async () => {
+  const entry = '**/v1/ops/get_entry'
+  const initial = owner.waitForResponse(entry)
   await owner.goto('/admin/entries/blog/en/hello-world')
   await expect(owner.getByRole('heading', { name: 'Hello world', level: 1 })).toBeVisible()
   await expect(owner).toHaveTitle('Hello world · playground · Hollware')
+  const before = await (await initial).json()
   await writeMarkdown(owner, post('Hello again', 'hello-world'))
+  await owner.route(entry, (route) => route.fulfill({ json: before }), { times: 1 })
+  const stale = owner.waitForResponse(entry)
   await saveNow(owner)
+  await (await stale).finished()
   await owner.getByRole('tab', { name: 'History' }).click()
   const history = owner.getByRole('list', { name: 'History of the entry' })
   await expect(history.getByRole('button').first()).toContainText('Latest')
   await expect(history.getByRole('button').first()).toContainText('Hello again')
+  await expect(owner.getByRole('heading', { name: 'Hello again', level: 1 })).toBeVisible()
   await history
     .getByRole('button', { name: /Hello world/ })
     .first()

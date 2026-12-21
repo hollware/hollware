@@ -338,6 +338,7 @@ function follow(read: Output<'get_entry'> | undefined) {
     void show(read)
     return
   }
+  if (read.entry.version < current.version) return
   if (read.entry.version === current.version) {
     entry.value = { ...read.entry, markdown: current.markdown }
     related.value = read.related ?? []
