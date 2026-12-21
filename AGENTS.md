@@ -124,4 +124,5 @@ same change. Register guards in `tests/AGENTS.md`. Never weaken or delete one to
 4. Read the changelogs of anything 0.x or pre-release before committing, and
    record notable changes in the commit message.
 5. Held (see git log): `@cloudflare/vite-plugin` 1 and `@astrojs/cloudflare` 14
-   (v2 drops Wrangler configuration), h3 1 (Nitro 2's).
+   (v2 drops Wrangler configuration), h3 1 (Nitro 2's). `devframe` is overridden away: only the
+   fonts devtools load it, and it brings h3 2.
