@@ -292,7 +292,11 @@ async function approved(world: World, id: string) {
   return seen.generation
 }
 
-async function versionedNotes(world: World, visibility: 'private' | 'unlisted' | 'public') {
+async function versionedNotes(
+  world: World,
+  visibility: 'private' | 'unlisted' | 'public',
+  severity: 'error' | 'warning' = 'error',
+) {
   const structure = await handlers.get_structure({}, world.context())
   const docs = structure.definition.contentVersions?.['docs']
   const plain = structure.definition.collections['notes']
@@ -300,10 +304,7 @@ async function versionedNotes(world: World, visibility: 'private' | 'unlisted' |
   const notes = {
     ...plain,
     routes: { en: '/notes/:contentVersion/:slug/' },
-    rules: [
-      ...(plain.rules ?? []),
-      { rule: 'internal-links-resolve', severity: 'error' as const, params: {} },
-    ],
+    rules: [...(plain.rules ?? []), { rule: 'internal-links-resolve', severity, params: {} }],
   }
   const first = docs.versions['docs']
   const second = docs.versions['docs@2']
@@ -1280,6 +1281,67 @@ describe('a ChangeSet that promotes a content version', () => {
       ])
     },
   )
+
+  async function defaultGuide(severity: 'error' | 'warning') {
+    const world = await setUp()
+    await versionedNotes(world, 'private', severity)
+    const page = await world.writer().createDraft({
+      collection: 'notes',
+      locale: 'en',
+      slug: 'guide',
+      markdown: '---\ntitle: Guide\n---\n\nRead [naming](/notes/2.x/naming/).\n',
+    })
+    return { world, input: { id: page.entry?.id ?? '', version: page.entry?.version ?? 0 } }
+  }
+
+  it('blocks a default edition linking directly to a private page', async () => {
+    const { world, input } = await defaultGuide('error')
+    expect((await world.writer().publish(input)).outcome).toBe('blocked')
+  })
+
+  it('carries acknowledged reader warnings into the scheduled publication', async () => {
+    const { world, input } = await defaultGuide('warning')
+    const schedule = { ...input, publishAt: new Date(NOW.getTime() + 3600000).toISOString() }
+    const asked = await world.writer().publish(schedule)
+    expect(asked.outcome).toBe('needs_acknowledgement')
+    const acknowledgeWarnings =
+      asked.verdict?.warnings.map(({ contract, path }) => ({ contract, path })) ?? []
+    const saved = await world.writer().publish({ ...schedule, acknowledgeWarnings })
+    expect([saved.outcome, saved.verdict?.warnings]).toEqual(['scheduled', asked.verdict?.warnings])
+    const job = await siteSql(world.key)
+      .prepare('SELECT acknowledged FROM schedules WHERE entry_id=?1')
+      .bind(input.id)
+      .first<string>('acknowledged')
+    expect(JSON.parse(job ?? '[]')).toEqual(acknowledgeWarnings)
+  })
+
+  it('rechecks the rendered link when its twin retires just before publication', async () => {
+    const { world } = await copyWithSibling('private')
+    const read = async (slug: string) =>
+      (await world.writer().getEntry({ collection: 'notes@3', locale: 'en', slug })).entry
+    const twin = await read('naming')
+    await world.writer().unpublish({ id: (await read('guide'))?.id ?? '' })
+    const guide = await read('guide')
+    const context = world.context()
+    let first = true
+    const writer = agent({
+      ...context,
+      store: {
+        ...context.store,
+        publishGroup: async (...args) => {
+          if (first) {
+            first = false
+            expect((await world.writer().unpublish({ id: twin?.id ?? '' })).outcome).toBe(
+              'unpublished',
+            )
+          }
+          return context.store.publishGroup(...args)
+        },
+      },
+    })
+    const result = await writer.publish({ id: guide?.id ?? '', version: guide?.version ?? 0 })
+    expect([first, result.outcome]).toEqual([false, 'blocked'])
+  })
 
   it('checks a review of a copy even when no page is leaving', async () => {
     const { world } = await copyWithSibling('private')

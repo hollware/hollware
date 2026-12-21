@@ -58,6 +58,7 @@ import {
   revisions,
   revisionTags,
   sites,
+  unpublishes,
 } from './site-schema.ts'
 import { oneOf } from './lists.ts'
 
@@ -1049,4 +1050,46 @@ export async function listRedirects(
     ...row,
     served: served.has(placeOf({ ...row, path: row.fromSlugPath })),
   }))
+}
+
+async function unpublishOf(db: Db, site: string, entryId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ at: unpublishes.unpublishAt })
+    .from(unpublishes)
+    .where(and(eq(unpublishes.siteId, site), eq(unpublishes.entryId, entryId)))
+  return row?.at ?? null
+}
+
+export function publishedQueries(
+  database: Db,
+): Pick<
+  ContentStore,
+  | 'alternatesOf'
+  | 'menuTargets'
+  | 'blocksOf'
+  | 'linkedPages'
+  | 'translationStates'
+  | 'unitsOf'
+  | 'unpublishOf'
+> {
+  return {
+    alternatesOf: async (site, query) =>
+      (await import('./alternates.ts')).alternatesOf(database, site, query),
+    menuTargets: async (site, query, view) =>
+      (await import('./menu-targets.ts')).menuTargets(database, site, query, view),
+    blocksOf: async (site, revisionId) =>
+      (await import('./block-reads.ts')).blocksOf(database, site, revisionId),
+    linkedPages: async (site, query) =>
+      (await import('./alternates.ts')).linkedPages(database, site, query),
+    translationStates: async (site, revisionIds, against) =>
+      (await import('./translation-states.ts')).translationStates(
+        database,
+        site,
+        revisionIds,
+        against,
+      ),
+    unitsOf: async (site, revisionId) =>
+      (await import('./revision-reads.ts')).unitsOf(database, site, revisionId),
+    unpublishOf: (site, entryId) => unpublishOf(database, site, entryId),
+  }
 }

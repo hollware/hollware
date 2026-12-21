@@ -637,6 +637,17 @@ describe('hollware import --changeset', () => {
     expect(stub.entries.get('blog/en/fresh')?.bornIn).toBe(CHANGESET)
   })
 
+  it('rejects another owner of the exported path before writing either entry', async () => {
+    const stub = await site()
+    const dir = await exported(stub)
+    const guide = stub.entries.get('blog/en/guide')
+    if (guide) stub.entries.set('blog/en/guide', { ...guide, id: id(944) })
+    edit(dir, 'blog/en/guide.md', EDITED)
+    const from = stub.calls.length
+    const result = await importOf(dir, stub.url)
+    expect([result.code, writes(stub, from)]).toEqual([1, []])
+  })
+
   it('writes the revision of the ChangeSet into _export.json: a second import into it writes on it, one into the site is in conflict', async () => {
     const stub = await site({ changesets: [changesetOf('open')] })
     const dir = await exported(stub)
@@ -659,8 +670,9 @@ describe('hollware import --changeset', () => {
     })
     edit(dir, 'blog/en/guide.md', `${AGAIN}More.\n`)
 
+    const before = stub.calls.length
     const outside = await importOf(dir, stub.url)
-
+    expect(writes(stub, before)).toEqual([])
     expect(outside.code).toBe(1)
     expect(outside.out).toContain(
       'conflict   blog/en/guide  the site is at version 2, and the export was of version 4',
