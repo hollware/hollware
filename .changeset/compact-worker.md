@@ -2,4 +2,4 @@
 'create-hollware': patch
 ---
 
-Merge more lazy modules that load together. Existing projects can copy the 262144 value of `entriesAwareMergeThreshold` from the starter into their Vite configuration.
+Keep RPC reads separate from write handlers and merge small lazy chunks to reduce the Worker upload. Existing projects can copy the starter's `build` configuration into Vite.

@@ -87,7 +87,10 @@ describe('commands in AGENTS.md', () => {
     it('requires the root to list a task even when a package cites it', () => {
       expect(
         checkTaskList(
-          [file('AGENTS.md', '`vp run check:push`'), file('pkg/AGENTS.md', '`vp run bench`')],
+          [
+            file('AGENTS.md', '`pnpm exec vp run check:push`'),
+            file('pkg/AGENTS.md', '`vp run bench`'),
+          ],
           new Set(['check:push', 'bench']),
         ),
       ).toEqual([

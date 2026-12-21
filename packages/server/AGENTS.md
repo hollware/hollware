@@ -12,21 +12,24 @@ Run `*.workerd.test.ts` in `server:workerd` with local D1 and SiteStores.
   and the view to every read. See `tests/ops/boundary.test.ts` and `tests/ops/isolation.workerd.test.ts`.
 - MCP, HTTP, HollwareOps and cron go through `src/boundary.ts` for authorization, input,
   invocation, output and audit. MCP uses the same authorization for scope challenges.
-- Store canonical Markdown. Save drafts despite contract errors. Refuse unstoreable input,
+- Store and compare the canonical result of formatMarkdown. Save drafts despite contract errors. Refuse unstoreable input,
   occupied slugs or translation groups and oversized rows with an empty contractsHash.
   Check versions first. An unchanged draft writes nothing. See `tests/ops/drafts.workerd.test.ts`.
 - Publishing runs the pipeline again, blocks errors and requires confirmation before recording each warning by contract
   and path. Without publish scope, request review. A new revision cancels the entry's
   active review in the same batch. Approvals use publish in one batch.
+  See `tests/ops/publishing.workerd.test.ts` and `tests/ops/flow.workerd.test.ts`.
 - Refuse only new layout breaks. Report older ones as layoutWarnings. Judge publications,
   approvals, activations, rollbacks and restores at the guarded site version (`basisGuards`).
+  See `tests/ops/recipes.workerd.test.ts`.
 - Draft deletion marks deleted_at. Only explicit trash listings include these entries.
   Reusing a trashed slug returns in_trash. Triggers return archived for writes to archived content versions.
 
 ## Storage
 
 - D1 schema lives in `src/db/schema.ts`, SiteStore schema in `src/db/site-tables.ts`.
-  Never edit or remove a shipped migration. From this package run
+  Content SQL in `src/db/` runs in the site's SiteStore. The package ships `migrations/`
+  via files in package.json. Never edit or remove a shipped migration. From this package run
   `pnpm exec drizzle-kit generate --name <what>` and commit SQL and snapshot.
   Use `--custom` for triggers and rebuilds. Remove generated comments.
 - `tests/migrations.test.ts` detects missing migrations. D1 enforces foreign keys
@@ -49,7 +52,8 @@ Run `*.workerd.test.ts` in `server:workerd` with local D1 and SiteStores.
 
 - `src/http` assigns request IDs and checks Host and Origin before every route. Ignore
   forwarded hosts. Missing or invalid public URL is 500. Wrong origin or host,
-  including scheme or port, is 403.
+  including scheme or port, is 403. Serve /health, protected /mcp and /v1,
+  authorization and identity routes, then a JSON 404.
   Hono runs `src/http/errors.ts` before surrounding middleware. Catch route-specific
   answers in the route. Use `src/http/error-statuses.ts` and include request IDs in fixes.
   A database failure is never a 401. Log one JSON object per line.
@@ -63,13 +67,15 @@ Run `*.workerd.test.ts` in `server:workerd` with local D1 and SiteStores.
   client to avoid fetching its own HTTPS metadata.
 - `src/identity` owns passkeys, sign-in, setup, invitations, federation and sessions.
   Keep sign-out under the cookie path. Only verified email links, invites or provisions.
+  People manage passkeys, grants and sessions at /v1/admin/account.
   Removing the last passkey requires another identity. Attestation is ignored.
-- `src/mcp` sets head view and client. Keep request bodies and Mcp-* headers intact.
+- Mount createMcpEndpoint once per isolate at /mcp. Pass { principal, requestId, context }
+  to fetch alongside the request. `src/mcp` sets head view and client. Keep request bodies and Mcp-* headers intact.
   Return errors as code, message and fix without structured content.
   Clients validate structured content against outputSchema even on isError. Use form elicitation
   for publish warnings with capable 2026 clients. See `src/mcp/annotations.ts` for hints,
-  `src/limits.ts` for caps and timeouts and `src/rpc/AGENTS.md` for service bindings.
-- `src/events/agents.ts` grants an hour per delivery. Owners can issue lasting agent tokens
+  `src/limits.ts` for caps and timeouts (10 seconds, 30 for open-world tools) and `src/rpc/AGENTS.md` for service bindings.
+- `src/events/agents.ts` issues an hw_agt_ grant for an hour per delivery. Owners can issue lasting agent tokens
   with at most author scopes.
 
 ## Decisions

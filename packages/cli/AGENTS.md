@@ -4,7 +4,8 @@
   working directory, temporary files and Wrangler through `Io`. Trust Node and system CAs for TLS-inspecting proxies.
   Load commands lazily so help and version avoid the MCP client.
 - Never load hollware.config.ts. Use the nearest project Wrangler binary, with inherited
-  credentials, or call Hollware over MCP. See `tests/boundary.test.ts` and `tests/bin.test.ts`.
+  credentials, never a global Wrangler or npx. Otherwise call Hollware over MCP.
+  See `tests/wrangler.test.ts`, `tests/token.test.ts` and `tests/init.test.ts`. See `tests/boundary.test.ts` and `tests/bin.test.ts`.
 - Bad arguments raise UsageError. Other actionable failures raise CliError. Print one message
   with the command on stderr and return 1. Let bugs escape except in import and export,
   which use withoutToken while holding credentials.
@@ -36,11 +37,12 @@
   encoding before connecting. Validate everything before writing. A failed validation
   call or REFUSAL_CONTRACTS violation stops the import. Other errors stay on drafts.
 - Create missing drafts or update at the version read. Replays must leave identical
-  Markdown unchanged. Only publish changed drafts after all writes succeed, with explicit
-  --publish and without acknowledging warnings.
+  Markdown unchanged. With --publish, after all writes succeed publish every entry with
+  hasUnpublishedChanges, even when this run left it unchanged. Never acknowledge
+  warnings. See `tests/corpus.test.ts`.
 - Use stdin or --token-file, HTTPS (HTTP on localhost), no URL credentials or cross-origin
   redirects. Redact all output and errors. `src/import/session.ts` checks core schemas.
-  Keep operation outcomes distinct from transport errors. See `tests/import.test.ts`.
+  Suggest a remedy for transport errors. Keep them distinct from operation outcomes. See `tests/import.test.ts`.
 
 ## Export and edited imports
 
@@ -48,7 +50,7 @@
   Read the entire site before writing files with exclusive creation. Preserve Markdown
   bytes. The site argument checks the token's site. Published exports list and read the
   published view. Head omits trash. See `tests/export.test.ts`.
-- Keep identifiers out of Markdown. `src/import/manifest.ts` maps files to identities,
+- Keep identifiers out of Markdown. `src/import/manifest.ts` maps files via _export.json to identities,
   versions, revisions, schema version, hashes and sections. Published and asset exports
   omit the manifest. Only same-site imports update it, by atomic rename even on partial
   success. Read back each write in its scope. Keep conflict and unwritten records intact.
@@ -59,7 +61,7 @@
   See `tests/edited-export.test.ts` and AC-2.0-23.
 - For versioned collections, import, export and promote require one collection and
   --content-version. List choices and stop if missing. Persist the resolved key instead
-  of an alias. See `tests/content-version.test.ts` and AC-2.1-12.
+  of an alias. See `src/content-version.ts`, `tests/content-version.test.ts` and AC-2.1-12.
 
 ## Promote
 

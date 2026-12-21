@@ -29,14 +29,15 @@ const check = (input: { playground: TextFile; starter: TextFile; conformance?: T
 const config = (path: string, build: string, resolve = RESOLVE) =>
   file(path, `export default defineConfig({\n${resolve}  build: {\n${build}\n  },\n})\n`)
 
-const STARTUP = `    minify: true,
+const STARTUP = String.raw`    minify: true,
     rolldownOptions: {
       output: {
         chunkFileNames: '[hash].js',
         codeSplitting: {
           groups: [
             { name: 'startup', tags: ['$initial'] },
-            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 262_144 },
+            { name: 'read', test: /\/(alternates|cloudflare|fallbacks|layout-read|menu-read|parts|redirects|search|versions|where)(?:\.ts|-[0-9a-f]+\.mjs)$/ },
+            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 49_152 },
           ],
         },
       },
@@ -76,10 +77,10 @@ describe('worker build', () => {
     it('reports a build whose lazy chunks are not merged, or merged up to another size', () => {
       for (const unmerged of [
         STARTUP.replace(
-          "            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 262_144 },\n",
+          "            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 49_152 },\n",
           '',
         ),
-        STARTUP.replace('262_144', '0'),
+        STARTUP.replace('49_152', '0'),
       ]) {
         expect(
           check({
@@ -98,9 +99,9 @@ describe('worker build', () => {
     it('reports groups in another order, or another group before them', () => {
       const startup = "            { name: 'startup', tags: ['$initial'] },\n"
       const lazy =
-        "            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 262_144 },\n"
+        "            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 49_152 },\n"
       for (const moved of [
-        STARTUP.replace(startup + lazy, lazy + startup),
+        STARTUP.replace(startup, '').replace(lazy, lazy + startup),
         STARTUP.replace(startup, "            { name: 'all', priority: 1 },\n" + startup),
       ]) {
         expect(
