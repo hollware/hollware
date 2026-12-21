@@ -43,7 +43,7 @@ catalog:
   '@react-router/dev': 8.5.5
   '@simplewebauthn/server': 14.2.1
   '@standard-schema/spec': 1.1.0
-  '@tanstack/vue-table': 8.21.3
+  '@tanstack/vue-table': 9.3.3
   '@tiptap/core': 3.35.3
   '@tiptap/extension-image': 3.35.3
   '@tiptap/extension-list': 3.35.3

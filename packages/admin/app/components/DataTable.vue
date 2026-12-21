@@ -1,20 +1,21 @@
 <script setup lang="ts" generic="Row extends Record<string, unknown>">
-import type { TableColumn } from '@nuxt/ui'
 import UCheckbox from '@nuxt/ui/components/Checkbox.vue'
 import {
-  getPaginationRowModel,
+  FlexRender,
+  useTable,
+  type PaginationState,
   type RowSelectionState,
   type SortingState,
-  type Table,
 } from '@tanstack/vue-table'
-import { computed, h, ref, useTemplateRef, watch } from 'vue'
+import { computed, h, ref, watch } from 'vue'
 import { useMessages } from '../i18n/index.ts'
+import { cellText, control, features, searchable, type DataColumn } from '../lib/data-table.ts'
 import { pageRange } from '../lib/table.ts'
 
 const props = withDefaults(
   defineProps<{
     data: readonly Row[]
-    columns: TableColumn<Row>[]
+    columns: DataColumn<Row>[]
     filterLabel?: string
     pageSize?: number
     loading?: boolean
@@ -37,17 +38,65 @@ const props = withDefaults(
 const m = useMessages()
 const filterText = computed(() => props.filterLabel ?? m.value.table.filter)
 
-const table = useTemplateRef<{ tableApi: Table<Row> | undefined }>('table')
 const filter = ref('')
 const sorting = ref<SortingState>([])
-const pagination = ref({ pageIndex: 0, pageSize: props.pageSize })
+const pagination = ref<PaginationState>({ pageIndex: 0, pageSize: props.pageSize })
+const selection = ref<RowSelectionState>({})
 
-const api = computed(() => table.value?.tableApi)
-const rows = computed(() => [...props.data])
-function countLeftByFilter(all: number, text: string): number {
-  return api.value === undefined || text === '' ? all : api.value.getFilteredRowModel().rows.length
-}
-const filtered = computed(() => countLeftByFilter(rows.value.length, filter.value))
+const allColumns = computed<DataColumn<Row>[]>(() =>
+  [
+    ...(props.selectable
+      ? [
+          {
+            id: 'select',
+            header: ({ table: api }) =>
+              h(UCheckbox, {
+                modelValue: api.getIsSomePageRowsSelected()
+                  ? 'indeterminate'
+                  : api.getIsAllPageRowsSelected(),
+                'onUpdate:modelValue': (value: unknown) =>
+                  api.toggleAllPageRowsSelected(value === true),
+                'aria-label': m.value.table.selectPage,
+              }),
+            cell: ({ row }) =>
+              h(UCheckbox, {
+                modelValue: row.getIsSelected(),
+                'onUpdate:modelValue': (value: unknown) => row.toggleSelected(value === true),
+                'aria-label': m.value.table.selectRow(
+                  props.rowLabel?.(row.original) ?? props.rowKey(row.original),
+                ),
+              }),
+            enableSorting: false,
+            enableGlobalFilter: false,
+          } satisfies DataColumn<Row>,
+        ]
+      : []),
+    ...props.columns,
+  ].map((column) => ({ ...column, cell: column.cell ?? (({ getValue }) => cellText(getValue())) })),
+)
+
+const api = useTable({
+  features,
+  columns: allColumns,
+  data: computed(() => [...props.data]),
+  state: computed(() => ({
+    globalFilter: filter.value,
+    sorting: sorting.value,
+    pagination: pagination.value,
+    rowSelection: selection.value,
+  })),
+  getRowId: (row: Row) => props.rowKey(row),
+  getColumnCanGlobalFilter: (column): boolean =>
+    searchable(column.table.getCoreRowModel().flatRows[0]?.getValue(column.id)),
+  onGlobalFilterChange: control(filter),
+  onSortingChange: control(sorting),
+  onPaginationChange: control(pagination),
+  onRowSelectionChange: control(selection),
+})
+
+const filtered = computed(() =>
+  filter.value === '' ? props.data.length : api.getFilteredRowModel().rows.length,
+)
 const range = computed(() =>
   pageRange(pagination.value.pageIndex, pagination.value.pageSize, filtered.value),
 )
@@ -55,7 +104,6 @@ watch(filter, () => {
   pagination.value = { ...pagination.value, pageIndex: 0 }
 })
 
-const selection = ref<RowSelectionState>({})
 const selected = computed(() => props.data.filter((row) => selection.value[props.rowKey(row)]))
 function clear() {
   selection.value = {}
@@ -70,35 +118,9 @@ watch(
   },
 )
 
-const allColumns = computed<TableColumn<Row>[]>(() =>
-  props.selectable
-    ? [
-        {
-          id: 'select',
-          header: ({ table: api }) =>
-            h(UCheckbox, {
-              modelValue: api.getIsSomePageRowsSelected()
-                ? 'indeterminate'
-                : api.getIsAllPageRowsSelected(),
-              'onUpdate:modelValue': (value: unknown) =>
-                api.toggleAllPageRowsSelected(value === true),
-              'aria-label': m.value.table.selectPage,
-            }),
-          cell: ({ row }) =>
-            h(UCheckbox, {
-              modelValue: row.getIsSelected(),
-              'onUpdate:modelValue': (value: unknown) => row.toggleSelected(value === true),
-              'aria-label': m.value.table.selectRow(
-                props.rowLabel?.(row.original) ?? props.rowKey(row.original),
-              ),
-            }),
-          enableSorting: false,
-          enableGlobalFilter: false,
-        },
-        ...props.columns,
-      ]
-    : props.columns,
-)
+function ariaSort(sorted: false | 'asc' | 'desc') {
+  return sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : undefined
+}
 </script>
 
 <template>
@@ -132,24 +154,75 @@ const allColumns = computed<TableColumn<Row>[]>(() =>
         @click="clear"
       />
     </div>
-    <UTable
-      ref="table"
-      v-model:global-filter="filter"
-      v-model:sorting="sorting"
-      v-model:pagination="pagination"
-      v-model:row-selection="selection"
-      :get-row-id="(row: Row) => rowKey(row)"
-      :data="rows"
-      :columns="allColumns"
-      :loading="loading"
-      :empty="empty ?? m.table.empty"
-      :pagination-options="{ getPaginationRowModel: getPaginationRowModel() }"
-      class="rounded-lg border border-default"
-    >
-      <template v-for="(_, name) in $slots" #[name]="slotProps" :key="name">
-        <slot v-if="name !== 'filters' && name !== 'bulk'" :name="name" v-bind="slotProps ?? {}" />
-      </template>
-    </UTable>
+    <div data-slot="root" class="relative overflow-auto rounded-lg border border-default">
+      <table
+        data-slot="base"
+        class="min-w-full overflow-clip"
+        :aria-busy="loading ? 'true' : undefined"
+      >
+        <thead
+          data-slot="thead"
+          :class="[
+            'relative',
+            loading &&
+              'after:absolute after:z-1 after:h-px after:bg-primary motion-safe:after:animate-[carousel_2s_linear_infinite] motion-safe:rtl:after:animate-[carousel-rtl_2s_linear_infinite] motion-reduce:after:inset-x-0 motion-reduce:after:animate-pulse',
+          ]"
+        >
+          <tr v-for="group in api.getHeaderGroups()" :key="group.id" data-slot="tr">
+            <th
+              v-for="header in group.headers"
+              :key="header.id"
+              scope="col"
+              :aria-sort="ariaSort(header.column.getIsSorted())"
+              data-slot="th"
+              class="px-4 py-3.5 text-start text-sm font-semibold text-highlighted [&:has([role=checkbox])]:pe-0"
+            >
+              <slot :name="`${header.id}-header`" v-bind="header.getContext()">
+                <FlexRender v-if="!header.isPlaceholder" :header="header" />
+              </slot>
+            </th>
+          </tr>
+          <tr
+            data-slot="separator"
+            class="absolute start-0 z-1 h-px w-full bg-(--ui-border-accented)"
+          />
+        </thead>
+        <tbody data-slot="tbody" class="isolate divide-y divide-default">
+          <template v-if="api.getRowModel().rows.length > 0">
+            <tr
+              v-for="row in api.getRowModel().rows"
+              :key="row.id"
+              :data-selected="row.getIsSelected()"
+              data-slot="tr"
+              class="data-[selected=true]:bg-elevated/50"
+            >
+              <td
+                v-for="cell in row.getAllCells()"
+                :key="cell.id"
+                data-slot="td"
+                class="p-4 text-sm whitespace-nowrap text-muted [&:has([role=checkbox])]:pe-0"
+              >
+                <slot :name="`${cell.column.id}-cell`" v-bind="cell.getContext()">
+                  <FlexRender :cell="cell" />
+                </slot>
+              </td>
+            </tr>
+          </template>
+          <tr v-else-if="!loading">
+            <td
+              :colspan="api.getAllLeafColumns().length"
+              data-slot="empty"
+              class="py-6 text-center text-sm text-muted"
+            >
+              {{ empty ?? m.table.empty }}
+            </td>
+          </tr>
+          <tr v-else>
+            <td :colspan="api.getAllLeafColumns().length" data-slot="loading" class="py-6" />
+          </tr>
+        </tbody>
+      </table>
+    </div>
     <div class="flex flex-wrap items-center justify-between gap-3 text-sm text-muted">
       <span class="tabular-nums">{{
         m.table.count(range.from, range.to, filtered, data.length)
@@ -159,7 +232,7 @@ const allColumns = computed<TableColumn<Row>[]>(() =>
         :page="pagination.pageIndex + 1"
         :items-per-page="pagination.pageSize"
         :total="filtered"
-        @update:page="(page: number) => api?.setPageIndex(page - 1)"
+        @update:page="(page: number) => api.setPageIndex(page - 1)"
       />
     </div>
   </div>

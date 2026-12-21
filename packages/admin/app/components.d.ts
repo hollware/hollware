@@ -50,7 +50,6 @@ declare module 'vue' {
     USelectMenu: typeof import('./../../../node_modules/.pnpm/@nuxt+ui@4.12.0_9ceb7601df2b2a93339cb94293354d59/node_modules/@nuxt/ui/dist/runtime/components/SelectMenu.vue')['default']
     USeparator: typeof import('./../../../node_modules/.pnpm/@nuxt+ui@4.12.0_9ceb7601df2b2a93339cb94293354d59/node_modules/@nuxt/ui/dist/runtime/components/Separator.vue')['default']
     USwitch: typeof import('./../../../node_modules/.pnpm/@nuxt+ui@4.12.0_9ceb7601df2b2a93339cb94293354d59/node_modules/@nuxt/ui/dist/runtime/components/Switch.vue')['default']
-    UTable: typeof import('./../../../node_modules/.pnpm/@nuxt+ui@4.12.0_9ceb7601df2b2a93339cb94293354d59/node_modules/@nuxt/ui/dist/runtime/components/Table.vue')['default']
     UTabs: typeof import('./../../../node_modules/.pnpm/@nuxt+ui@4.12.0_9ceb7601df2b2a93339cb94293354d59/node_modules/@nuxt/ui/dist/runtime/components/Tabs.vue')['default']
     UTextarea: typeof import('./../../../node_modules/.pnpm/@nuxt+ui@4.12.0_9ceb7601df2b2a93339cb94293354d59/node_modules/@nuxt/ui/dist/runtime/components/Textarea.vue')['default']
     UTooltip: typeof import('./../../../node_modules/.pnpm/@nuxt+ui@4.12.0_9ceb7601df2b2a93339cb94293354d59/node_modules/@nuxt/ui/dist/runtime/components/Tooltip.vue')['default']

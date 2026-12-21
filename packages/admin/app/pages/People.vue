@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { TableColumn } from '@nuxt/ui'
+import type { DataColumn } from '../lib/data-table.ts'
 import DataTable from '../components/DataTable.vue'
 import Page from '../components/Page.vue'
 import { sortable } from '../lib/columns.ts'
@@ -49,25 +49,25 @@ interface People {
 }
 
 const m = useMessages()
-const memberColumns = computed<TableColumn<Member>[]>(() => [
+const memberColumns = computed<DataColumn<Member>[]>(() => [
   { accessorKey: 'name', header: sortable(m.value.people.columns.name) },
   { accessorKey: 'email', header: sortable(m.value.people.columns.email) },
   { accessorKey: 'role', header: sortable(m.value.people.columns.role) },
   { accessorKey: 'since', header: sortable(m.value.people.columns.since) },
   { id: 'actions', header: '' },
 ])
-const invitationColumns = computed<TableColumn<Invitation>[]>(() => [
+const invitationColumns = computed<DataColumn<Invitation>[]>(() => [
   { accessorKey: 'email', header: sortable(m.value.people.columns.email) },
   { accessorKey: 'role', header: sortable(m.value.people.columns.role) },
   { accessorKey: 'status', header: sortable(m.value.people.columns.status) },
   { accessorKey: 'expiresAt', header: sortable(m.value.people.columns.validUntil) },
   { id: 'actions', header: '' },
 ])
-const agentColumns = computed<TableColumn<Member>[]>(() => [
+const agentColumns = computed<DataColumn<Member>[]>(() => [
   { accessorKey: 'name', header: sortable(m.value.people.columns.name) },
   { accessorKey: 'since', header: sortable(m.value.people.columns.since) },
 ])
-const formerColumns = computed<TableColumn<Former>[]>(() => [
+const formerColumns = computed<DataColumn<Former>[]>(() => [
   { accessorKey: 'name', header: sortable(m.value.people.columns.name) },
   { id: 'actions', header: '' },
 ])

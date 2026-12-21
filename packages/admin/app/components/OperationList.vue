@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { TableColumn } from '@nuxt/ui'
+import type { DataColumn } from '../lib/data-table.ts'
 import { useToast } from '@nuxt/ui/composables'
 import { useInfiniteQuery, useQuery, useQueryCache } from '@pinia/colada'
 import { computed, ref } from 'vue'
@@ -19,7 +19,7 @@ const PAGE = 50
 const m = useMessages()
 const toast = useToast()
 const cache = useQueryCache()
-const columns = computed<TableColumn<Row>[]>(() => [
+const columns = computed<DataColumn<Row>[]>(() => [
   { accessorKey: 'createdAt', header: m.value.activity.columns.when },
   { id: 'who', header: m.value.activity.columns.who },
   { accessorKey: 'name', header: m.value.activity.columns.action },
