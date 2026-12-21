@@ -36,7 +36,7 @@ const STARTUP = `    minify: true,
         codeSplitting: {
           groups: [
             { name: 'startup', tags: ['$initial'] },
-            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 16_384 },
+            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 262_144 },
           ],
         },
       },
@@ -76,10 +76,10 @@ describe('worker build', () => {
     it('reports a build whose lazy chunks are not merged, or merged up to another size', () => {
       for (const unmerged of [
         STARTUP.replace(
-          "            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 16_384 },\n",
+          "            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 262_144 },\n",
           '',
         ),
-        STARTUP.replace('16_384', '0'),
+        STARTUP.replace('262_144', '0'),
       ]) {
         expect(
           check({
@@ -98,7 +98,7 @@ describe('worker build', () => {
     it('reports groups in another order, or another group before them', () => {
       const startup = "            { name: 'startup', tags: ['$initial'] },\n"
       const lazy =
-        "            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 16_384 },\n"
+        "            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 262_144 },\n"
       for (const moved of [
         STARTUP.replace(startup + lazy, lazy + startup),
         STARTUP.replace(startup, "            { name: 'all', priority: 1 },\n" + startup),

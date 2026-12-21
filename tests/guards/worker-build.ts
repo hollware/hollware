@@ -5,7 +5,7 @@ import { arrayAt, recordAt, stringAt } from '../support/values.ts'
 import type { TextFile, Violation } from './types.ts'
 
 const STARTUP_GROUP = { name: 'startup', tags: ['$initial'] }
-const LAZY_GROUP = { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 16_384 }
+const LAZY_GROUP = { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 262_144 }
 const CHUNK_NAMES = '[hash].js'
 const ONE_JSON_SCHEMA =
   "{alias:{'@modelcontextprotocol/server/_shims':fileURLToPath(import.meta.resolve('@hollware/server/mcp-shims'))}}"
@@ -55,7 +55,7 @@ export function checkWorkerBuild(input: {
     violations.push({
       rule: 'worker-build/merged-lazy-chunks',
       file: playground.path,
-      message: `Build the Worker with \`{ name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 16_384 }\` after the startup group, and no other group: the lazy chunks of the same routes are merged up to 16 KiB, about 10 KiB less gzipped in all.`,
+      message: `Build the Worker with \`{ name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 262_144 }\` after the startup group, and no other group: the lazy chunks of the same routes are merged up to 256 KiB.`,
     })
   }
   if (

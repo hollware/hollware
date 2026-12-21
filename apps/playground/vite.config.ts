@@ -22,7 +22,7 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             { name: 'startup', tags: ['$initial'] },
-            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 16_384 },
+            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 262_144 },
           ],
         },
       },
