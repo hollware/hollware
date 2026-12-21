@@ -2,6 +2,7 @@ import { HollwareError, type SiteDefinitionInput } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import type { D1Like } from '../../src/db/d1.ts'
+import { operationContext } from '../../src/http/operation-context.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { createReadCache, createRpc } from '../../src/rpc/index.ts'
 import { siteDb } from '../../src/site/content.ts'
@@ -205,6 +206,31 @@ describe('the registry of sites', () => {
     await registry.refresh(env.DB, { force: true })
 
     expect(registry.sites.get(site)?.styleGuide).toBe('Two.')
+  })
+
+  it('refuses editorial reads through a registry of a different creation', async () => {
+    const site = key('editorial-recreated')
+    await write(site, withStyle('Old.'), 1)
+    const registry = createSiteRegistry({ now: () => new Date(0), log: () => undefined })
+    await registry.refresh(env.DB)
+    const shared = () => {
+      const target = registry.sites.get(site)
+      if (!target) throw new Error('Missing site')
+      return operationContext(
+        { clock: clock(), log: () => undefined },
+        { ...env, HOLLWARE_PUBLIC_URL: 'https://example.com' },
+        { waitUntil: () => undefined },
+        target,
+        'request',
+      )
+    }
+    const old = await shared()
+    expect(old.site.styleGuide).toBe('Old.')
+    await remove(site)
+    await write(site, withStyle('New.'), 1, AGAIN)
+    await expect(shared()).rejects.toMatchObject({ code: 'unavailable' })
+    await registry.refresh(env.DB, { force: true })
+    await expect(shared()).rejects.toMatchObject({ code: 'unavailable' })
   })
 
   it('stops serving a site removed between the listing that moved it and the read of its definition', async () => {

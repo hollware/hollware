@@ -61,7 +61,7 @@ export function createAuth(deps: AuthDeps) {
       })
       .catch((error: unknown) => {
         config = null
-        throw error
+        throw error instanceof SignInError ? error : new SignInError(text().unavailable)
       })
     return config
   }
@@ -106,8 +106,7 @@ export function createAuth(deps: AuthDeps) {
         retry,
       ])
       if (cancelRetry) return exchange(body)
-      if (tokens !== null && leaving?.weight !== WEIGHT.out)
-        throw new SignInError(text().unavailable)
+      if (tokens !== null) throw new SignInError(text().unavailable)
       return null
     }
     if (renewing) throw new SignInError(text().unavailable)

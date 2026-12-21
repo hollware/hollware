@@ -36,7 +36,7 @@ function guardsOf(
 }
 
 export interface Committed {
-  readonly createdAt?: string
+  readonly createdAt: string
   readonly version: number
   readonly definition: string | null
   readonly deletedAt: string | null
@@ -55,14 +55,14 @@ function recordChange(
   actor: StructureActor | null,
   version: number,
   change: Change,
-  createdAt?: string,
+  createdAt: string,
 ): D1PreparedStatement {
   return db
     .prepare(
       `INSERT INTO site_changes (id, site_id, version, actor_user_id, actor_meta, before, after, created_at, updated_at)
        SELECT ?1, ?2, ?3, (SELECT id FROM users WHERE id IN (?4, ?8) ORDER BY id = ?4 DESC LIMIT 1),
          CASE WHEN EXISTS (SELECT 1 FROM users WHERE id = ?4) THEN ?5 END, ?6, ?7, ?9, ?9
-       WHERE (?10 IS NULL OR EXISTS (SELECT 1 FROM sites WHERE id=?2 AND created_at=?10)) AND NOT EXISTS (SELECT 1 FROM site_changes WHERE id = ?1 OR (site_id = ?2 AND version = ?3))`,
+       WHERE EXISTS (SELECT 1 FROM sites WHERE id=?2 AND created_at=?10) AND NOT EXISTS (SELECT 1 FROM site_changes WHERE id = ?1 OR (site_id = ?2 AND version = ?3))`,
     )
     .bind(
       change.id,
@@ -74,7 +74,7 @@ function recordChange(
       change.after,
       FORMER_PERSON,
       change.at,
-      createdAt ?? null,
+      createdAt,
     )
 }
 
@@ -123,7 +123,7 @@ export async function mirror(
   await db.batch([
     db
       .prepare(
-        'UPDATE sites SET definition = ?2, version = ?3, deleted_at = ?4, updated_at = ?5 WHERE id = ?1 AND version < ?3 AND (?6 IS NULL OR created_at=?6)',
+        'UPDATE sites SET definition = ?2, version = ?3, deleted_at = ?4, updated_at = ?5 WHERE id = ?1 AND version < ?3 AND created_at=?6',
       )
       .bind(
         site,
@@ -131,7 +131,7 @@ export async function mirror(
         committed.version,
         committed.deletedAt,
         at,
-        committed.createdAt ?? null,
+        committed.createdAt,
       ),
     recordChange(db, site, actor, committed.version, change, committed.createdAt),
   ])
@@ -162,10 +162,12 @@ export function createStructureStore(
       const at = now().toISOString()
       const change = newId('sit')
       const after = JSON.stringify(definition)
-      const before = await content
-        .prepare('SELECT definition FROM sites WHERE id = ?1')
+      const held = await content
+        .prepare('SELECT definition,created_at FROM sites WHERE id = ?1')
         .bind(site)
-        .first<string | null>('definition')
+        .first<{ definition: string | null; created_at: string }>()
+      if (!held) throw new Error('Missing site')
+      const before = held.definition
       if (auditOf(before) !== auditOf(after)) await fencePurge(db, site, at)
       const deeper = [
         ...guardsOf(content, site, depths),
@@ -210,7 +212,12 @@ export function createStructureStore(
       }
       const moved = written[deeper.length]
       if ((moved?.meta.changes ?? 0) !== 1) return 'conflict'
-      const committed = { version: expected + 1, definition: after, deletedAt: null }
+      const committed = {
+        createdAt: held.created_at,
+        version: expected + 1,
+        definition: after,
+        deletedAt: null,
+      }
       const made = { id: change, at, before: before ?? null, after }
       if (job === undefined) {
         await mirror(db, site, actor, at, committed, made)
@@ -248,13 +255,18 @@ export function createStructureStore(
     },
 
     async mirror(site, actor, written) {
+      const createdAt = await contentOf(site)
+        .prepare('SELECT created_at FROM sites WHERE id = ?1')
+        .bind(site)
+        .first<string>('created_at')
+      if (createdAt === null) throw new Error('Missing site')
       const at = now().toISOString()
       await mirror(
         db,
         site,
         actor,
         at,
-        { version: written.version, definition: written.definition, deletedAt: null },
+        { createdAt, version: written.version, definition: written.definition, deletedAt: null },
         { id: newId('sit'), at, before: written.before, after: written.definition },
       )
     },
@@ -265,17 +277,22 @@ export function createStructureStore(
       await fencePurge(db, site, at)
       const moved = await content
         .prepare(
-          'UPDATE sites SET deleted_at = ?1, version = version + 1, updated_at = ?1 WHERE id = ?2 AND deleted_at IS NULL AND definition IS NOT NULL RETURNING version, definition',
+          'UPDATE sites SET deleted_at = ?1, version = version + 1, updated_at = ?1 WHERE id = ?2 AND deleted_at IS NULL AND definition IS NOT NULL RETURNING version, definition,created_at',
         )
         .bind(at, site)
-        .first<{ version: number; definition: string | null }>()
+        .first<{ version: number; definition: string | null; created_at: string }>()
       if (moved === null) return false
       await mirror(
         db,
         site,
         actor,
         at,
-        { version: moved.version, definition: moved.definition, deletedAt: at },
+        {
+          createdAt: moved.created_at,
+          version: moved.version,
+          definition: moved.definition,
+          deletedAt: at,
+        },
         { id: newId('sit'), at, before: moved.definition, after: null },
       )
       return true
@@ -286,17 +303,22 @@ export function createStructureStore(
       const at = now().toISOString()
       const moved = await content
         .prepare(
-          'UPDATE sites SET deleted_at = NULL, version = version + 1, updated_at = ?1 WHERE id = ?2 AND deleted_at IS NOT NULL RETURNING version, definition',
+          'UPDATE sites SET deleted_at = NULL, version = version + 1, updated_at = ?1 WHERE id = ?2 AND deleted_at IS NOT NULL RETURNING version, definition,created_at',
         )
         .bind(at, site)
-        .first<{ version: number; definition: string | null }>()
+        .first<{ version: number; definition: string | null; created_at: string }>()
       if (moved === null) return false
       await mirror(
         db,
         site,
         actor,
         at,
-        { version: moved.version, definition: moved.definition, deletedAt: null },
+        {
+          createdAt: moved.created_at,
+          version: moved.version,
+          definition: moved.definition,
+          deletedAt: null,
+        },
         { id: newId('sit'), at, before: null, after: moved.definition },
       )
       return true

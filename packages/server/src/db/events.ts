@@ -16,6 +16,7 @@ export interface StoredEvent {
 }
 
 export interface EventRef {
+  readonly abandon?: boolean
   readonly id: string
   readonly generation: number
 }
@@ -54,13 +55,14 @@ export async function dispatchOf(db: Db, site: string, id: string, version?: num
   return { event: row ?? null, reached: new Set(reached.map((one) => one.subscriber)) }
 }
 
-export function unsentEvents(db: Db, site: string, before: string, limit = 100) {
-  return db
-    .select({ id: outbox.id, generation: outbox.generation })
+export async function unsentEvents(db: Db, site: string, before: string, limit = 100) {
+  const rows = await db
+    .select({ id: outbox.id, generation: outbox.generation, abandon: outbox.abandon })
     .from(outbox)
     .where(and(eq(outbox.siteId, site), eq(outbox.state, 'pending'), lte(outbox.createdAt, before)))
     .orderBy(outbox.createdAt)
     .limit(limit)
+  return rows.map(({ abandon, ...ref }) => (abandon ? { ...ref, abandon } : ref))
 }
 
 const OPEN = ['pending', 'queued'] as const
@@ -122,6 +124,7 @@ export function pendEvent(db: Db, site: string, event: EventRef, now: string) {
     .update(outbox)
     .set({
       state: 'pending',
+      abandon: event.abandon ?? false,
       sentAt: null,
       updatedAt: now,
       generation: sql`${outbox.generation} + 1`,
@@ -219,6 +222,7 @@ export async function sendAgain(db: Db, site: string, id: string, now: string) {
     .update(outbox)
     .set({
       state: 'pending',
+      abandon: false,
       abandonedAt: null,
       sentAt: null,
       updatedAt: now,

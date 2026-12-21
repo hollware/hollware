@@ -67,7 +67,11 @@ export const getEntry: OperationHandler<'get_entry'> = async (input, context) =>
   const rendered =
     input.outline || !(input.formats.includes('document') || input.formats.includes('html'))
       ? found
-      : await linksInVersion(context, collection, found)
+      : await linksInVersion(
+          changeset === undefined ? context : { ...context, view: { changeset } },
+          collection,
+          found,
+        )
   const answer = await entryAnswer(input, context, rendered)
   return {
     ...answer,

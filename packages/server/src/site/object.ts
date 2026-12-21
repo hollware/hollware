@@ -85,13 +85,10 @@ export class SiteStore extends DurableObject<SiteStoreEnv> {
       throw new Error('The event belongs to another site')
     const { pendEvent, findEvent } = await import('../db/events.ts')
     const db = connect(this.#db)
-    if (abandon) {
-      const row = await findEvent(db, site, event.id)
-      return (
-        row?.generation === event.generation && (row.state === 'pending' || row.state === 'queued')
-      )
-    }
-    await pendEvent(db, site, event, now)
+    const row = await findEvent(db, site, event.id)
+    if (row?.generation !== event.generation) return false
+    if (row.state === 'abandoned') return true
+    await pendEvent(db, site, { ...event, abandon }, now)
     return false
   }
 
