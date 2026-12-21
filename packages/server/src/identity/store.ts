@@ -669,7 +669,7 @@ export async function signOutEverywhere(
       .update(users)
       .set({
         adminSignInsSince: sql`max(coalesce(${users.adminSignInsSince}, ''), ${at})`,
-        updatedAt: at,
+        updatedAt: sql`max(${users.updatedAt}, ${at})`,
       })
       .where(eq(users.id, userId)),
     db.delete(sessions).where(and(eq(sessions.userId, userId), lt(sessions.createdAt, latest))),
@@ -691,7 +691,7 @@ export async function signOutEverywhere(
           closedBefore: sql`excluded.closed_before`,
           cursor: null,
           pass: 0,
-          updatedAt: at,
+          updatedAt: sql`max(${adminSignOuts.updatedAt}, ${at})`,
         },
       }),
   ])

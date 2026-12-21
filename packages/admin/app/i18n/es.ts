@@ -1758,7 +1758,7 @@ export const es: Messages = {
     endAll: 'Cerrar sesión en todas partes',
     endAllTitle: '¿Cerrar sesión en todas partes?',
     endAllBody:
-      'Cada navegador, también este, vuelve a iniciar sesión con una llave de acceso. Las aplicaciones que conectaste conservan su acceso.',
+      'Tendrás que volver a iniciar sesión en todos los navegadores, incluido este. Las publicaciones, retiradas y activaciones que programaste en el admin no se ejecutarán. Las aplicaciones conectadas conservan su acceso.',
     notEnded: 'No se cerró la sesión',
     columns: {
       label: 'Nombre',

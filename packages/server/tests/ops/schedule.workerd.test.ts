@@ -310,19 +310,19 @@ describe('publishAt', () => {
       .run()
     await grant(world, 'grant-admin-marked', '2026-10-13T09:45:00.000Z', 'marked-admin', true)
     let operations = 0
-    const kv = new Proxy(env.OAUTH_KV, {
-      get: (target, name) => {
+    const db = new Proxy(env.DB, {
+      get(target, name) {
+        if (name === 'prepare')
+          return (sql: string) => {
+            if (sql.includes('_hollware_meta')) operations++
+            return target.prepare(sql)
+          }
         const value: unknown = Reflect.get(target, name)
-        if (typeof value !== 'function') return value
-        return (...args: unknown[]) => {
-          operations += 1
-          return Reflect.apply(value, target, args)
-        }
+        return typeof value === 'function' ? value.bind(target) : value
       },
     })
-
     const scopes = await scopesNow(
-      { db: env.DB, kv },
+      { db, kv: env.OAUTH_KV },
       {
         kind: 'oauth_client',
         userId: world.tenant.userId,
@@ -334,7 +334,7 @@ describe('publishAt', () => {
       '2026-10-13T09:50:00.000Z',
     )
 
-    expect([scopes.includes('content:publish'), operations]).toEqual([true, 2])
+    expect([scopes.includes('content:publish'), operations]).toEqual([true, 0])
   })
 
   it.each([

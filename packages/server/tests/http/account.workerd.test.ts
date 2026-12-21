@@ -663,6 +663,20 @@ describe("a person's sessions", () => {
     expect(await authorizeWith(worker, other.adminClient, other.cookie)).toBe('/admin/callback')
   })
 
+  it('refuses a registered client issued without a sign-in method before cleanup runs', async () => {
+    const worker = boot({ config: WITH_REGISTRATION })
+    const me = await person(worker)
+    const prior = await connectApp(worker, me.cookie, 'Previous registration')
+    await env.DB.prepare(
+      "INSERT INTO _hollware_meta (key,value) VALUES ('hollware:admin-client:https://prior.example/callback',?1)",
+    )
+      .bind(prior.clientId)
+      .run()
+    expect(await mcpStatus(worker, prior.access)).toBe(200)
+    await call(worker, me.access, '/v1/admin/account/sessions/end', {})
+    expect(await mcpStatus(worker, prior.access)).toBe(401)
+  })
+
   it("treats as the admin's a grant of the admin written before grants were marked: listed, refused at renewal and ended when the person signs out everywhere", async () => {
     await fresh()
     const worker = boot()
@@ -737,6 +751,9 @@ describe("a person's sessions", () => {
     const out = (at: string) =>
       signOutEverywhere(connect(env.DB), { userId: me.userId, site: SITE_KEY, at })
 
+    await env.DB.prepare('UPDATE users SET updated_at = ?1 WHERE id = ?2')
+      .bind(NOW, me.userId)
+      .run()
     await out(LATER)
     await sessionOf(me.userId, new Date(LATER))
     await sessionOf(me.userId, new Date(minutes(6)))
@@ -745,13 +762,13 @@ describe("a person's sessions", () => {
     expect([
       ended,
       await env.DB.prepare(
-        `SELECT u.admin_sign_ins_since AS since, s.closed_before AS closed,
+        `SELECT u.admin_sign_ins_since AS since, s.closed_before AS closed, u.updated_at AS person, s.updated_at AS job,
             (SELECT count(*) FROM sessions WHERE user_id = u.id) AS sessions
           FROM users AS u JOIN admin_sign_outs AS s ON s.user_id = u.id WHERE u.id = ?1`,
       )
         .bind(me.userId)
         .first(),
-    ]).toEqual([0, { since: LATER, closed: LATER, sessions: 2 }])
+    ]).toEqual([0, { since: LATER, closed: LATER, person: LATER, job: LATER, sessions: 2 }])
   })
 
   it('counts only the sessions a sign-out everywhere ended, not one an earlier sign-out closed or one that expired', async () => {
@@ -840,18 +857,19 @@ describe("a person's sessions", () => {
   })
 
   it('lists and refuses to revoke the apps of the admin without reading its registrations, when every one is marked as the admin', async () => {
-    const unlisted = new Proxy(env.OAUTH_KV, {
-      get: (target, name) => {
+    const db = new Proxy(env.DB, {
+      get(target, name) {
+        if (name === 'prepare')
+          return (sql: string) => {
+            if (sql.includes('_hollware_meta WHERE key GLOB'))
+              throw new Error('Unexpected registration lookup')
+            return target.prepare(sql)
+          }
         const value: unknown = Reflect.get(target, name)
-        if (typeof value !== 'function') return value
-        if (name !== 'list') return value.bind(target)
-        return (options: KVNamespaceListOptions) =>
-          options.prefix?.startsWith('hollware:admin-client:')
-            ? Promise.reject(new Error('KV is down'))
-            : target.list(options)
+        return typeof value === 'function' ? value.bind(target) : value
       },
     })
-    const worker = boot({ bindings: { OAUTH_KV: unlisted } })
+    const worker = boot({ bindings: { DB: db } })
     const me = await person(worker)
 
     const listed = await call(worker, me.access, '/v1/admin/account')
