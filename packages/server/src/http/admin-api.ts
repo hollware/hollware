@@ -256,7 +256,7 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
           if (owner && !principal.scopes.includes('site:owner')) {
             return insufficientScope(['site:owner'], options.metadataUrl(c))
           }
-          if (!c.req.path.startsWith('/v1/admin/account')) {
+          if (!/^\/v1\/admin\/(?:account|me|version)(?:\/|$)/.test(c.req.path)) {
             const site = options.site(principal.site)
             const created = site && creationOf(site)
             if (created !== undefined)

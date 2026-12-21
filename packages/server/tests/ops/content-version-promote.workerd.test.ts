@@ -1281,6 +1281,31 @@ describe('a ChangeSet that promotes a content version', () => {
     },
   )
 
+  it('checks a review of a copy even when no page is leaving', async () => {
+    const { world } = await copyWithSibling('private')
+    const read = async (slug: string) =>
+      (await world.writer().getEntry({ collection: 'notes@3', locale: 'en', slug })).entry
+    for (const slug of ['guide', 'naming']) {
+      const page = await read(slug)
+      expect((await world.writer().unpublish({ id: page?.id ?? '' })).outcome).toBe('unpublished')
+    }
+    const guide = await read('guide')
+    const twin = await read('naming')
+    const input = { id: guide?.id ?? '', version: guide?.version ?? 0 }
+    const alone = await world.writer().requestReview(input)
+    const together = await world
+      .writer()
+      .requestReview({ ...input, group: [{ id: twin?.id ?? '', version: twin?.version ?? 0 }] })
+    const partial = await world
+      .approver()
+      .approveReview({ id: together.review?.id ?? '', exclude: [twin?.id ?? ''] })
+    expect([alone.outcome, together.outcome, partial.outcome]).toEqual([
+      'blocked',
+      'pending_review',
+      'blocked',
+    ])
+  })
+
   it('checks incoming links when the retiring default and its replacement swap visibility', async () => {
     const world = await setUp()
     await linking(world, '/docs/only-old/')

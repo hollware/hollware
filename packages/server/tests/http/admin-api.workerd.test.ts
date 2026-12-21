@@ -363,9 +363,10 @@ describe("the admin's own routes", () => {
     await env.DB.prepare("UPDATE sites SET created_at='2030-01-01' WHERE id=?1")
       .bind(SITE_KEY)
       .run()
+    const account = await call(worker, owner.access, '/v1/admin/me')
     const blocked = await call(worker, owner.access, `/v1/admin/entries/${trashed}/purge`, {})
     await env.DB.prepare('UPDATE sites SET created_at=?2 WHERE id=?1').bind(SITE_KEY, created).run()
-    expect(blocked.status).toBe(503)
+    expect([blocked.status, account.status]).toEqual([503, 200])
 
     const answers = [
       await call(worker, editor, `/v1/admin/entries/${trashed}/purge`, {}),
