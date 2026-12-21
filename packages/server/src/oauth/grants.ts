@@ -68,6 +68,17 @@ export interface SignIns {
   readonly adminSince: string | null
 }
 
+export function memberOf(db: D1Database, site: string, userId: string) {
+  return db
+    .prepare(
+      `SELECT m.role, u.sign_ins_since AS since, u.admin_sign_ins_since AS adminSince
+        FROM members AS m JOIN users AS u ON u.id = m.user_id
+        WHERE m.site_id = ?1 AND m.user_id = ?2`,
+    )
+    .bind(site, userId)
+    .first<{ role: string; since: string | null; adminSince: string | null }>()
+}
+
 export function sinceFor(admin: boolean, signIns: SignIns): string | null {
   const { since, adminSince } = signIns
   if (!admin || adminSince === null) return since
@@ -101,7 +112,7 @@ export async function closedGrant(
   )
   if (held === null) return false
   const admin =
-    signIns.adminSince !== null &&
+    !openSince(held.metadata, signIns.adminSince) &&
     (markedAdmin(held) || adminGrant(held, await registeredClients(db, kv, grant.userId)))
   return !openSince(held.metadata, sinceFor(admin, signIns))
 }

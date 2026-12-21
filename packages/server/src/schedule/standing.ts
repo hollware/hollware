@@ -5,6 +5,7 @@ import { registeredClients } from '../oauth/admin.ts'
 import {
   adminGrant,
   markedAdmin,
+  memberOf,
   openSince,
   sinceFor,
   siteOf,
@@ -19,14 +20,7 @@ export async function scopesNow(
   now: Date,
   askedAt: string,
 ): Promise<readonly Scope[]> {
-  const member = await bindings.db
-    .prepare(
-      `SELECT m.role, u.sign_ins_since AS since, u.admin_sign_ins_since AS adminSince
-        FROM members AS m JOIN users AS u ON u.id = m.user_id
-        WHERE m.user_id = ?1 AND m.site_id = ?2`,
-    )
-    .bind(actor.userId, site)
-    .first<{ role: string; since: string | null; adminSince: string | null }>()
+  const member = await memberOf(bindings.db, site, actor.userId)
   if (member === null || (member.since !== null && askedAt < member.since)) return []
   if (actor.kind === 'oauth_client') {
     const client = actor.meta?.['oauthClient']

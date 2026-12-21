@@ -865,8 +865,9 @@ describe("a person's sessions", () => {
   })
 
   it('keeps sign-in and the sign-out cutoff available while legacy KV registrations are unavailable', async () => {
-    const worker = boot()
+    const worker = boot({ config: WITH_REGISTRATION })
     const me = await person(worker)
+    const app = await connectApp(worker, me.cookie, 'Earlier app')
     await fresh()
     Reflect.set(worker.env, 'HOLLWARE_PREVIOUS_ADMIN_ORIGINS', 'https://old.example')
     Reflect.set(
@@ -898,6 +899,14 @@ describe("a person's sessions", () => {
       ended.status,
       cutoff,
     ]).toEqual([200, 'retry', 200, NOW])
+    const current = await connectApp(
+      worker,
+      await sessionOf(me.userId, new Date(NOW)),
+      'Current app',
+    )
+    expect(await mcpStatus(worker, current.access)).toBe(200)
+    expect(await refreshStatus(worker, current.clientId, current.refresh)).toBe(200)
+    expect(await mcpStatus(worker, app.access)).toBe(500)
     const pending = () =>
       env.DB.prepare('SELECT origins,pass FROM admin_sign_outs WHERE user_id=?1')
         .bind(me.userId)
@@ -917,6 +926,7 @@ describe("a person's sessions", () => {
     await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
     expect(await pending()).toEqual({ origins: null, pass: 0 })
     await env.OAUTH_KV.delete(key)
+    expect(await mcpStatus(worker, app.access)).toBe(200)
     await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
     expect([await pending(), (await adminClientIds(env.DB)).has('returned-client')]).toEqual([
       { origins: null, pass: 1 },
