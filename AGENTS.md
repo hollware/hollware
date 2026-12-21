@@ -26,11 +26,11 @@ because pnpm 12 starts a new process group. Stopping the `vp dev` launcher leave
 | `vp run e2e:install`          | Scaffold from this checkout, publish via MCP and read |
 | `vp run e2e:upgrade`          | Migrate npm 0.3.0 via 1.15.0 (`-- --from <version>`)  |
 | `vp run e2e:integrations`     | Nuxt, Astro and React Router including previews       |
-| `vp run eval:search`          | Evaluate search with `-- --hollware <url>`            |
+| `vp run eval:search`          | Use `-- --hollware <url> --token-file <file>`         |
 | `node scripts/api.ts --write` | Refresh `api/` after public changes                   |
 
 The hook runs `vp run check:commit` before each commit. Install Chromium once with
-`playwright install chromium`. Run `vp run eval:mcp` and `vp run eval:mcp:compat` for MCP. Use
+`playwright install chromium`. Run `vp run eval:mcp -- --preflight` and `vp run eval:mcp:compat` for MCP. A full eval:mcp uses paid model calls. Use
 `node scripts/api-check.ts --against <ref>` for breaks. The pre-push hook requires
 `vp run review` before signing. For commits made elsewhere,
 `node scripts/pre-push.ts --attest origin` checks HEAD and sends only the note.

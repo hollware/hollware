@@ -2,7 +2,7 @@
 
 `src/index.ts` imports `cloudflare:workers`. `src/compose.ts` resolves config at module load and
 builds MCP, HTTP and RPC once via `createHollwareWith(config, handlers, { clock })`.
-Invalid config throws ConfigError at load time (`tests/index.workerd.test.ts`). Type-check against the generated runtime without Node.
+Invalid config throws ConfigError at load time (`tests/http/compose.workerd.test.ts`). Type-check against the generated runtime without Node.
 Run `*.workerd.test.ts` in `server:workerd` with local D1 and SiteStores.
 
 ## Operations
@@ -58,7 +58,7 @@ Run `*.workerd.test.ts` in `server:workerd` with local D1 and SiteStores.
   answers in the route. Use `src/http/error-statuses.ts` and include request IDs in fixes.
   A database failure is never a 401. Log one JSON object per line.
 - `src/auth` runs checkHostAndOrigin, readBearerToken then checkPersonalToken for
-  hw_pat_ tokens on primary D1. Other tokens go to the authorization server. Schedule touch with waitUntil.
+  hw_pat_, hw_read_ and hw_agt_ tokens on primary D1. Other tokens go to the authorization server. Schedule touch with waitUntil.
   Log refusal reasons privately and return one response for all invalid tokens.
   Intersect scopes with current membership via ROLE_SCOPES. Only site:owner separates owners from admins.
 - `src/oauth` builds one authorization server per public URL with separate resource servers

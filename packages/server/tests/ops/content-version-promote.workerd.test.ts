@@ -304,7 +304,11 @@ async function versionedNotes(
   const notes = {
     ...plain,
     routes: { en: '/notes/:contentVersion/:slug/' },
-    rules: [...(plain.rules ?? []), { rule: 'internal-links-resolve', severity, params: {} }],
+    rules: [
+      ...(plain.rules ?? []),
+      { rule: 'internal-links-resolve', severity, params: {} },
+      { rule: 'images-have-alt', severity: 'warning' as const, params: {} },
+    ],
   }
   const first = docs.versions['docs']
   const second = docs.versions['docs@2']
@@ -315,7 +319,13 @@ async function versionedNotes(
       confirm: true,
       definition: {
         ...structure.definition,
-        collections: { ...structure.definition.collections, notes, 'notes@2': notes },
+        collections: {
+          ...structure.definition.collections,
+          notes,
+          'notes@2': notes,
+          pages: { ...notes, routes: { en: '/pages/:slug/' } },
+          home: { ...notes, singleton: true, routes: { en: '/' } },
+        },
         contentVersions: {
           ...structure.definition.contentVersions,
           notes: {
@@ -1282,21 +1292,60 @@ describe('a ChangeSet that promotes a content version', () => {
     },
   )
 
-  async function defaultGuide(severity: 'error' | 'warning') {
+  async function defaultGuide(severity: 'error' | 'warning', collection = 'notes') {
     const world = await setUp()
     await versionedNotes(world, 'private', severity)
     const page = await world.writer().createDraft({
-      collection: 'notes',
+      collection,
       locale: 'en',
       slug: 'guide',
-      markdown: '---\ntitle: Guide\n---\n\nRead [naming](/notes/2.x/naming/).\n',
+      markdown:
+        '---\ntitle: Guide\n---\n\nRead [naming](/notes/2.x/naming/).\n\n![](/images/edge.png)\n',
     })
     return { world, input: { id: page.entry?.id ?? '', version: page.entry?.version ?? 0 } }
   }
 
-  it('blocks a default edition linking directly to a private page', async () => {
-    const { world, input } = await defaultGuide('error')
-    expect((await world.writer().publish(input)).outcome).toBe('blocked')
+  it.each(['notes', 'pages'])(
+    'keeps a draft in %s offline when it links directly to a private page',
+    async (collection) => {
+      const { world, input } = await defaultGuide('error', collection)
+      const blocked = await world.writer().publish(input)
+      expect([blocked.outcome, blocked.entry?.status]).toEqual(['blocked', 'draft'])
+    },
+  )
+
+  it('accepts a link to the singleton arriving with a page and its own link to itself', async () => {
+    const world = await setUp()
+    await versionedNotes(world, 'private')
+    const create = async (collection: string, markdown: string) => {
+      const { entry } = await world
+        .writer()
+        .createDraft({ collection, locale: 'en', slug: collection, markdown })
+      return { id: entry?.id ?? '', version: entry?.version ?? 0 }
+    }
+    const home = await create('home', page('Home') + '\n[Home](/)\n')
+    const guide = await create('pages', page('Guide') + '\n[Home](/)\n')
+    const result = await world.writer().publish({ ...guide, group: [home] })
+    expect(result.outcome).toBe('published')
+  })
+
+  it('returns the pending review on a repeated request for one versioned page', async () => {
+    const world = await setUp()
+    await versionedNotes(world, 'private')
+    const { entry } = await world.writer().createDraft({
+      collection: 'notes',
+      locale: 'en',
+      slug: 'another',
+      markdown: page('Another'),
+    })
+    const input = { id: entry?.id ?? '', version: entry?.version ?? 0 }
+    const first = await world.writer().requestReview(input)
+    const again = await world.writer().requestReview(input)
+    expect([first.outcome, again.outcome, again.review?.id]).toEqual([
+      'pending_review',
+      'pending_review',
+      first.review?.id,
+    ])
   })
 
   it('carries acknowledged reader warnings into the scheduled publication', async () => {
@@ -1306,6 +1355,10 @@ describe('a ChangeSet that promotes a content version', () => {
     expect(asked.outcome).toBe('needs_acknowledgement')
     const acknowledgeWarnings =
       asked.verdict?.warnings.map(({ contract, path }) => ({ contract, path })) ?? []
+    expect(acknowledgeWarnings).toEqual([
+      { contract: 'images-have-alt', path: '/body' },
+      { contract: 'internal-links-resolve', path: '/body' },
+    ])
     const saved = await world.writer().publish({ ...schedule, acknowledgeWarnings })
     expect([saved.outcome, saved.verdict?.warnings]).toEqual(['scheduled', asked.verdict?.warnings])
     const job = await siteSql(world.key)

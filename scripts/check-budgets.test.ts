@@ -476,6 +476,19 @@ describe('measureBuild', () => {
     expect(read("; import('../ops/where.ts')")).toEqual(['read-imports-write'])
   })
 
+  it('keeps the menu and block editors out of the published reader', () => {
+    const editors = ['menus', 'blocks', 'block-types', 'move', 'unpublish', 'schedule-unpublish']
+    const modules: ModuleSize[] = editors.map((name) => ({
+      ...module(name, false, [], ['/repo/packages/server/src/ops/' + name + '.ts']),
+      read: 'published',
+    }))
+    expect(
+      checkBudgets(measurement(1, 1, [...PLACED, ...modules]), BUDGETS).filter(
+        (v) => v.rule === 'read-imports-write',
+      ).length,
+    ).toBe(editors.length)
+  })
+
   it('finds a write pulled in by a lazy RPC read through its static imports only', () => {
     buildFixture()
     write(

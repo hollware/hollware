@@ -1041,6 +1041,7 @@ describe('the consumer of the events Queue', () => {
   })
 
   it('keeps a late recovery within the deferred dispatch until a manual resend', async () => {
+    await boot().ready()
     const { site, id } = await missingSite('queued')
     const store = env.SITES.get(env.SITES.idFromName(site))
     const late = () => store.deferEvent(site, { id, generation: 0 }, NOW, false)
