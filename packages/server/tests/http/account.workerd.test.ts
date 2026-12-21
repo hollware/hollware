@@ -865,6 +865,7 @@ describe("a person's sessions", () => {
   it('keeps sign-in and the sign-out cutoff available while legacy KV registrations are unavailable', async () => {
     const worker = boot()
     const me = await person(worker)
+    await fresh()
     Reflect.set(worker.env, 'HOLLWARE_PREVIOUS_ADMIN_ORIGINS', 'https://old.example')
     Reflect.set(
       worker.env,
@@ -895,6 +896,22 @@ describe("a person's sessions", () => {
       ended.status,
       cutoff,
     ]).toEqual([200, 'retry', 200, NOW])
+    const pending = () =>
+      env.DB.prepare('SELECT origins,pass FROM admin_sign_outs WHERE user_id=?1')
+        .bind(me.userId)
+        .first()
+    await expect(stepGrantCleanups(env.DB, worker.env.OAUTH_KV, NOW)).rejects.toThrow(
+      'KV unavailable',
+    )
+    expect(await pending()).toEqual({ origins: PUBLIC_URL + ' https://old.example', pass: 0 })
+    const key = 'hollware:admin-client:https://old.example/callback'
+    await env.OAUTH_KV.put(key, 'returned-client')
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
+    await env.OAUTH_KV.delete(key)
+    expect([await pending(), (await adminClientIds(env.DB)).has('returned-client')]).toEqual([
+      { origins: null, pass: 1 },
+      true,
+    ])
   })
 
   it('finds an unmarked grant of an older D1 registration even when KV lists no callbacks', async () => {

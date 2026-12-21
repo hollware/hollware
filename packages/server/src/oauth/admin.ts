@@ -42,25 +42,60 @@ export async function adminClient(oauth: OAuth, env: HollwareEnv): Promise<Admin
   return { clientId, redirectUri }
 }
 
-export async function rememberClients(env: HollwareEnv) {
+export function adminOrigins(env: HollwareEnv) {
+  return [env.HOLLWARE_PUBLIC_URL, env.HOLLWARE_PREVIOUS_ADMIN_ORIGINS].join(' ').trim()
+}
+
+export async function rememberClients(
+  db: D1Database,
+  kv: KVNamespace,
+  origins: string,
+  held?: () => void,
+) {
   const issuers = new Set(
-    [env.HOLLWARE_PUBLIC_URL, ...(env.HOLLWARE_PREVIOUS_ADMIN_ORIGINS ?? '').split(/\s+/)]
+    origins
+      .split(/\s+/)
       .filter((value) => /^https?:\/\//i.test(value) && URL.canParse(value))
       .map((value) => new URL(value).origin),
   )
-  const known = await adminClientIds(env.DB)
+  const known = await adminClientIds(db)
   for (const issuer of issuers) {
+    held?.()
     const clients = await Promise.all(
-      ['/callback', '/admin/callback'].map((path) => env.OAUTH_KV.get(KEY + issuer + path)),
+      ['/callback', '/admin/callback'].map((path) => kv.get(KEY + issuer + path)),
     )
     for (const client of clients) {
       if (!client || known.has(client)) continue
-      await env.DB.prepare('INSERT OR IGNORE INTO _hollware_meta (key,value) VALUES (?1,?2)')
+      held?.()
+      await db
+        .prepare('INSERT OR IGNORE INTO _hollware_meta (key,value) VALUES (?1,?2)')
         .bind(KEY + 'legacy:' + client, client)
         .run()
       known.add(client)
     }
   }
+  return known
+}
+
+export async function registeredClients(
+  db: D1Database,
+  kv: KVNamespace,
+  user: string,
+  held?: () => void,
+): Promise<Set<string>> {
+  const job = await db
+    .prepare('SELECT id,origins FROM admin_sign_outs WHERE user_id=?1 AND origins IS NOT NULL')
+    .bind(user)
+    .first<{ id: string; origins: string }>()
+  if (!job) return adminClientIds(db)
+  const clients = await rememberClients(db, kv, job.origins, held)
+  held?.()
+  const written = await db
+    .prepare('UPDATE admin_sign_outs SET origins=NULL WHERE id=?1')
+    .bind(job.id)
+    .run()
+  if (!written.meta.changes) return registeredClients(db, kv, user, held)
+  return clients
 }
 
 export async function adminClientIds(db: D1Database) {

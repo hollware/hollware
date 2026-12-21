@@ -148,6 +148,7 @@ export const adminSignOuts = sqliteTable(
     siteId: siteId(),
     userId: text('user_id').notNull(),
     closedBefore: text('closed_before').notNull(),
+    origins: text('origins'),
     cursor: text('cursor'),
     pass: integer('pass').notNull().default(0),
     ...timestamps(),

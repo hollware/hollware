@@ -1,5 +1,5 @@
 import type { GrantSummary, OAuthHelpers } from '@cloudflare/workers-oauth-provider'
-import { adminClientIds } from './admin.ts'
+import { registeredClients, adminClientIds } from './admin.ts'
 
 type Grants = Pick<OAuthHelpers, 'listUserGrants' | 'revokeGrant'>
 
@@ -101,7 +101,8 @@ export async function closedGrant(
   )
   if (held === null) return false
   const admin =
-    signIns.adminSince !== null && (markedAdmin(held) || adminGrant(held, await adminClientIds(db)))
+    signIns.adminSince !== null &&
+    (markedAdmin(held) || adminGrant(held, await registeredClients(db, kv, grant.userId)))
   return !openSince(held.metadata, sinceFor(admin, signIns))
 }
 
@@ -139,6 +140,7 @@ interface Cleanup {
   readonly site_id: string
   readonly user_id: string
   readonly everywhere: number | null
+  readonly origins: string | null
   readonly closed_before: string | null
   readonly cursor: string | null
   readonly pass: number
@@ -278,16 +280,21 @@ async function step(
   if (drains.length === CLEANUP_DRAINS || spent + CLEANUP_PAGE + 1 > CLEANUP_OPERATIONS) return
   const cleanup = await db
     .prepare(
-      `SELECT id, site_id, user_id, everywhere, NULL AS closed_before, cursor,
+      `SELECT id, site_id, user_id, everywhere, NULL AS closed_before,NULL AS origins, cursor,
           pass, created_at FROM grant_cleanups
         UNION ALL
-        SELECT id, site_id, user_id, NULL, closed_before, cursor, pass, created_at
+        SELECT id, site_id, user_id, NULL, closed_before,origins, cursor, pass, created_at
           FROM admin_sign_outs
         ORDER BY created_at, id LIMIT 1`,
     )
     .first<Cleanup>()
   if (cleanup === null) return
-  const admins = cleanup.closed_before === null ? new Set<string>() : await adminClientIds(db)
+  const admins =
+    cleanup.closed_before === null
+      ? new Set<string>()
+      : cleanup.origins === null
+        ? await adminClientIds(db)
+        : await registeredClients(db, kv, cleanup.user_id, held)
   held()
   const listed = await kv.list({
     prefix: `grant:${cleanup.user_id}:`,

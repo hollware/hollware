@@ -1,7 +1,7 @@
 import type { Scope } from '@hollware/core'
 import { effectiveScopes, ROLE_SCOPES, ROLES } from '../auth/roles.ts'
 import { hasExpired, parseTokenScopes } from '../auth/token.ts'
-import { adminClientIds } from '../oauth/admin.ts'
+import { registeredClients } from '../oauth/admin.ts'
 import {
   adminGrant,
   markedAdmin,
@@ -65,7 +65,7 @@ async function grantScopes(
   const prefix = `grant:${userId}:`
   const scopes = new Set<string>()
   let known: Promise<ReadonlySet<string>> | undefined
-  const admins = () => (known ??= adminClientIds(db))
+  const admins = () => (known ??= registeredClients(db, kv, userId))
   let cursor: string | null = null
   do {
     const page: KVNamespaceListResult<unknown> = await kv.list({ prefix, cursor })

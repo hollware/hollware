@@ -80,7 +80,7 @@ Run `*.workerd.test.ts` in `server:workerd` with local D1 and SiteStores.
 - Admin callbacks use D1 registrations. On upgrade, adopt the issuer's two legacy callback
   keys directly. For previous hosts set `HOLLWARE_PREVIOUS_ADMIN_ORIGINS` to their
   space-separated origins. Never infer a complete registration set from KV listings. Sign-out cuts
-  off older admin sessions immediately. Grant deletion runs later under the cleanup lease.
+  off older admin sessions immediately. Retain unresolved origins in D1 until grant checks or cleanup retry them. Grant deletion runs later under the cleanup lease.
   See `tests/http/account.workerd.test.ts`.
 
 ## Decisions

@@ -1,0 +1,1 @@
+ALTER TABLE `admin_sign_outs` ADD `origins` text;

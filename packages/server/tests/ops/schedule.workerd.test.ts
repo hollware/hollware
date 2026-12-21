@@ -225,6 +225,38 @@ describe('publishAt', () => {
     expect([open, closed, await publishes()]).toEqual([true, false, true])
   })
 
+  it('rechecks pending origins before allowing an unmarked scheduled grant', async () => {
+    const world = await newWorld(env.DB, 'schedule-missing-client')
+    const userId = world.tenant.userId
+    const site = world.tenant.key
+    const at = '2026-10-13T09:30:00.000Z'
+    await grant(world, 'old-admin', '2026-10-13T09:00:00.000Z', 'client-from-old-domain', false)
+    await env.DB.prepare('UPDATE users SET admin_sign_ins_since=?2 WHERE id=?1')
+      .bind(userId, at)
+      .run()
+    await env.DB.prepare(
+      "INSERT INTO admin_sign_outs (id,user_id,site_id,closed_before,origins,created_at,updated_at) VALUES ('anm_pending',?1,?2,?3,'https://previous.example',?3,?3)",
+    )
+      .bind(userId, site, at)
+      .run()
+    const key = 'hollware:admin-client:https://previous.example/admin/callback'
+    await env.OAUTH_KV.put(key, 'client-from-old-domain')
+    const granted = await scopesNow(
+      { db: env.DB, kv: env.OAUTH_KV },
+      {
+        kind: 'oauth_client',
+        userId,
+        tokenId: null,
+        meta: { oauthClient: 'client-from-old-domain' },
+      },
+      site,
+      world.time.clock.now(),
+      '2026-10-13T10:00:00.000Z',
+    )
+    await env.OAUTH_KV.delete(key)
+    expect(granted).toEqual([])
+  })
+
   it.each([
     ['marked as the admin, of a client no admin registered', 'marked-admin', true],
     ['of a client the admin registered, written before grants were marked', ADMIN, false],

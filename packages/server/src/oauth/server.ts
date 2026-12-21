@@ -18,7 +18,7 @@ import type { OAuthErrorLog } from '../http/types.ts'
 import type { HollwareEnv } from '../index.ts'
 import type { Clock } from '../ports.ts'
 import { siteDb } from '../site/content.ts'
-import { adminClientIds } from './admin.ts'
+import { registeredClients } from './admin.ts'
 import { openSince, sinceFor } from './grants.ts'
 
 const ACCESS_TOKEN_TTL_SECONDS = 60 * 60
@@ -170,7 +170,8 @@ function build(issuer: string, options: OAuthOptions): OAuth {
     if (member === null) return refuse('no_user')
     const admin =
       typeof granted.props.signIn === 'string' ||
-      (member.adminSince !== null && (await adminClientIds(env.DB)).has(granted.clientId))
+      (member.adminSince !== null &&
+        (await registeredClients(env.DB, env.OAUTH_KV, granted.props.userId)).has(granted.clientId))
     if (!openSince(granted.props, sinceFor(admin, member))) return refuse('unknown')
     const principal: RequestPrincipal = {
       kind: 'oauth',

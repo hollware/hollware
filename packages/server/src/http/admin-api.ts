@@ -60,7 +60,7 @@ import {
   renameUser,
   signInsOf,
 } from '../identity/store.ts'
-import { adminClient, adminClientIds, rememberClients } from '../oauth/admin.ts'
+import { adminClient, adminOrigins, registeredClients } from '../oauth/admin.ts'
 import {
   everyGrant,
   grantsOf,
@@ -1232,11 +1232,12 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
     ),
   )
 
-  const grantsApi = (c: Context<GatewayEnv>) => {
+  const grantsApi = (c: Context<GatewayEnv>, userId: string) => {
     const oauth = options.oauth(c.env.HOLLWARE_PUBLIC_URL)
     let known: Promise<ReadonlySet<string>> | undefined
     const isAdmin = async (grant: GrantSummary) =>
-      markedAdmin(grant) || (await (known ??= adminClientIds(c.env.DB))).has(grant.clientId)
+      markedAdmin(grant) ||
+      (await (known ??= registeredClients(c.env.DB, c.env.OAUTH_KV, userId))).has(grant.clientId)
     const openFor = (signIns: SignIns) => async (grant: GrantSummary) =>
       openSince(grant.metadata, sinceFor(true, signIns)) ||
       (openSince(grant.metadata, signIns.since) && !(await isAdmin(grant)))
@@ -1249,7 +1250,7 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
       null,
       async (c, person) => {
         const passkeys = await passkeySummaries(connect(c.env.DB), person.userId)
-        const { helpers, isAdmin, openFor } = grantsApi(c)
+        const { helpers, isAdmin, openFor } = grantsApi(c, person.userId)
         const signIns = await signInsOf(connect(c.env.DB), person.userId)
         const grants = await grantsOf(helpers, person.userId, openFor(signIns))
         const names = new Map<string, Promise<string>>()
@@ -1435,7 +1436,7 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
           return refused('Give the grantId of one of your apps.', 'Send { "grantId": "…" }.')
         }
         note.target = { type: 'grant', id: grantId }
-        const { helpers, isAdmin, openFor } = grantsApi(c)
+        const { helpers, isAdmin, openFor } = grantsApi(c, person.userId)
         const open = openFor(await signInsOf(connect(c.env.DB), person.userId))
         const [grant] = await everyGrant(
           helpers,
@@ -1466,12 +1467,13 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
       'session.end_all',
       async (c, person, note) => {
         const ended = await signOutEverywhere(connect(c.env.DB), {
+          origins: adminOrigins(c.env),
           userId: person.userId,
           site: person.site,
           at: options.clock.now().toISOString(),
         })
         note.target = { type: 'user', id: person.userId }
-        const deferred = await rememberClients(c.env).then(
+        const deferred = await registeredClients(c.env.DB, c.env.OAUTH_KV, person.userId).then(
           () => false,
           () => true,
         )

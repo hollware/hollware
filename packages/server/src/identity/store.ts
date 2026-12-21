@@ -649,7 +649,12 @@ export async function endSession(db: Db, secret: string): Promise<string | null>
 
 export async function signOutEverywhere(
   db: Db,
-  input: { readonly userId: string; readonly site: string; readonly at: string },
+  input: {
+    readonly origins?: string
+    readonly userId: string
+    readonly site: string
+    readonly at: string
+  },
 ): Promise<number> {
   const { userId, site, at } = input
   const latest = sql`(select ${users.adminSignInsSince} from ${users} where ${users.id} = ${userId})`
@@ -680,6 +685,7 @@ export async function signOutEverywhere(
         siteId: site,
         userId,
         closedBefore: latest,
+        origins: input.origins ?? null,
         createdAt: at,
         updatedAt: at,
       })
@@ -689,6 +695,7 @@ export async function signOutEverywhere(
           id: sql`excluded.id`,
           siteId: site,
           closedBefore: sql`excluded.closed_before`,
+          origins: sql`case when ${adminSignOuts.origins} is null then excluded.origins when excluded.origins is null or excluded.origins=${adminSignOuts.origins} then ${adminSignOuts.origins} else ${adminSignOuts.origins} || ' ' || excluded.origins end`,
           cursor: null,
           pass: 0,
           createdAt: sql`max(${adminSignOuts.createdAt},${at})`,
