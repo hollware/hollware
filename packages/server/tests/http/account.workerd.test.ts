@@ -875,7 +875,7 @@ describe("a person's sessions", () => {
             return (key: string, ...args: unknown[]) => {
               if (key.startsWith('hollware:admin-client:'))
                 return Promise.reject(new Error('KV unavailable'))
-              return Reflect.apply(target.get, target, [key, ...args])
+              return Reflect.apply(target.get.bind(target), target, [key, ...args])
             }
           const value: unknown = Reflect.get(target, name)
           return typeof value === 'function' ? value.bind(target) : value
