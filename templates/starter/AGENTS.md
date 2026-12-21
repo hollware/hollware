@@ -9,8 +9,9 @@ the Worker.
   `set_collection` (they need `schema:admin`), or in the admin at `/admin/`. It applies at once;
   nothing here changes and nothing is deployed.
 - `src/worker.ts` stays as it is: `createHollware()` is the whole Worker.
-- `vite.config.ts` keeps its `build` and its `resolve` alias: the alias gives the MCP SDK the
-  JSON Schema validator of `@hollware/server/mcp-shims` instead of a second copy it carries.
+- `vite.config.ts` keeps its `build` and its `resolve` aliases: they give the MCP SDK the
+  JSON Schema validator of `@hollware/server/mcp-shims` instead of a second copy it carries, and
+  `@hollware/server/otel-shims` for the OpenTelemetry API it calls only when told to.
 - Content is never edited in files here. Write it through the MCP tools (`create_draft`,
   `update_draft`, `validate`, `publish`) of the Hollware at `HOLLWARE_PUBLIC_URL` + `/mcp`.
 - Run `pnpm test` and `pnpm exec wrangler types --check` after a change of `wrangler.jsonc`, and `pnpm exec hollware doctor` when something does not work.

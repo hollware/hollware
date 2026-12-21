@@ -11,6 +11,7 @@ export default defineConfig({
       '@modelcontextprotocol/server/_shims': fileURLToPath(
         import.meta.resolve('@hollware/server/mcp-shims'),
       ),
+      '@opentelemetry/api': fileURLToPath(import.meta.resolve('@hollware/server/otel-shims')),
     },
   },
   server: { port: 5199, strictPort: true },

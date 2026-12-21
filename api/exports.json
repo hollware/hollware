@@ -954,6 +954,16 @@
     "./mcp-shims": {
       "DefaultJsonSchemaValidator": "value",
       "process": "value"
+    },
+    "./otel-shims": {
+      "SpanKind": "value",
+      "SpanStatusCode": "value",
+      "context": "value",
+      "defaultTextMapSetter": "value",
+      "isSpanContextValid": "value",
+      "metrics": "value",
+      "propagation": "value",
+      "trace": "value"
     }
   },
   "@hollware/vue": {

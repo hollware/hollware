@@ -11,10 +11,13 @@ const READ_GROUP = {
 }
 const LAZY_GROUP = { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 98_304 }
 const CHUNK_NAMES = '[hash].js'
-const ONE_JSON_SCHEMA =
-  "{alias:{'@modelcontextprotocol/server/_shims':fileURLToPath(import.meta.resolve('@hollware/server/mcp-shims'))}}"
+const MCP_SHIMS =
+  "{alias:{'@modelcontextprotocol/server/_shims':fileURLToPath(import.meta.resolve('@hollware/server/mcp-shims')),'@opentelemetry/api':fileURLToPath(import.meta.resolve('@hollware/server/otel-shims'))}}"
 
-const SHIMS = { '@modelcontextprotocol/server/_shims': '@hollware/server/mcp-shims' }
+const SHIMS = {
+  '@modelcontextprotocol/server/_shims': '@hollware/server/mcp-shims',
+  '@opentelemetry/api': '@hollware/server/otel-shims',
+}
 const STRING = String.raw`'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"`
 
 const outsideStrings = (source: string, pattern: string): string =>
@@ -80,11 +83,11 @@ export function checkWorkerBuild(input: {
       message: `Name the chunks of the Worker \`chunkFileNames: '${CHUNK_NAMES}'\` in \`build.rolldownOptions.output\`: every chunk imports the others by name, and the names rolldown gives by default list the modules of each, about 4 KiB more gzipped in all.`,
     })
   }
-  if (resolveOf(playground) !== ONE_JSON_SCHEMA) {
+  if (resolveOf(playground) !== MCP_SHIMS) {
     violations.push({
-      rule: 'worker-build/one-json-schema',
+      rule: 'worker-build/mcp-shims',
       file: playground.path,
-      message: `Give the Worker \`resolve: { alias: { '@modelcontextprotocol/server/_shims': fileURLToPath(import.meta.resolve('@hollware/server/mcp-shims')) } }\`, and no other resolve: the MCP SDK inlines its own copy of @cfworker/json-schema there, and @hollware/server/mcp-shims validates with the one Hollware already loads, about 6 KiB less gzipped.`,
+      message: `Give the Worker \`resolve: { alias: { '@modelcontextprotocol/server/_shims': fileURLToPath(import.meta.resolve('@hollware/server/mcp-shims')), '@opentelemetry/api': fileURLToPath(import.meta.resolve('@hollware/server/otel-shims')) } }\`, and no other resolve: the MCP SDK inlines its own copy of @cfworker/json-schema in its shims, and @hollware/server/mcp-shims validates with the one Hollware already loads, about 6 KiB less gzipped; its OpenTelemetry runs only with \`openTelemetry: true\`, which Hollware never sets, and @hollware/server/otel-shims answers its imports with nothing, about 2.7 KiB less.`,
     })
   }
   if (
@@ -102,7 +105,7 @@ export function checkWorkerBuild(input: {
     violations.push({
       rule: 'worker-build/conformance-as-deployed',
       file: conformance.path,
-      message: `Give the conformance Worker \`"alias": ${JSON.stringify(SHIMS)}\`, and no other alias: the suite runs against the MCP SDK as a project deploys it, with the JSON Schema validator of @hollware/server/mcp-shims.`,
+      message: `Give the conformance Worker \`"alias": ${JSON.stringify(SHIMS)}\`, and no other alias: the suite runs against the MCP SDK as a project deploys it, with the JSON Schema validator of @hollware/server/mcp-shims and no OpenTelemetry API.`,
     })
   }
   return violations
