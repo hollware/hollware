@@ -19,6 +19,8 @@ The review and approval UI. Boundary rules for this package:
   and every action has a name and a shortcut or a menu, never only a hover.
 - Fonts and icons travel in the bundle (`vite.app.config.ts` finds the Lucide icons the app names):
   the admin's policy lets it fetch nothing from another origin.
+- `app/app.css` keeps Tailwind from the themes of the Nuxt UI components the admin does not bundle
+  (`@source not`): the build fails when it bundles one of them (`ui-sources.ts`).
 - Single-file components are type-checked by `vue-tsc` (`types:check`), on TypeScript 6.0.3 of the
   `vue` catalog: TypeScript 7 has no API for it to call. Logic still goes in `app/lib/`, where tests reach it.
 - What the server holds is read with `useQuery` of Pinia Colada (`operation`, `admin` of

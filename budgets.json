@@ -8,12 +8,12 @@
     "reason": "Every module the Worker uploads, gzipped: the plan a site runs on limits it, and an isolate reads what it imports. Raising it needs a reason; what a change saves is taken back from it. Lowered from 659 to 590 on 2026-12-17, as src/identity/webauthn.ts checks a passkey itself (658.99 to 584.04 KiB): the library it replaces carried the X.509 parsing of attestations, which Hollware asks for none of. The tests hold it to the answers of that library. Lowered from 590 to 580 on 2026-12-18, as the modules of the startup are built into one chunk, gzipped together (587.27 to 573.08 KiB). Lowered to 575 on 2026-12-18, as the lazy chunks that the same entries load are merged up to 16 KiB by the second codeSplitting group of apps/playground/vite.config.ts that the starter shares (582.87 to 570.36 KiB; startup 22.7 ms, a cold write about 101 ms before and after), with the dependencies of 2026-12-18 and the MCP SDK held at 2.4 (2.5 adds @opentelemetry/api, 4.4 KiB). Lowered to 571 on 2026-12-19, as the chunks of the Worker are named by their hash, which every import between them repeats, and the baseline of a site's store drops its default actions (575.09 to 570.30 KiB). Lowered to 566 on 2026-12-20 after splitting out RPC reads and merging other small lazy chunks up to 48 KiB (571.34 to 564.63 KiB with admin sign-out)."
   },
   "adminEntry": {
-    "gzipKiB": 227,
-    "reason": "The scripts and the styles the admin's page names: what a browser reads before the first screen, but for its language. A page, the editor, the comparison of two texts and each language load when they are opened."
+    "gzipKiB": 223,
+    "reason": "The scripts and the styles the admin's page names: what a browser reads before the first screen, but for its language. A page, the editor, the comparison of two texts and each language load when they are opened. Lowered from 227 to 223 on 2026-12-21, as app/app.css keeps Tailwind from the themes of the Nuxt UI components the admin never bundles, which ui-sources.ts checks on each build (226.74 to 219.98 KiB)."
   },
   "admin": {
-    "gzipKiB": 1012,
-    "reason": "Every script and style of the built admin, gzipped one by one: the assets each project uploads and what the npm package of the admin carries. Lowered from 1016 to 1012 on 2026-12-20, as the admin checks the name of a menu with core's src/menus/name.ts alone, without src/menus.ts and the schemas of every operation it imports (1015.96 to 1010.22 KiB)."
+    "gzipKiB": 1006,
+    "reason": "Every script and style of the built admin, gzipped one by one: the assets each project uploads and what the npm package of the admin carries. Lowered from 1016 to 1012 on 2026-12-20, as the admin checks the name of a menu with core's src/menus/name.ts alone, without src/menus.ts and the schemas of every operation it imports (1015.96 to 1010.22 KiB). Lowered from 1012 to 1006 on 2026-12-21 by the same themes left out of the stylesheet (1011.13 to 1004.38 KiB)."
   },
   "startup": {
     "ms": 50,
