@@ -61,6 +61,10 @@ async function publishAttempt(
   if (found === null) return { outcome: 'not_found' }
   const { entry, revision } = found
   const collection = collectionOfEntry(context.site, entry)
+  if (collection.edition?.default === false)
+    return mayPublish
+      ? publishGroup(input, context, attempts)
+      : askForReview({ ...input, unpublish: [] }, context)
   if (entry.version !== input.version) {
     return { outcome: 'conflict', conflict: conflictAt(entry.version, entry.headRevision) }
   }

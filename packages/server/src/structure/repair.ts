@@ -26,7 +26,7 @@ export async function holdsSite(
   ])
   if (
     createdAt !== undefined &&
-    (!current?.served || current.created_at !== createdAt || current.version > version)
+    (!current?.served || current.created_at !== createdAt || current.version !== version)
   )
     return false
   return (
