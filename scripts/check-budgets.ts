@@ -1,4 +1,4 @@
-import { parseSync, Visitor } from 'vite-plus'
+import { minifySync, parseSync, Visitor } from 'vite-plus'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -6,6 +6,7 @@ import { dirname, join, posix, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { newId } from '../packages/core/src/ids.ts'
+import { lazily } from '../packages/server/src/lazily.ts'
 import { generatePersonalToken, hashPersonalToken } from '../packages/core/src/tokens.ts'
 
 const KIB = 1024
@@ -550,22 +551,23 @@ function functionsIn(statements: unknown): [string, unknown][] {
   })
 }
 
-function deferring(fn: unknown): boolean {
-  if (!isNode(fn) || !FUNCTIONS.has(fn.type) || !Array.isArray(fn.params)) return false
-  const values = new Set(fn.params.map(nameOf).filter((name) => name !== undefined))
-  const none = new Set<string>()
-  const scope = { values, calls: new Set<string>(), lazy: none, keyed: none }
-  const inner = functionsIn(Object(fn.body).body)
-  for (let grew = true; grew;) {
-    grew = false
-    for (const [name, local] of inner) {
-      if (scope.calls.has(name) || uses(bodyOf(local), scope).length === 0) continue
-      scope.calls.add(name)
-      grew = true
-    }
-  }
-  return values.size > 0 && uses(fn.body, scope).length === 0
-}
+const shape = (value: unknown): string =>
+  JSON.stringify(value, (key, part: unknown) =>
+    key === 'start' || key === 'end' || key === 'name'
+      ? undefined
+      : typeof part === 'bigint'
+        ? `${part}n`
+        : part,
+  )
+
+const LAZILY = shape(
+  bodyOf(
+    topLevel(minifySync('lazily.js', `export ${String(lazily)}`).code, 'lazily.js')[0]?.declaration,
+  ),
+)
+
+const isLazily = (fn: unknown): boolean =>
+  isNode(fn) && FUNCTIONS.has(fn.type) && shape(bodyOf(fn)) === LAZILY
 
 function exportedFunctions(body: readonly Node[]): Map<string, unknown> {
   const locals = new Map(functionsIn(body))
@@ -612,7 +614,7 @@ export function earlyReads(
         const local = nameOf(specifier.local)
         const imported = nameOf(specifier.imported)
         if (local === undefined) continue
-        if (imported !== undefined && deferring(exported.get(imported))) lazy.add(local)
+        if (imported !== undefined && isLazily(exported.get(imported))) lazy.add(local)
         if (!cycle.includes(from)) continue
         const isFunction = imported !== undefined && (hoisted.get(from)?.has(imported) ?? false)
         ;(isFunction ? calls : values).add(local)
@@ -638,7 +640,7 @@ export function earlyReads(
         if (local !== undefined && isNode(init) && RUNNABLE.has(init.type)) add(local, init)
       }
     }
-    for (const [name, fn] of locals) if (deferring(fn)) lazy.add(name)
+    for (const [name, fn] of locals) if (isLazily(fn)) lazy.add(name)
     const scope = { values, calls, lazy, keyed }
     for (let grew = true; grew;) {
       grew = false

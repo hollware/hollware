@@ -557,7 +557,7 @@ describe('earlyReads', () => {
   const ran = (
     statements: readonly string[],
     exported = 'var m=1;export{m};',
-    shared = 'function e(e){return e()}export{e as now};',
+    shared = 'function e(e){return e()}function t(e){let t;return()=>t??=e()}export{e as now,t as later};',
   ) => {
     const cycle: Record<string, string> = {
       'p.js': ['import{m}from"./q.js";', ...statements, 'export{p};'].join('\n'),
@@ -650,6 +650,54 @@ describe('earlyReads', () => {
       ['m'],
       'var p=run({go(){return m}});',
     ],
+    [
+      'a local function that runs the callback through a function declared in a block',
+      ['function now(f){{function r(){return f()}return r()}}', 'var p=now(()=>m);'],
+      ['m'],
+      'var p=now(()=>m);',
+    ],
+    [
+      'a local function that runs the callback through an arrow it assigns',
+      ['function now(f){let r;r=()=>f();return r()}', 'var p=now(()=>m);'],
+      ['m'],
+      'var p=now(()=>m);',
+    ],
+    [
+      'a local function that runs the callback through a method of its object',
+      ['function now(f){return{r(){return f()}}.r()}', 'var p=now(()=>m);'],
+      ['m'],
+      'var p=now(()=>m);',
+    ],
+    [
+      'a local function that runs the callback from its rest parameter',
+      ['function now(...f){return f[0]()}', 'var p=now(()=>m);'],
+      ['m'],
+      'var p=now(()=>m);',
+    ],
+    [
+      'a local function that runs the callback and holds a BigInt',
+      ['function now(f){return f()+1n}', 'var p=now(()=>m);'],
+      ['m'],
+      'var p=now(()=>m);',
+    ],
+    [
+      'a local function that runs the callback from its arguments',
+      ['function now(){return arguments[0]()}', 'var p=now(()=>m);'],
+      ['m'],
+      'var p=now(()=>m);',
+    ],
+    [
+      'a local function that defers the callback but is not lazily',
+      ['function later(load){let v;return()=>v??=load()}', 'var p=later(()=>m);'],
+      ['m'],
+      'var p=later(()=>m);',
+    ],
+    [
+      'a function of a chunk outside the cycle that defers the callback but is not lazily',
+      ['import{later as l}from"./s.js";', 'var p=l(()=>m);'],
+      ['m'],
+      'var p=l(()=>m);',
+    ],
   ])(
     'names a statement that reads a binding of its cycle through %s',
     (_, statements, names, statement) => {
@@ -659,8 +707,8 @@ describe('earlyReads', () => {
 
   it.each([
     [
-      'a local function that runs its callback later',
-      ['function lazily(load){let v;return()=>v??=load()}', 'var p=lazily(()=>m);'],
+      'lazily declared in the chunk',
+      ['function n(e){let t;return()=>t??=e().catch(e=>{throw t=void 0,e})}', 'var p=n(()=>m);'],
     ],
     ['a callback of then', ['var p=Promise.resolve().then(()=>m);']],
     ['a callback of catch', ['var p=Promise.resolve().catch(()=>m);']],
@@ -685,12 +733,22 @@ describe('earlyReads', () => {
   it.each([
     [
       'a function declaration it exports by name',
-      'function e(e){let t;return()=>t??=e()}export{e as lazily};',
+      'function e(e){let t;return()=>t??=e().catch(e=>{throw t=void 0,e})}export{e as lazily};',
     ],
-    ['an arrow it exports by name', 'var e=e=>{let t;return()=>t??=e()};export{e as lazily};'],
-    ['an exported function declaration', 'export function lazily(e){let t;return()=>t??=e()}'],
+    [
+      'an arrow it exports by name',
+      'var e=e=>{let t;return()=>t??=e().catch(e=>{throw t=void 0,e})};export{e as lazily};',
+    ],
+    [
+      'an exported function declaration',
+      'export function lazily(e){let t;return()=>t??=e().catch(e=>{throw t=void 0,e})}',
+    ],
+    [
+      'a declaration of another name with other local names',
+      'function a(n){let r;return()=>r??=n().catch(o=>{throw r=void 0,o})}export{a as lazily};',
+    ],
   ])(
-    'names no statement that hands a binding of its cycle to a function of a chunk outside the cycle that runs it later, from %s',
+    'names no statement that hands a binding of its cycle to lazily of a chunk outside the cycle, from %s',
     (_, shared) => {
       expect(
         ran(['import{lazily as l}from"./s.js";', 'var p=l(()=>m);'], undefined, shared),

@@ -49,7 +49,8 @@ The hook runs `vp run check:commit` before each commit. Install Chromium once wi
 - A higher budget needs a reason. `scripts/check-budgets.ts` checks source maps for lazyPackages and
   lazySources in startup, fails above startup.ms and reports write costs.
   It also rejects write handlers in the static imports of lazy RPC reads, and a chunk that reads
-  at its top level what a chunk importing it back sets.
+  at its top level what a chunk importing it back sets. Only `then`, `catch`, `finally`, timers,
+  `queueMicrotask`, a `Proxy` handler and `lazily` of `packages/server/src/lazily.ts` defer a callback.
 
 ## Layout
 
