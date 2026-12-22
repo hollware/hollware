@@ -267,6 +267,19 @@ const fresh = async () => {
   await env.DB.prepare('DELETE FROM grant_drains').run()
 }
 
+const unreadable = (kv: KVNamespace): KVNamespace =>
+  new Proxy(kv, {
+    get(target, name) {
+      if (name === 'get')
+        return (key: string, ...args: unknown[]) =>
+          key.startsWith('hollware:admin-client:')
+            ? Promise.reject(new Error('KV unavailable'))
+            : Reflect.apply(target.get.bind(target), target, [key, ...args])
+      const value: unknown = Reflect.get(target, name)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+
 const counting = () => {
   const spent = { kv: 0, db: 0 }
   const unwrapped = new WeakMap<D1PreparedStatement, D1PreparedStatement>()
@@ -695,21 +708,7 @@ describe("a person's sessions", () => {
       .bind(prior.clientId)
       .run()
     Reflect.set(worker.env, 'HOLLWARE_PREVIOUS_ADMIN_ORIGINS', 'https://old.example')
-    Reflect.set(
-      worker.env,
-      'OAUTH_KV',
-      new Proxy(env.OAUTH_KV, {
-        get(target, name) {
-          if (name === 'get')
-            return (key: string, ...args: unknown[]) =>
-              key.startsWith('hollware:admin-client:')
-                ? Promise.reject(new Error('KV unavailable'))
-                : Reflect.apply(target.get.bind(target), target, [key, ...args])
-          const value: unknown = Reflect.get(target, name)
-          return typeof value === 'function' ? value.bind(target) : value
-        },
-      }),
-    )
+    Reflect.set(worker.env, 'OAUTH_KV', unreadable(env.OAUTH_KV))
     await call(worker, me.access, '/v1/admin/account/sessions/end', {})
 
     expect([
@@ -938,22 +937,7 @@ describe("a person's sessions", () => {
     const app = await connectApp(worker, me.cookie, 'Earlier app')
     await fresh()
     Reflect.set(worker.env, 'HOLLWARE_PREVIOUS_ADMIN_ORIGINS', 'https://old.example')
-    Reflect.set(
-      worker.env,
-      'OAUTH_KV',
-      new Proxy(env.OAUTH_KV, {
-        get(target, name) {
-          if (name === 'get')
-            return (key: string, ...args: unknown[]) => {
-              if (key.startsWith('hollware:admin-client:'))
-                return Promise.reject(new Error('KV unavailable'))
-              return Reflect.apply(target.get.bind(target), target, [key, ...args])
-            }
-          const value: unknown = Reflect.get(target, name)
-          return typeof value === 'function' ? value.bind(target) : value
-        },
-      }),
-    )
+    Reflect.set(worker.env, 'OAUTH_KV', unreadable(env.OAUTH_KV))
     const config = await worker.send('/admin/config.json')
     const ended = await call(worker, me.access, '/v1/admin/account/sessions/end', {})
     const cutoff = await env.DB.prepare(
@@ -995,7 +979,7 @@ describe("a person's sessions", () => {
         .bind(me.userId)
         .first()
     await expect(stepGrantCleanups(env.DB, worker.env.OAUTH_KV, NOW)).rejects.toThrow(
-      'KV unavailable',
+      'Admin registration pending.',
     )
     expect(await pending()).toEqual({ origins: PUBLIC_URL + ' https://old.example', pass: 0 })
     const key = 'hollware:admin-client:https://old.example/callback'
@@ -1029,24 +1013,17 @@ describe("a person's sessions", () => {
         "INSERT INTO grant_cleanups (id,site_id,user_id,everywhere,created_at,updated_at) VALUES ('anm_behind',?1,'usr_behind',1,?2,?2)",
       ).bind(SITE_KEY, '2000-01-02T00:00:00.000Z'),
     ])
-    const kv = new Proxy(env.OAUTH_KV, {
-      get(target, name) {
-        if (name === 'get')
-          return (key: string, ...args: unknown[]) =>
-            key.startsWith('hollware:admin-client:')
-              ? Promise.reject(new Error('KV unavailable'))
-              : Reflect.apply(target.get.bind(target), target, [key, ...args])
-        const value: unknown = Reflect.get(target, name)
-        return typeof value === 'function' ? value.bind(target) : value
-      },
-    })
+    const kv = unreadable(env.OAUTH_KV)
     const step = () =>
       stepGrantCleanups(env.DB, kv, NOW).then(
         () => 'ran',
         (error: unknown) => String(error),
       )
 
-    expect([await step(), await step()]).toEqual(['Error: KV unavailable', 'ran'])
+    expect([await step(), await step()]).toEqual([
+      'HollwareError: Admin registration pending.',
+      'ran',
+    ])
     expect(
       await env.DB.prepare(
         "SELECT (SELECT created_at FROM admin_sign_outs WHERE id='anm_kv_out') AS queued, (SELECT pass FROM grant_cleanups WHERE id='anm_behind') AS pass",
@@ -1072,6 +1049,74 @@ describe("a person's sessions", () => {
       null,
       true,
     ])
+  })
+
+  it('counts a former origin whose admin registration only D1 holds as imported', async () => {
+    const worker = boot()
+    await person(worker)
+    await env.DB.prepare(
+      "INSERT INTO _hollware_meta (key,value) VALUES ('hollware:admin-client:https://d1-only.example/admin/callback','d1-only-admin')",
+    ).run()
+    Reflect.set(worker.env, 'HOLLWARE_PREVIOUS_ADMIN_ORIGINS', 'https://d1-only.example')
+
+    expect(
+      (await worker.send('/admin/config.json')).headers.get('X-Hollware-Admin-Migration'),
+    ).toBe(null)
+  })
+
+  it('lists an unmarked admin grant signed in again after a sign-out everywhere while KV cannot import pending origins', async () => {
+    const worker = boot()
+    const me = await person(worker)
+    Reflect.set(worker.env, 'HOLLWARE_PREVIOUS_ADMIN_ORIGINS', 'https://old.example')
+    Reflect.set(worker.env, 'OAUTH_KV', unreadable(env.OAUTH_KV))
+    await call(worker, me.access, '/v1/admin/account/sessions/end', {})
+    const again = await signInAdmin(worker, await sessionOf(me.userId, new Date(LATER)))
+    for (const { name } of (await env.OAUTH_KV.list({ prefix: `grant:${me.userId}:` })).keys) {
+      const held = await env.OAUTH_KV.get<{ metadata: Record<string, unknown> }>(name, 'json')
+      if (held === null) continue
+      const { admin: _, ...metadata } = held.metadata
+      await env.OAUTH_KV.put(name, JSON.stringify({ ...held, metadata }))
+    }
+    const page = await call(worker, again.access, '/v1/admin/account')
+    const status = page.status
+    const { apps } = await page.json<{ apps?: { admin: boolean }[] }>()
+    Reflect.set(worker.env, 'OAUTH_KV', env.OAUTH_KV)
+    await drain()
+
+    expect([status, apps?.map((app) => app.admin)]).toEqual([200, [true]])
+  })
+
+  it('keeps the place of an admin sign-out whose import outlived the run', async () => {
+    await drain()
+    const { userId } = await seedToken(env.DB, SITE_KEY, { role: 'owner' })
+    await env.DB.prepare(
+      "INSERT INTO admin_sign_outs (id,user_id,site_id,closed_before,origins,created_at,updated_at) VALUES ('anm_outlived',?1,?2,?3,'https://outlived.example',?3,?3)",
+    )
+      .bind(userId, SITE_KEY, '2000-01-01T00:00:00.000Z')
+      .run()
+    const key = 'hollware:admin-client:https://outlived.example/callback'
+    await env.OAUTH_KV.put(key, 'outlived-admin')
+    let late = false
+    const kv = new Proxy(env.OAUTH_KV, {
+      get(target, name) {
+        if (name === 'get')
+          return (asked: string, ...args: unknown[]) => {
+            late ||= asked === key
+            return Reflect.apply(target.get.bind(target), target, [asked, ...args])
+          }
+        const value: unknown = Reflect.get(target, name)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    await stepGrantCleanups(env.DB, kv, NOW, () => (late ? LATER : NOW))
+    await env.OAUTH_KV.delete(key)
+
+    expect(
+      await env.DB.prepare("SELECT created_at FROM admin_sign_outs WHERE id='anm_outlived'").first(
+        'created_at',
+      ),
+    ).toBe('2000-01-01T00:00:00.000Z')
+    await drain()
   })
 
   it('finds an unmarked grant of an older D1 registration even when KV lists no callbacks', async () => {

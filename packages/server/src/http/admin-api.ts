@@ -60,7 +60,7 @@ import {
   renameUser,
   signInsOf,
 } from '../identity/store.ts'
-import { adminClient, adminOrigins, registeredClients } from '../oauth/admin.ts'
+import { adminClient, adminOrigins, isAdminClient } from '../oauth/admin.ts'
 import { closes, everyGrant, grantsOf, markedAdmin, siteOf, type SignIns } from '../oauth/grants.ts'
 import {
   ACTIVITY_CSV_COLUMNS,
@@ -1226,10 +1226,8 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
 
   const grantsApi = (c: Context<GatewayEnv>, userId: string) => {
     const oauth = options.oauth(c.env.HOLLWARE_PUBLIC_URL)
-    let known: Promise<ReadonlySet<string>> | undefined
-    const isAdmin = async (grant: GrantSummary) =>
-      markedAdmin(grant) ||
-      (await (known ??= registeredClients(c.env.DB, c.env.OAUTH_KV, userId))).has(grant.clientId)
+    const isAdmin = (grant: GrantSummary) =>
+      markedAdmin(grant) || isAdminClient(c.env.DB, c.env.OAUTH_KV, userId, grant.clientId)
     const openFor = (signIns: SignIns) => async (grant: GrantSummary) =>
       !(await closes(grant.metadata, signIns, () => isAdmin(grant)))
     return { helpers: oauth.authorizationServer.getOAuthApi(c.env), isAdmin, openFor }
@@ -1464,7 +1462,7 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
           at: options.clock.now().toISOString(),
         })
         note.target = { type: 'user', id: person.userId }
-        const deferred = await registeredClients(c.env.DB, c.env.OAUTH_KV, person.userId).then(
+        const deferred = await isAdminClient(c.env.DB, c.env.OAUTH_KV, person.userId, '').then(
           () => false,
           () => true,
         )
