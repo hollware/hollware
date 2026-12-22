@@ -79,18 +79,23 @@ const SITE: Record<string, Spec> = {
 }
 
 const NAME: Readonly<Record<string, string>> = {
-  a: 'lazy-ca978112ca1bbdca',
-  b: 'lazy-3e23e8160039594a',
-  c: 'lazy-2e7d2c03a9507ae2',
-  q: 'lazy-8e35c2cd3bf6641b',
-  s: 'lazy-043a718774c572bd',
-  n: 'lazy-1b16b1df538ba12d',
-  big: 'lazy-2a21fe6d592a19b7',
-  only: 'lazy-f905b19542ed08c9',
-  shared: 'lazy-a4d26868017c0ccf',
-  '/m/000.ts': 'lazy-ccd0f79ccc232595',
-  '/m/150.ts': 'lazy-5d6a83c9d5404e75',
-  '/m/299.ts': 'lazy-d493893517a30730',
+  a: 'lazy-0-ca978112ca1bbdca',
+  b: 'lazy-0-3e23e8160039594a',
+  c: 'lazy-2-2e7d2c03a9507ae2',
+  q: 'lazy-0-8e35c2cd3bf6641b',
+  s: 'lazy-0-043a718774c572bd',
+  'q then s': 'lazy-1-043a718774c572bd',
+  n: 'lazy-0-1b16b1df538ba12d',
+  big: 'lazy-1-2a21fe6d592a19b7',
+  only: 'lazy-1-f905b19542ed08c9',
+  shared: 'lazy-0-a4d26868017c0ccf',
+  boot: 'lazy-1-4509beb0ab401d71',
+  x: 'lazy-1-8d069a19565f7f29',
+  proxy: 'lazy-0-a822deccfe671739',
+  virtual: 'lazy-0-3dd27627ce1bd41f',
+  '/m/000.ts': 'lazy-000-4657c3371fd6db30',
+  '/m/150.ts': 'lazy-150-6af6e3f5180996a3',
+  '/m/299.ts': 'lazy-299-036a8297b47510c9',
 }
 
 const options = (mergeBytes: number) => ({
@@ -300,13 +305,16 @@ describe('lazyChunks', () => {
   }
   CHAIN.main = { entry: true, lazy: links }
 
-  it('asks rolldown for each module once in a build that names each module once', () => {
+  it('asks rolldown about each module at most twice in a build that names each module once', () => {
     const asked: string[] = []
     const build = freshEachCall(graphOf(CHAIN), asked)()
     const group = lazyChunks(options(0))
     const names = [...links, 'main', 'cloudflare:workers'].map((id) => group.name(id, build))
-    expect(asked.length).toBe(302)
-    expect(new Set(asked).size).toBe(302)
+    const times = new Map<string, number>()
+    for (const id of asked) times.set(id, (times.get(id) ?? 0) + 1)
+    expect(asked.length).toBe(603)
+    expect(times.size).toBe(302)
+    expect(Math.max(...times.values())).toBe(2)
     expect([names[0], names[150], names[299]]).toEqual([
       NAME['/m/000.ts'],
       NAME['/m/150.ts'],
@@ -399,9 +407,127 @@ describe('lazyChunks', () => {
         const name = group.name(id, reused)
         if (name !== null) names.set(id, name)
       }
-      expect(Object.fromEntries(names)).toEqual({ q: NAME.q, r: NAME.q, s: NAME.s, u: NAME.s })
+      expect(Object.fromEntries(names)).toEqual({
+        q: NAME.q,
+        r: NAME.q,
+        s: NAME['q then s'],
+        u: NAME['q then s'],
+      })
       expect(chunkCycle(second, names)).toBe(false)
     }
+  })
+
+  it('plans a later build that rolldown hands the same context object anew when its first module is one the earlier build planned but never named', () => {
+    const first: Record<string, Spec> = {
+      main: { entry: true, imports: ['boot'], lazy: ['a'] },
+      boot: {},
+      a: { imports: ['boot'] },
+    }
+    const second: Record<string, Spec> = {
+      main: { entry: true, lazy: ['a', 'boot'] },
+      boot: {},
+      a: { imports: ['boot'] },
+    }
+    for (const order of [
+      ['boot', 'a', 'main'],
+      ['main', 'boot', 'a'],
+      ['a', 'main', 'boot'],
+    ]) {
+      let current = graphOf(first)
+      const reused: ChunkGraph = { getModuleInfo: (id) => current.getModuleInfo(id) }
+      const group = lazyChunks(options(0))
+      expect(group.name('a', reused)).toBe(NAME.a)
+      current = graphOf(second)
+      expect(order.map((id) => group.name(id, reused))).toEqual(
+        order.map((id) => ({ a: NAME.a, boot: NAME.boot, main: null })[id]),
+      )
+    }
+  })
+
+  it('plans anew when the first module named in a later build changes any of what its plan read about it', () => {
+    const first: Record<string, Spec> = {
+      main: { entry: true, lazy: ['x', 'w', 'y'] },
+      x: {},
+      w: {},
+      y: {},
+    }
+    const changed: Record<string, Record<string, Spec>> = {
+      unchanged: first,
+      isEntry: { ...first, x: { entry: true } },
+      code: { ...first, x: { bytes: 20 } },
+      importedIds: { ...first, x: { imports: ['y'] } },
+      dynamicallyImportedIds: { ...first, x: { lazy: ['y'] } },
+      importers: { ...first, w: { imports: ['x'] } },
+      dynamicImporters: { ...first, w: { lazy: ['x'] } },
+    }
+    const asked = Object.entries(changed).map(([field, second]) => {
+      let current = graphOf(first)
+      const lookups: string[] = []
+      const reused: ChunkGraph = {
+        getModuleInfo: (id) => {
+          lookups.push(id)
+          return current.getModuleInfo(id)
+        },
+      }
+      const group = lazyChunks(options(0))
+      for (const id of ['main', 'w', 'y']) group.name(id, reused)
+      current = graphOf(second)
+      lookups.length = 0
+      group.name('x', reused)
+      return [field, lookups.length]
+    })
+    expect(Object.fromEntries(asked)).toEqual({
+      unchanged: 1,
+      isEntry: 5,
+      code: 5,
+      importedIds: 5,
+      dynamicallyImportedIds: 5,
+      importers: 5,
+      dynamicImporters: 5,
+    })
+  })
+
+  it('names the chunks of a graph of virtual modules alike wherever the checkout sits on disk', () => {
+    const names = ['/home/runner/work/hollware/', '/Users/me/hollware/'].map((root) => {
+      const specs: Record<string, Spec> = {
+        [`\0${root}src/main.ts?entry`]: { entry: true, lazy: [`\0${root}src/a.ts?proxy`] },
+        [`\0${root}src/a.ts?proxy`]: {},
+      }
+      return [...planLazyChunks(Object.keys(specs), graphOf(specs), options(0)).values()]
+    })
+    expect(names).toEqual([[NAME.virtual], [NAME.virtual]])
+  })
+
+  it('names the chunks of one graph alike wherever the checkout sits on disk', () => {
+    const under = (root: string): Record<string, Spec> => {
+      const at = (path: string) => `${root}${path}`
+      return {
+        [at('src/main.ts')]: { entry: true, lazy: [at('src/a.ts'), `\0${at('ops/b.ts')}?proxy`] },
+        [at('src/a.ts')]: { imports: [at('node_modules/x/index.js')] },
+        [at('node_modules/x/index.js')]: {},
+        [`\0${at('ops/b.ts')}?proxy`]: {},
+      }
+    }
+    const roots = ['/home/runner/work/hollware/', '/Users/me/.t3/worktrees/hollware/t3-1/', 'C:/a/']
+    const plans = roots.map((root) => {
+      const specs = under(root)
+      const group = lazyChunks(options(0))
+      const graph = graphOf(specs)
+      return Object.keys(specs).map((id) => group.name(id, graph))
+    })
+    expect(plans).toEqual([
+      [null, NAME.x, NAME.x, NAME.proxy],
+      [null, NAME.x, NAME.x, NAME.proxy],
+      [null, NAME.x, NAME.x, NAME.proxy],
+    ])
+    const windows = under('C:\\a\\')
+    const planned = planLazyChunks(Object.keys(windows), graphOf(windows), options(0))
+    expect(Object.keys(windows).map((id) => planned.get(id) ?? null)).toEqual([
+      null,
+      NAME.x,
+      NAME.x,
+      NAME.proxy,
+    ])
   })
 
   it('plans two environments that share module ids apart, each as a group of its own would', () => {

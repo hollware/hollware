@@ -13,6 +13,7 @@ import {
   gzipBytes,
   measureAdmin,
   measureBuild,
+  parseArguments,
   median,
   packageOfSource,
   parseBudgets,
@@ -20,6 +21,7 @@ import {
   type Budgets,
   type Measurement,
   type ModuleSize,
+  USAGE,
 } from './check-budgets.ts'
 
 let directory: string
@@ -501,36 +503,38 @@ describe('checkRebuild', () => {
     cycles,
   })
 
-  it('passes two builds through one config that look each module up once and make the same lazy chunks', () => {
+  const rebuild = (label: string, asked: string[], measured: Measurement) => ({
+    label,
+    asked,
+    sharedContext: false,
+    measurement: measured,
+  })
+  const lookups = (label: string, asked: number, modules: number, most: number) =>
+    `The ${label} of the playground through one vite.config asked rolldown ${asked} times about ${modules} modules, one of them ${most} times, through lazyChunks() of hollware/vite, which looks up each module of a build at most twice, once to plan it and once to check the plan when it is named: more makes a build quadratic in its modules, and none means the build never named a lazy module.`
+
+  it('passes builds through one config that look each module up once or twice and make the same lazy chunks', () => {
     expect(
       checkRebuild([
-        { asked: ['a', 'b', 'c'], measurement: built(2) },
-        { asked: ['c', 'a', 'b'], measurement: built(2) },
+        rebuild('build', ['a', 'b', 'c'], built(2)),
+        rebuild('watched build', ['c', 'a', 'b', 'a', 'c'], built(2)),
+        { ...rebuild('rebuild', ['b', 'b'], built(2)), sharedContext: true },
       ]),
     ).toEqual([])
   })
 
-  it('fails a build that looks a module up twice or none, has a cycle, or makes other lazy chunks than the first', () => {
+  it('fails a build that looks a module up three times or none, has a cycle, or makes other lazy chunks than the first', () => {
     expect(
       checkRebuild([
-        { asked: ['a', 'b', 'a'], measurement: built(2) },
-        { asked: [], measurement: built(3, [['x.js', 'y.js']]) },
+        rebuild('build', ['a', 'b', 'a', 'a'], built(2)),
+        rebuild('rebuild', [], built(3, [['x.js', 'y.js']])),
       ]),
     ).toEqual([
-      {
-        rule: 'rebuild-lookups',
-        message:
-          'Build 1 of the playground through one vite.config asked rolldown 3 times about 2 modules through lazyChunks() of hollware/vite, which looks up each module of a build once: a lookup per name makes a build quadratic in its modules, and none means the build never named a lazy module.',
-      },
-      {
-        rule: 'rebuild-lookups',
-        message:
-          'Build 2 of the playground through one vite.config asked rolldown 0 times about 0 modules through lazyChunks() of hollware/vite, which looks up each module of a build once: a lookup per name makes a build quadratic in its modules, and none means the build never named a lazy module.',
-      },
+      { rule: 'rebuild-lookups', message: lookups('build', 4, 2, 3) },
+      { rule: 'rebuild-lookups', message: lookups('rebuild', 0, 0, 0) },
       {
         rule: 'rebuild-cycle',
         message:
-          'Build 2 of the playground through one vite.config has the chunks x.js, y.js, which import each other: lazyChunks() of hollware/vite planned it with the graph of an earlier build.',
+          'The rebuild of the playground through one vite.config has the chunks x.js, y.js, which import each other: lazyChunks() of hollware/vite planned it with the graph of an earlier build.',
       },
       {
         rule: 'rebuild-chunks',
@@ -538,6 +542,18 @@ describe('checkRebuild', () => {
           'Builds of the playground through one vite.config made 2, 3 lazy chunks of one graph: lazyChunks() of hollware/vite carried a plan from one build into the next.',
       },
     ])
+  })
+})
+
+describe('parseArguments', () => {
+  it('reads --sizes-only and --help and refuses anything else', () => {
+    expect(parseArguments([])).toEqual({ sizesOnly: false })
+    expect(parseArguments(['--sizes-only'])).toEqual({ sizesOnly: true })
+    expect(parseArguments(['--sizes-only', '--help'])).toBe('help')
+    expect(parseArguments(['--size-only'])).toBe(null)
+    expect(USAGE).toContain(
+      '--sizes-only  check the sizes and the chunks of one build: no startup time, no write cost and no rebuilds',
+    )
   })
 })
 

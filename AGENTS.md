@@ -51,7 +51,8 @@ The hook runs `vp run check:commit` before each commit. Install Chromium once wi
   It also rejects write handlers in the static imports of lazy RPC reads, any import cycle
   between chunks and a lazy chunk count outside `lazyChunks` in `budgets.json`. `lazyChunks()` of
   `hollware/vite` merges lazy chunks without making one, planned from each build's module graph,
-  which it checks by building the playground twice through one `vite.config`.
+  which it checks by building the playground three times through one `vite.config`, the
+  third a rebuild of `vite build --watch`; `--sizes-only` skips them.
 
 ## Layout
 
