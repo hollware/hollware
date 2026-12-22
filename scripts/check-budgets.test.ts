@@ -780,6 +780,78 @@ describe('earlyReads', () => {
       'var p=g();',
     ],
     ['the result it hands to a call', ['var p=f(l(()=>m));'], ['m'], 'var p=f(l(()=>m));'],
+    [
+      'the result it assigns to a variable and calls',
+      ['var g;', 'g=l(()=>m);', 'var p=g();'],
+      ['g()'],
+      'var p=g();',
+    ],
+    [
+      'the result it holds in a property and calls as a method',
+      ['var o={g:l(()=>m)};', 'var p=o.g();'],
+      ['o.g()'],
+      'var p=o.g();',
+    ],
+    [
+      'the result it assigns to a property and calls as a method',
+      ['var o={};', 'o.g=l(()=>m);', 'var p=o.g();'],
+      ['o.g()'],
+      'var p=o.g();',
+    ],
+    [
+      'the result it holds under another name and calls',
+      ['var g=l(()=>m),h=g;', 'var p=h();'],
+      ['h()'],
+      'var p=h();',
+    ],
+    [
+      'the result it holds in a variable and calls through a sequence',
+      ['var g=l(()=>m);', 'var p=(0,g)();'],
+      ['g()'],
+      'var p=(0,g)();',
+    ],
+    [
+      'the result it spreads into a call',
+      ['var g=l(()=>m);', 'var p=f(...[g]);'],
+      ['g()'],
+      'var p=f(...[g]);',
+    ],
+    [
+      'the result it holds in a variable and hands to a call',
+      ['var g=l(()=>m);', 'var p=f(g);'],
+      ['g()'],
+      'var p=f(g);',
+    ],
+    [
+      'the result a function holds and calls when it runs',
+      ['function c(){const g=l(()=>m);return g()}', 'var p=c();'],
+      ['c()'],
+      'var p=c();',
+    ],
+    [
+      'the result a function holds in a property and calls when it runs',
+      ['function c(){let o;o={g:l(()=>m)};return o.g()}', 'var p=c();'],
+      ['c()'],
+      'var p=c();',
+    ],
+    [
+      'the result a function holds and hands to a call when it runs',
+      ['function c(){var g=l(()=>m);return[...f(g)]}', 'var p=c();'],
+      ['c()'],
+      'var p=c();',
+    ],
+    [
+      'the result a function holds and calls from a handler it hands to a call when it runs',
+      ['function c(){const k=l(()=>m);return make({load:()=>k()})}', 'var p=c();'],
+      ['c()'],
+      'var p=c();',
+    ],
+    [
+      'the result of a parameter that shadows lazily',
+      ['function c(l){const g=l(()=>m);return 1}', 'var p=c(f);'],
+      ['c()'],
+      'var p=c(f);',
+    ],
   ])(
     'names a statement that reads a binding of its cycle through lazily when it runs %s',
     (_, statements, names, statement) => {
@@ -798,6 +870,48 @@ describe('earlyReads', () => {
       ),
     ).toEqual([])
   })
+
+  it.each([
+    [
+      'a function it runs that holds loaders and returns handlers that call them',
+      [
+        'function c(h){const e=l(()=>m),g=l(async()=>(await h.all(),m)),k=l(()=>m);const x={fetch(r){return e().then(f=>f(r))}};return{fetch:async r=>(await g())(r),queue:async b=>(await k()).queue(b),x,ops:make({mcp:x})}}',
+        'var p=c({all:()=>1});',
+      ],
+    ],
+    ['a function it runs that holds a loader it never calls', ['var p=(()=>{var g=l(()=>m)})();']],
+    ['a loader it hands to then', ['var g=l(()=>m);', 'var p=Promise.resolve().then(g);']],
+    [
+      'a function it runs whose parameter shadows a loader of the chunk',
+      ['var g=l(()=>m);', 'function c(g){return g()}', 'var p=c(1);'],
+    ],
+  ])(
+    'names no statement that reads a binding of its cycle through lazily in %s',
+    (_, statements) => {
+      expect(
+        ran(['import{lazily as l}from"./s.js";', ...statements], undefined, LAZILY_CHUNK),
+      ).toEqual([])
+    },
+  )
+
+  it.each([
+    ['a parameter of the same name', ['function c(m){return m}', 'var p=c(1);'], []],
+    [
+      'a parameter named as a timer',
+      ['function c(setTimeout){return setTimeout(()=>m)}', 'var p=c(f);'],
+      [['p.js', ['c()'], 'var p=c(f);']],
+    ],
+    [
+      'a let of the same name in a block',
+      ['function c(){{let m=1}return m}', 'var p=c();'],
+      [['p.js', ['c()'], 'var p=c();']],
+    ],
+  ])(
+    'names a statement that runs a function reading a binding of its cycle only where %s does not shadow it',
+    (_, statements, reads) => {
+      expect(ran(statements)).toEqual(reads)
+    },
+  )
 
   it('takes an exported function declaration of the cycle as hoisted, read only when called', () => {
     const exported = 'export function m(){return p}'

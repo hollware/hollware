@@ -460,62 +460,206 @@ const bodyOf = (fn: unknown): unknown => {
   return isNode(one) && FUNCTIONS.has(one.type) ? [one.params, one.body] : one
 }
 
-const eager = (arg: unknown): unknown => {
-  const one = unwrapped(arg)
-  if (!isNode(one) || one.type !== 'ObjectExpression' || !Array.isArray(one.properties))
-    return bodyOf(one)
-  return one.properties.map((property: unknown) =>
-    isNode(property) && property.type === 'Property'
-      ? [property.computed === true ? property.key : [], bodyOf(unwrapped(property.value))]
-      : property,
+const calleeOf = (value: unknown): unknown => {
+  const one = unwrapped(value)
+  if (!isNode(one) || one.type !== 'SequenceExpression' || !Array.isArray(one.expressions))
+    return one
+  return calleeOf(one.expressions.at(-1))
+}
+
+function patternNames(pattern: unknown): string[] {
+  if (!isNode(pattern)) return []
+  if (pattern.type === 'Identifier') return typeof pattern.name === 'string' ? [pattern.name] : []
+  if (pattern.type === 'AssignmentPattern') return patternNames(pattern.left)
+  if (pattern.type === 'RestElement') return patternNames(pattern.argument)
+  const parts = pattern.type === 'ArrayPattern' ? pattern.elements : pattern.properties
+  if (!['ArrayPattern', 'ObjectPattern'].includes(pattern.type) || !Array.isArray(parts)) return []
+  return parts.flatMap((part: unknown) =>
+    patternNames(isNode(part) && part.type === 'Property' ? part.value : part),
   )
+}
+
+function within(value: unknown, visit: (node: Node) => void): void {
+  if (Array.isArray(value)) {
+    for (const one of value) within(one, visit)
+    return
+  }
+  if (!isNode(value)) return
+  visit(value)
+  if (FUNCTIONS.has(value.type) || value.type === 'MethodDefinition') return
+  for (const [key, child] of Object.entries(value)) if (key !== 'type') within(child, visit)
+}
+
+interface Frame {
+  readonly parent?: Frame
+  readonly declared: ReadonlySet<string>
+  readonly bindings: ReadonlyMap<string, readonly unknown[]>
+  readonly keyed: ReadonlySet<string>
+}
+
+function bindingsIn(root: unknown): Omit<Frame, 'parent' | 'declared'> {
+  const bindings = new Map<string, unknown[]>()
+  const keyed = new Set<string>()
+  const add = (key: string, value: unknown) =>
+    bindings.set(key, [...(bindings.get(key) ?? []), value])
+  const bind = (name: string | undefined, value: unknown) => {
+    const one = unwrapped(value)
+    if (name === undefined || !isNode(one)) return
+    if (RUNNABLE.has(one.type)) {
+      if (!FUNCTIONS.has(one.type)) keyed.add(name)
+      for (const [key, fn] of runnables(name, one)) add(key, fn)
+    } else if (BOUND.has(one.type)) add(name, one)
+  }
+  within(root, (node) => {
+    if (node.type === 'FunctionDeclaration' || node.type === 'ClassDeclaration')
+      bind(nameOf(node.id), node)
+    if (node.type === 'VariableDeclarator' && isNode(node.id) && node.id.type === 'Identifier')
+      bind(nameOf(node.id), node.init)
+    if (node.type !== 'AssignmentExpression' || node.operator !== '=' || !isNode(node.left)) return
+    if (node.left.type === 'Identifier') bind(nameOf(node.left), node.right)
+    const { object, property, computed } = node.left
+    const owner = unwrapped(object)
+    const right = unwrapped(node.right)
+    if (node.left.type !== 'MemberExpression' || computed === true || !isNode(owner)) return
+    if (owner.type !== 'Identifier' || !isNode(right) || !CALLABLE.has(right.type)) return
+    add(`${nameOf(owner)}.${nameOf(property)}`, right)
+  })
+  return { bindings, keyed }
+}
+
+function declaredIn(fn: Node): Set<string> {
+  const names = Array.isArray(fn.params) ? fn.params.flatMap(patternNames) : []
+  if (fn.type === 'FunctionExpression') names.push(...patternNames(fn.id))
+  const body = isNode(fn.body) && Array.isArray(fn.body.body) ? fn.body.body.filter(isNode) : []
+  for (const statement of body) {
+    if (statement.type === 'FunctionDeclaration' || statement.type === 'ClassDeclaration')
+      names.push(...patternNames(statement.id))
+    if (statement.type === 'VariableDeclaration' && Array.isArray(statement.declarations))
+      for (const one of statement.declarations.filter(isNode)) names.push(...patternNames(one.id))
+  }
+  within(fn.body, (node) => {
+    if (node.type !== 'VariableDeclaration' || node.kind !== 'var') return
+    if (Array.isArray(node.declarations))
+      for (const one of node.declarations.filter(isNode)) names.push(...patternNames(one.id))
+  })
+  return new Set(names)
+}
+
+const frames = new WeakMap<Node, Omit<Frame, 'parent'>>()
+
+function frameOf(fn: Node, parent: Frame): Frame {
+  const known = frames.get(fn) ?? { declared: declaredIn(fn), ...bindingsIn(fn.body) }
+  frames.set(fn, known)
+  return { ...known, parent }
 }
 
 interface Scope {
   readonly values: ReadonlySet<string>
   readonly calls: ReadonlySet<string>
   readonly lazy: ReadonlySet<string>
-  readonly keyed: ReadonlySet<string>
-  readonly held: ReadonlySet<unknown>
+  readonly module: Frame
 }
 
-function uses(root: unknown, scope: Scope): string[] {
-  const { values, calls, lazy, keyed, held } = scope
+function uses(root: unknown, scope: Scope, running = false): string[] {
+  const { values, calls, lazy, module } = scope
   const found = new Set<string>()
-  const walk = (value: unknown): void => {
+  const ran = new Set<unknown>()
+  const entered = new Set<unknown>()
+  const shadowed = (name: string, frame: Frame): boolean => {
+    for (let at = frame; at.parent !== undefined; at = at.parent)
+      if (at.declared.has(name)) return true
+    return false
+  }
+  const loader = (value: unknown, frame: Frame): boolean => {
+    if (!isNode(value) || value.type !== 'CallExpression') return false
+    const callee = calleeOf(value.callee)
+    const name = isNode(callee) && callee.type === 'Identifier' ? nameOf(callee) : undefined
+    return name !== undefined && lazy.has(name) && !shadowed(name, frame)
+  }
+  const enter = (fn: Node, frame: Frame): void => {
+    if (entered.has(fn)) return
+    entered.add(fn)
+    walk([fn.params, fn.body], frameOf(fn, frame))
+  }
+  const run = (one: unknown, frame: Frame): void => {
+    if (ran.has(one)) return
+    ran.add(one)
+    if (Array.isArray(one)) walk(one, frame)
+    else call(one, frame)
+  }
+  const resolve = (name: string, frame: Frame, method?: string): boolean => {
+    for (let at = frame; at.parent !== undefined; at = at.parent) {
+      const own = method === undefined || !at.keyed.has(name) ? at.bindings.get(name) : undefined
+      const member = method === undefined ? undefined : at.bindings.get(`${name}.${method}`)
+      for (const one of [...(own ?? []), ...(member ?? [])]) run(one, at)
+      if (at.declared.has(name)) return true
+    }
+    return false
+  }
+  const call = (callee: unknown, frame: Frame): void => {
+    const one = calleeOf(callee)
+    if (!isNode(one)) return
+    if (FUNCTIONS.has(one.type)) return enter(one, frame)
+    if (loader(one, frame)) return call(Array.isArray(one.arguments) ? one.arguments[0] : [], frame)
+    const member = one.type === 'MemberExpression' && one.computed !== true
+    const owner = member ? unwrapped(one.object) : one
+    const named = isNode(owner) && owner.type === 'Identifier' ? nameOf(owner) : undefined
+    const method = member ? nameOf(one.property) : undefined
+    if (named === undefined || (member && method === undefined)) return
+    if (resolve(named, frame, method)) return
+    const key = method === undefined ? named : `${named}.${method}`
+    if (calls.has(key) || (member && calls.has(named) && !module.keyed.has(named)))
+      found.add(`${key}()`)
+  }
+  const release = (arg: unknown, frame: Frame): void => {
+    const one = unwrapped(arg)
+    if (!isNode(one)) return
+    if (one.type === 'SpreadElement') return release(one.argument, frame)
+    const parts =
+      one.type === 'ObjectExpression'
+        ? one.properties
+        : one.type === 'ArrayExpression'
+          ? one.elements
+          : undefined
+    if (parts === undefined) return call(one, frame)
+    for (const part of Array.isArray(parts) ? parts : [])
+      release(isNode(part) && part.type === 'Property' ? part.value : part, frame)
+  }
+  const walk = (value: unknown, frame: Frame): void => {
     if (Array.isArray(value)) {
-      for (const one of value) walk(one)
+      for (const one of value) walk(one, frame)
       return
     }
     if (!isNode(value)) return
     if (FUNCTIONS.has(value.type) || value.type === 'MethodDefinition') return
     if (value.type === 'PropertyDefinition' && value.static !== true) return
-    if (value.type === 'Property' && value.computed !== true) return walk(value.value)
-    if (value.type === 'MemberExpression' && value.computed !== true) return walk(value.object)
-    if (value.type === 'Identifier' && typeof value.name === 'string' && values.has(value.name))
-      found.add(value.name)
+    if (value.type === 'Property' && value.computed !== true) return walk(value.value, frame)
+    if (value.type === 'MemberExpression' && value.computed !== true)
+      return walk(value.object, frame)
+    const name = value.type === 'Identifier' ? nameOf(value) : undefined
+    if (name !== undefined && values.has(name) && !shadowed(name, frame)) found.add(name)
     if (value.type === 'CallExpression' || value.type === 'NewExpression') {
-      const callee = unwrapped(value.callee)
+      const args: unknown[] = Array.isArray(value.arguments) ? value.arguments : []
+      walk(value.callee, frame)
+      if (loader(value, frame)) return walk(args, frame)
+      call(value.callee, frame)
+      const callee = calleeOf(value.callee)
       const member = isNode(callee) && callee.type === 'MemberExpression'
       const named = nameOf(member ? unwrapped(callee.object) : callee)
       const method = member ? nameOf(callee.property) : undefined
-      const key = method === undefined ? named : `${named}.${method}`
-      const called =
-        (key !== undefined && calls.has(key)) ||
-        (named !== undefined && member && calls.has(named) && !keyed.has(named))
-      if (called) found.add(`${key}()`)
       const deferred =
         (method !== undefined && DEFERRING_METHODS.has(method)) ||
-        (!member && named !== undefined && DEFERRING.has(named)) ||
-        (!member && named !== undefined && lazy.has(named) && held.has(value))
-      walk(bodyOf(callee))
-      const args: unknown[] = Array.isArray(value.arguments) ? value.arguments : []
-      for (const arg of args) walk(deferred ? arg : eager(arg))
+        (!member && named !== undefined && DEFERRING.has(named) && !shadowed(named, frame))
+      for (const arg of args) {
+        walk(arg, frame)
+        if (!deferred) release(arg, frame)
+      }
       return
     }
-    for (const [key, child] of Object.entries(value)) if (key !== 'type') walk(child)
+    for (const [key, child] of Object.entries(value)) if (key !== 'type') walk(child, frame)
   }
-  walk(root)
+  if (running && Array.isArray(root)) for (const one of root) run(one, module)
+  else walk(root, module)
   return [...found].sort()
 }
 
@@ -529,15 +673,20 @@ function runnables(name: string, node: Node): [string, unknown][] {
     const key = nameOf(member.key)
     const value = unwrapped(member.value)
     const fn = isNode(value) && FUNCTIONS.has(value.type)
+    const held = isNode(value) && object && BOUND.has(value.type)
     if (member.kind === 'constructor') made.push(bodyOf(value))
     else if (member.type === 'PropertyDefinition' && member.static !== true) made.push(value)
-    else if (key !== undefined && fn && (object || member.static === true))
+    else if (key !== undefined && (held || (fn && (object || member.static === true))))
       runs.push([`${name}.${key}`, value])
   }
   return object ? runs : [[name, made], ...runs]
 }
 
 const RUNNABLE = new Set([...FUNCTIONS, 'ClassDeclaration', 'ClassExpression', 'ObjectExpression'])
+
+const BOUND = new Set(['Identifier', 'CallExpression'])
+
+const CALLABLE = new Set([...FUNCTIONS, ...BOUND])
 
 function functionsIn(statements: unknown): [string, unknown][] {
   if (!Array.isArray(statements)) return []
@@ -623,47 +772,13 @@ export function earlyReads(
       }
     }
     if (values.size === 0 && calls.size === 0) continue
-    const locals = new Map<string, unknown>()
-    const keyed = new Set<string>()
-    const add = (name: string, node: Node) => {
-      if (node.type !== 'FunctionDeclaration' && !FUNCTIONS.has(node.type)) keyed.add(name)
-      for (const [key, fn] of runnables(name, node)) locals.set(key, fn)
-    }
-    for (const node of body) {
-      const declaration = node.type === 'ExportNamedDeclaration' ? node.declaration : node
-      if (!isNode(declaration)) continue
-      const name = nameOf(declaration.id)
-      if (RUNNABLE.has(declaration.type) && name !== undefined) add(name, declaration)
-      if (declaration.type !== 'VariableDeclaration' || !Array.isArray(declaration.declarations))
-        continue
-      for (const declarator of declaration.declarations.filter(isNode)) {
-        const local = nameOf(declarator.id)
-        const init = unwrapped(declarator.init)
-        if (local !== undefined && isNode(init) && RUNNABLE.has(init.type)) add(local, init)
-      }
-    }
-    for (const [name, fn] of locals) if (isLazily(fn)) lazy.add(name)
-    const held = new Set<unknown>()
-    for (const node of body) {
-      const declaration = node.type === 'ExportNamedDeclaration' ? node.declaration : node
-      if (!isNode(declaration) || !Array.isArray(declaration.declarations)) continue
-      for (const declarator of declaration.declarations.filter(isNode)) {
-        const local = nameOf(declarator.id)
-        const init = unwrapped(declarator.init)
-        if (local === undefined || !isNode(init) || init.type !== 'CallExpression') continue
-        const callee = unwrapped(init.callee)
-        const load: unknown = Array.isArray(init.arguments) ? init.arguments[0] : undefined
-        if (!isNode(callee) || callee.type !== 'Identifier' || !lazy.has(nameOf(callee) ?? ''))
-          continue
-        held.add(init)
-        locals.set(local, { type: 'CallExpression', callee: load, arguments: [] })
-      }
-    }
-    const scope = { values, calls, lazy, keyed, held }
+    const module = { declared: new Set<string>(), ...bindingsIn(body) }
+    for (const [name, list] of module.bindings) if (list.some(isLazily)) lazy.add(name)
+    const scope = { values, calls, lazy, module }
     for (let grew = true; grew;) {
       grew = false
-      for (const [name, fn] of locals) {
-        if (calls.has(name) || uses(bodyOf(fn), scope).length === 0) continue
+      for (const [name, list] of module.bindings) {
+        if (calls.has(name) || uses(list, scope, true).length === 0) continue
         calls.add(name)
         grew = true
       }
