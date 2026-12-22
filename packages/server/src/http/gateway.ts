@@ -58,14 +58,15 @@ export interface GatewayOptions {
   readonly handlers?: Handlers
 }
 
-function withRefusalBody(response: Response, refused: boolean): Response {
-  const ours = unauthorized(refused ? 'unknown' : undefined)
+function withRefusalBody(response: Response, refusal: Refusal | null): Response {
+  const ours = unauthorized(refusal === null ? undefined : refusal === 'role' ? 'role' : 'unknown')
   const headers = new Headers(response.headers)
   headers.set('content-type', 'application/json')
   const challenge = headers.get('www-authenticate')
-  if (challenge !== null)
+  if (refusal === 'role') headers.delete('www-authenticate')
+  else if (challenge !== null)
     headers.set('www-authenticate', challenge.replace('realm="OAuth"', 'realm="hollware"'))
-  return new Response(ours.body, { status: 401, headers })
+  return new Response(ours.body, { status: ours.status, headers })
 }
 
 export type Gateway = (
@@ -144,9 +145,7 @@ export function createGateway(options: GatewayOptions): Gateway {
     if (outcome.failure !== null) throw outcome.failure.error
     if (response.status !== 401) return response
     log({ kind: 'auth_refused', requestId, reason: outcome.refusal ?? 'no_token' })
-    return outcome.refusal === 'role'
-      ? unauthorized(outcome.refusal)
-      : withRefusalBody(response, outcome.refusal !== null)
+    return withRefusalBody(response, outcome.refusal)
   }
 
   const isCorsRead = (request: Request): boolean => {
