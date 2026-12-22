@@ -23,9 +23,11 @@ describe('the first steps of a site', () => {
     ])
   })
 
-  it('counts an agent connected only for a personal token that is neither revoked nor expired', () => {
+  it('counts an agent connected only for a personal token that is neither revoked, refused nor expired', () => {
     const token = { kind: 'personal', revokedAt: null, expiresAt: null }
     expect(done({ tokens: [token] })[0]).toEqual(['agent', true])
+    expect(done({ tokens: [{ ...token, refused: false }] })[0]).toEqual(['agent', true])
+    expect(done({ tokens: [{ ...token, refused: true }] })[0]).toEqual(['agent', false])
     expect(done({ tokens: [{ ...token, expiresAt: '2026-11-01T00:00:00.000Z' }] })[0]).toEqual([
       'agent',
       true,
@@ -36,6 +38,7 @@ describe('the first steps of a site', () => {
           { ...token, revokedAt: '2026-10-20T00:00:00.000Z' },
           { ...token, expiresAt: '2026-10-28T11:59:59.000Z' },
           { ...token, kind: 'read' },
+          { ...token, refused: true },
         ],
       })[0],
     ).toEqual(['agent', false])

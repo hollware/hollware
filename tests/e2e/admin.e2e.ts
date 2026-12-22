@@ -2030,7 +2030,7 @@ test('a form the owner types in keeps their words when an agent changes the same
     const held = await agent.call('get_changeset', { id: behind })
     expect(held.output['layouts']).toMatchObject([{ name: 'reports', stale: false }])
     let saved = false
-    let lastRead = 0
+    let lastRead = Date.now()
     const saving = (request: Request) => {
       if (request.url().endsWith('/v1/ops/set_layout')) saved = true
       if (request.url().endsWith('/v1/ops/get_changeset')) lastRead = Date.now()

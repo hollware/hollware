@@ -53,10 +53,10 @@ function unrouted(given: unknown) {
   for (const one of [
     ...lists('entry', 'entries', 'related', 'ported', 'unchanged'),
     ...Object.values<object>(Object(answer.references)).flat(),
-    ...lists('referrers', 'items', 'conflicts', 'results').map((held) => held.entry),
+    ...lists('referrers', 'items', 'conflicts', 'results').map((held) => held?.entry),
   ])
     if (one?.path) one.path = null
-  for (const { passage } of lists('results')) if (passage) passage.url = null
+  for (const held of lists('results')) if (held?.passage) held.passage.url = null
   if (answer.redirect) answer.redirect = { ...answer.redirect, fromPath: null, toPath: null }
   return answer
 }

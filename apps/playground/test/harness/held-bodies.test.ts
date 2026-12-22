@@ -1,3 +1,5 @@
+import { Readable } from 'node:stream'
+
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 
 import { createPlaygroundHarness, HOLLWARE_URL, siteFetch } from './workers.ts'
@@ -35,10 +37,20 @@ describe('an answer of the harness', () => {
   })
 
   it('lets go of the body it never read once the answer is collected', async () => {
+    const { gc } = globalThis
+    if (typeof gc !== 'function') throw new Error('Run the harness with --expose-gc.')
     const body = (await server.fetch(`${HOLLWARE_URL}/health`)).body
 
-    await collected()
-
+    await expect
+      .poll(
+        async () => {
+          gc()
+          await new Promise((resolve) => setTimeout(resolve, 20))
+          return Reflect.apply(Reflect.get(Readable, 'isDisturbed'), Readable, [body]) === true
+        },
+        { timeout: 5_000, interval: 50 },
+      )
+      .toBe(true)
     expect(await body?.getReader().read()).toEqual({ done: true, value: undefined })
   })
 })

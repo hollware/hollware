@@ -1,6 +1,9 @@
+import { tokenState } from './tokens.ts'
+
 export interface TokenOfSite {
   readonly kind: string
   readonly revokedAt: string | null
+  readonly refused?: boolean
   readonly expiresAt: string | null
 }
 
@@ -22,7 +25,7 @@ export function firstSteps(input: {
   const agent = input.tokens.some(
     (token) =>
       token.kind === 'personal' &&
-      token.revokedAt === null &&
+      tokenState(token) === 'live' &&
       (token.expiresAt === null || token.expiresAt > input.now),
   )
   return [
