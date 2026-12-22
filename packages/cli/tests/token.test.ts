@@ -168,6 +168,68 @@ describe('hollware token create', () => {
     expect(wrangler.calls).toEqual([])
   })
 
+  it('makes a token bounded to collections, paths of slugs and a ChangeSet, and stores its bounds', async () => {
+    const wrangler = fakeWrangler(...createAnswers())
+    const project = setup(wrangler)
+    const changeset = 'chs_01JAB3XQ8ZK4M6N2P5R7S9T0VW'
+
+    const { code, out, err } = await project.run([
+      'token',
+      'create',
+      '--label',
+      'ci',
+      '--collections',
+      'guides, blog,guides',
+      '--paths',
+      '/handbook/,docs/setup',
+      '--changeset',
+      changeset,
+      '--json',
+    ])
+
+    expect([code, err]).toEqual([0, []])
+    expect(wrangler.calls[1]?.args[6]).toBe(
+      `INSERT INTO tokens (id, site_id, user_id, label, hash, scopes, expires_at, created_at, updated_at, bounds) VALUES ('${TOKEN_ID}', 'blog', '${OWNER_ID}', 'ci', '${HASH}', '["content:read","content:write"]', '${IN_90_DAYS}', '${NOW}', '${NOW}', '{"collections":["guides","blog"],"paths":["handbook","docs/setup"],"changeset":"${changeset}"}');`,
+    )
+    expect(JSON.parse(out[0] ?? '')).toMatchObject({
+      bounds: { collections: ['guides', 'blog'], paths: ['handbook', 'docs/setup'], changeset },
+    })
+  })
+
+  it.each([
+    [
+      ['--paths', 'handbook,Docs'],
+      'invalid --paths: "Docs" is not one. Write them as handbook,docs/setup: the slugs of an entry, joined by /.',
+    ],
+    [
+      ['--collections', 'guides,'],
+      'invalid --collections: "" is not one. Write them as guides,blog.',
+    ],
+    [
+      ['--changeset', 'chs_1'],
+      'invalid --changeset "chs_1": give the id of a ChangeSet, such as chs_01JAB3XQ8ZK4M6N2P5R7S9T0VW ("hollware changeset list" shows them).',
+    ],
+    [
+      ['--paths', 'handbook', '--read'],
+      '--read cannot be bounded: a read token reads what the site publishes, all of it.',
+    ],
+    [
+      ['--paths', 'handbook', '--scopes', 'content:read,content:publish,menus:manage'],
+      'a bounded token never holds content:publish, menus:manage: choose among content:read, content:write, entries:write, changesets:write. It writes drafts within its bounds and asks for review.',
+    ],
+  ])('refuses the bounds %j before it calls wrangler', async (flags, message) => {
+    const wrangler = fakeWrangler(...createAnswers())
+    const project = setup(wrangler)
+
+    const { code, err } = await project.run(['token', 'create', '--label', 'ci', ...flags])
+
+    expect([code, err]).toEqual([
+      1,
+      [`hollware token create: ${message} Run "hollware token create --help" for the options.`],
+    ])
+    expect(wrangler.calls).toEqual([])
+  })
+
   it('makes a read token with --read: hw_read_, content:read and the kind read, printed once', async () => {
     const wrangler = fakeWrangler(...createAnswers())
     const project = setup(wrangler)
@@ -399,7 +461,7 @@ describe('hollware token create', () => {
 })
 
 const LIST_SQL =
-  "SELECT tokens.id AS id, tokens.label AS label, tokens.scopes AS scopes, tokens.expires_at AS expires_at, tokens.revoked_at AS revoked_at, tokens.last_used_at AS last_used_at, tokens.created_at AS created_at, users.name AS user_name, users.kind AS user_kind FROM tokens JOIN users ON users.id = tokens.user_id WHERE tokens.site_id = 'blog' ORDER BY tokens.created_at, tokens.id;"
+  "SELECT tokens.id AS id, tokens.label AS label, tokens.scopes AS scopes, tokens.expires_at AS expires_at, tokens.revoked_at AS revoked_at, tokens.last_used_at AS last_used_at, tokens.created_at AS created_at, tokens.bounds AS bounds, users.name AS user_name, users.kind AS user_kind FROM tokens JOIN users ON users.id = tokens.user_id WHERE tokens.site_id = 'blog' ORDER BY tokens.created_at, tokens.id;"
 
 describe('hollware token list', () => {
   it('shows the tokens of the site as a table, whose each is, and never a hash', async () => {
@@ -426,6 +488,7 @@ describe('hollware token list', () => {
           revoked_at: null,
           last_used_at: null,
           created_at: '2026-09-01T00:00:00.000Z',
+          bounds: '{"collections":["guides"],"paths":["handbook","docs/setup"],"changeset":null}',
           user_name: 'gateway',
           user_kind: 'agent',
           hash: 'e'.repeat(64),
@@ -463,10 +526,10 @@ describe('hollware token list', () => {
     expect(wrangler.calls[1]?.args[6]).not.toContain('hash')
     expect(out).toEqual([
       [
-        'ID                              LABEL          WHOSE          STATUS   EXPIRES                   LAST USED                 SCOPES',
-        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  hollware init  Sergio         active   2027-01-10T12:00:00.000Z  2026-10-12T11:00:00.000Z  content:read content:write content:publish schema:admin',
-        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VX  ci             agent gateway  expired  2026-10-01T00:00:00.000Z  never                     content:read',
-        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VY  old laptop     owner          revoked  2027-01-10T12:00:00.000Z  never                     content:read content:write',
+        'ID                              LABEL          WHOSE          STATUS   EXPIRES                   LAST USED                 SCOPES                                                   BOUNDS',
+        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  hollware init  Sergio         active   2027-01-10T12:00:00.000Z  2026-10-12T11:00:00.000Z  content:read content:write content:publish schema:admin  none',
+        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VX  ci             agent gateway  expired  2026-10-01T00:00:00.000Z  never                     content:read                                             collections guides; paths handbook,docs/setup',
+        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VY  old laptop     owner          revoked  2027-01-10T12:00:00.000Z  never                     content:read content:write                               none',
       ].join('\n'),
     ])
     expect(out.join('\n')).not.toMatch(/[def]{64}/)
@@ -536,7 +599,7 @@ describe('hollware token list', () => {
 
     expect(out[0]).not.toContain('\u001B')
     expect(out[0]?.split('\n')[1]).toBe(
-      'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  evil?[2Jlabel  owner  active  never    never      not json ?[31m',
+      'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  evil?[2Jlabel  owner  active  never    never      not json ?[31m  none',
     )
   })
 
