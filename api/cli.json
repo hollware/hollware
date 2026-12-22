@@ -416,6 +416,12 @@
     ],
     "token": [
       {
+        "changeset": {
+          "type": "string"
+        },
+        "collections": {
+          "type": "string"
+        },
         "expires-at": {
           "type": "string"
         },
@@ -436,6 +442,9 @@
         },
         "no-expiry": {
           "type": "boolean"
+        },
+        "paths": {
+          "type": "string"
         },
         "read": {
           "type": "boolean"
