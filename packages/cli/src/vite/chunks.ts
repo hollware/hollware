@@ -76,13 +76,18 @@ function similarity(a: ReadonlySet<number>, b: ReadonlySet<number>): number {
   return shared / (a.size + b.size - shared)
 }
 
-export function planLazyChunks(
-  candidates: readonly string[],
+interface Plan {
+  readonly reached: ReadonlySet<string>
+  readonly chunks: readonly (readonly string[])[]
+}
+
+function planComponent(
+  start: readonly string[],
   graph: ChunkGraph,
   options: LazyChunksOptions,
-): Map<string, string> {
-  const modules = discover(candidates, graph)
-  const ids = [...modules.keys()]
+): Plan {
+  const modules = discover(start, graph)
+  const ids = [...modules.keys()].sort()
   const captured = staticClosure(
     ids.filter((id) => modules.get(id)?.isEntry === true),
     modules,
@@ -90,7 +95,7 @@ export function planLazyChunks(
   for (const test of options.earlier) {
     for (const id of staticClosure(ids.filter(test), modules)) captured.add(id)
   }
-  const own = candidates.filter((id) => modules.has(id) && !captured.has(id))
+  const own = ids.filter((id) => !captured.has(id))
   const roots = ids.filter((id) => {
     const info = modules.get(id)
     return info !== undefined && (info.isEntry || info.dynamicImporters.length > 0)
@@ -171,8 +176,19 @@ export function planLazyChunks(
     return false
   }
   while (mergeOnce());
+  const chunks = [...live].sort((a, b) => a - b).map((index) => groups[index]?.members ?? [])
+  return { reached: new Set(modules.keys()), chunks }
+}
+
+export function planLazyChunks(
+  start: readonly string[],
+  graph: ChunkGraph,
+  options: LazyChunksOptions,
+): Map<string, string> {
   const names = new Map<string, string>()
-  for (const id of own) names.set(id, `lazy-${groupOf.get(id) ?? 0}`)
+  for (const [index, members] of planComponent(start, graph, options).chunks.entries()) {
+    for (const id of members) names.set(id, `lazy-${index}`)
+  }
   return names
 }
 
@@ -182,19 +198,28 @@ export interface LazyChunksGroup {
 }
 
 export function lazyChunks(options: LazyChunksOptions): LazyChunksGroup {
-  let candidates: string[] = []
-  let names: Map<string, string> | undefined
+  let planned: ChunkGraph | undefined
+  let reached = new Set<string>()
+  let names = new Map<string, string>()
+  let count = 0
   return {
-    test: (id) => {
-      if (names !== undefined) {
-        candidates = []
-        names = undefined
-      }
-      candidates.push(id)
-      return true
-    },
+    test: () => true,
     name: (id, graph) => {
-      names ??= planLazyChunks(candidates, graph, options)
+      if (graph !== planned) {
+        planned = graph
+        reached = new Set()
+        names = new Map()
+        count = 0
+      }
+      if (!reached.has(id)) {
+        reached.add(id)
+        const plan = planComponent([id], graph, options)
+        for (const module of plan.reached) reached.add(module)
+        for (const members of plan.chunks) {
+          for (const member of members) names.set(member, `lazy-${count}`)
+          count += 1
+        }
+      }
       return names.get(id) ?? null
     },
   }

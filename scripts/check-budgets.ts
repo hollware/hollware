@@ -28,6 +28,7 @@ export interface Budgets {
   readonly startup: StartupCeiling
   readonly lazyPackages: { readonly packages: readonly string[]; readonly reason: string }
   readonly lazySources: { readonly files: readonly string[]; readonly reason: string }
+  readonly lazyChunks: { readonly min: number; readonly max: number; readonly reason: string }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -92,6 +93,22 @@ export function parseBudgets(text: string): Budgets {
       'budgets.json: "startup" must be { "ms": <a positive number>, "reason": "<why>" }',
     )
   }
+  const chunks = json.lazyChunks
+  if (
+    !isRecord(chunks) ||
+    !Number.isInteger(chunks.min) ||
+    !Number.isInteger(chunks.max) ||
+    typeof chunks.min !== 'number' ||
+    typeof chunks.max !== 'number' ||
+    chunks.min < 0 ||
+    chunks.max < chunks.min ||
+    typeof chunks.reason !== 'string' ||
+    chunks.reason.trim() === ''
+  ) {
+    throw new Error(
+      'budgets.json: "lazyChunks" must be { "min": <an integer from 0>, "max": <an integer from min>, "reason": "<why>" }',
+    )
+  }
   const main = readCeiling(json.main, 'main')
   const total = readCeiling(json.total, 'total')
   return {
@@ -102,6 +119,7 @@ export function parseBudgets(text: string): Budgets {
     startup: { ms: startup.ms, reason: startup.reason },
     lazyPackages: { packages: lazy.packages, reason: lazy.reason },
     lazySources: { files: sources.files, reason: sources.reason },
+    lazyChunks: { min: chunks.min, max: chunks.max, reason: chunks.reason },
   }
 }
 
@@ -330,6 +348,7 @@ export interface Violation {
     | 'warm-write-ceiling'
     | 'startup-ceiling'
     | 'chunk-cycle'
+    | 'lazy-chunk-count'
   readonly message: string
 }
 
@@ -442,6 +461,14 @@ export function checkBudgets(measurement: Measurement, budgets: Budgets): Violat
     violations.push({
       rule: 'chunk-cycle',
       message: `The chunks ${cycle.join(', ')} import each other: whichever an isolate loads first is evaluated before the others have set what it reads, and the Worker answers 500 or a handler is undefined. Group the lazy chunks with lazyChunks() of hollware/vite, which merges none into a cycle.`,
+    })
+  }
+  const lazyCount = measurement.modules.filter((module) => !module.startup).length
+  const { min, max } = budgets.lazyChunks
+  if (lazyCount < min || lazyCount > max) {
+    violations.push({
+      rule: 'lazy-chunk-count',
+      message: `The Worker has ${lazyCount} lazy chunks, outside the ${min} to ${max} of lazyChunks in budgets.json. ${budgets.lazyChunks.reason}`,
     })
   }
   const withMaps = measurement.modules.some((module) => module.packages.length > 0)

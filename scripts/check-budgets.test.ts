@@ -49,6 +49,7 @@ const BUDGETS: Budgets = {
     files: ['packages/server/src/db/writes.ts'],
     reason: 'A read never writes.',
   },
+  lazyChunks: { min: 0, max: 3, reason: 'One chunk loads every lazy module at once.' },
 }
 
 const KIB = 1024
@@ -90,6 +91,7 @@ describe('budgets.json', () => {
     expect(budgets.adminEntry.gzipKiB).toBe(227)
     expect(budgets.admin.gzipKiB).toBe(1012)
     expect(budgets.startup.ms).toBe(50)
+    expect([budgets.lazyChunks.min, budgets.lazyChunks.max]).toEqual([8, 14])
     expect(budgets.lazyPackages.packages).toEqual([
       'comark',
       '@levischuck/tiny-cbor',
@@ -196,6 +198,7 @@ describe('budgets.json', () => {
         startup: BUDGETS.startup,
         lazyPackages: BUDGETS.lazyPackages,
         lazySources: BUDGETS.lazySources,
+        lazyChunks: BUDGETS.lazyChunks,
       },
       '"main"',
     ],
@@ -217,6 +220,27 @@ describe('budgets.json', () => {
       'a lazy source that is not a path',
       { ...BUDGETS, lazySources: { files: [''], reason: 'x' } },
       '"lazySources"',
+    ],
+    ['no lazy chunk count', { ...BUDGETS, lazyChunks: undefined }, '"lazyChunks"'],
+    [
+      'a negative lazy chunk count',
+      { ...BUDGETS, lazyChunks: { min: -1, max: 3, reason: 'x' } },
+      '"lazyChunks"',
+    ],
+    [
+      'a lazy chunk count whose most is below its least',
+      { ...BUDGETS, lazyChunks: { min: 3, max: 2, reason: 'x' } },
+      '"lazyChunks"',
+    ],
+    [
+      'a lazy chunk count that is not an integer',
+      { ...BUDGETS, lazyChunks: { min: 2.5, max: 3, reason: 'x' } },
+      '"lazyChunks"',
+    ],
+    [
+      'a lazy chunk count without its reason',
+      { ...BUDGETS, lazyChunks: { min: 2, max: 3, reason: ' ' } },
+      '"lazyChunks"',
     ],
   ])('refuses %s', (_name, json, mentions) => {
     expect(() => parseBudgets(JSON.stringify(json))).toThrow(mentions)
@@ -437,6 +461,34 @@ function buildFixture(): void {
   )
   write('node_modules/left-pad/index.js', 'module.exports = 1')
 }
+
+describe('lazy chunk count', () => {
+  const counted: Budgets = { ...BUDGETS, lazyChunks: { ...BUDGETS.lazyChunks, min: 2 } }
+  const lazy = (count: number) => [
+    module('index.js', true),
+    ...Array.from({ length: count }, (_, n) =>
+      module(`assets/${n}.js`, false, ['comark', '@comark/html'], [WRITES]),
+    ),
+  ]
+
+  it('passes a Worker with the least and the most lazy chunks of budgets.json', () => {
+    expect(checkBudgets(measurement(1, 1, lazy(2)), counted)).toEqual([])
+    expect(checkBudgets(measurement(1, 1, lazy(3)), counted)).toEqual([])
+  })
+
+  it('fails a Worker whose lazy modules sit in fewer chunks, or in more, saying why', () => {
+    expect(checkBudgets(measurement(1, 1, lazy(1)), counted)).toEqual([
+      {
+        rule: 'lazy-chunk-count',
+        message:
+          'The Worker has 1 lazy chunks, outside the 2 to 3 of lazyChunks in budgets.json. One chunk loads every lazy module at once.',
+      },
+    ])
+    expect(checkBudgets(measurement(1, 1, lazy(4)), counted).map(({ rule }) => rule)).toEqual([
+      'lazy-chunk-count',
+    ])
+  })
+})
 
 describe('chunkCycles', () => {
   it('finds no cycle where every chunk imports only chunks that do not import it back', () => {

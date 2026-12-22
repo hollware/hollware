@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { cloudflare } from '@cloudflare/vite-plugin'
 import { adminAssets } from '@hollware/admin'
-import { lazyChunks } from 'hollware/vite'
+import { lazyChunks, previewChunks, readChunks } from 'hollware/vite'
 import { defineConfig } from 'vite-plus'
 
 export default defineConfig({
@@ -23,11 +23,8 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             { name: 'startup', tags: ['$initial'] },
-            {
-              name: 'read',
-              test: /\/(alternates|block-reads|menu-targets|revision-reads|translation-states|cloudflare|fallbacks|indexed|layout-read|menu-read|parts|redirects|search|versions|where)(?:\.ts|-[0-9a-f]+\.mjs)$/,
-            },
-            { name: 'preview', test: '/candidate' },
+            readChunks(),
+            previewChunks(),
             lazyChunks(),
           ],
         },

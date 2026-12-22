@@ -1030,7 +1030,10 @@
       "LazyChunksGroup": "type",
       "LazyChunksOptions": "type",
       "ModuleTest": "type",
-      "lazyChunks": "value"
+      "NamedChunkGroup": "type",
+      "lazyChunks": "value",
+      "previewChunks": "value",
+      "readChunks": "value"
     }
   }
 }

@@ -5,7 +5,7 @@ import {
   type ChunkGraph,
   type ChunkModule,
 } from '../src/vite/chunks.ts'
-import { lazyChunks as workerLazyChunks } from '../src/vite.ts'
+import { lazyChunks as workerLazyChunks, previewChunks, readChunks } from '../src/vite.ts'
 
 interface Spec {
   readonly entry?: boolean
@@ -87,6 +87,21 @@ describe('planLazyChunks', () => {
     ])
   })
 
+  it('merges a chunk under the size that shares no entry with any other into another, which an entry then loads with it', () => {
+    const apart: Record<string, Spec> = {
+      main: { entry: true, lazy: ['x', 'y', 'z'] },
+      x: { imports: ['common'] },
+      y: { imports: ['common'] },
+      z: {},
+      common: {},
+    }
+    const names = planLazyChunks(Object.keys(apart), graphOf(apart), {
+      mergeBytes: 1_000,
+      earlier: [],
+    })
+    expect(chunksOf(names)).toEqual([['common', 'x', 'y', 'z']])
+  })
+
   it('merges a chain one neighbour at a time, so no chunk imports one that imports it back', () => {
     const chain: Record<string, Spec> = {
       main: { entry: true, lazy: ['p', 'q', 'r'] },
@@ -128,59 +143,162 @@ describe('planLazyChunks', () => {
       expect(chunkCycle(specs, names)).toBe(false)
       if (new Set(names.values()).size < new Set(unmerged.values()).size) merged += 1
     }
-    expect(merged).toBeGreaterThan(250)
+    expect(merged).toBe(272)
   })
 })
 
 describe('lazyChunks', () => {
-  it('names each module the test saw once the test has seen them all, and starts over for another build', () => {
+  const plan = (calls: (group: ReturnType<typeof lazyChunks>) => (string | null)[]) =>
+    calls(lazyChunks(options(1_000)))
+
+  const sameChunks = (ids: readonly string[], names: readonly (string | null)[]) => {
+    const pairs = new Map<string, string>()
+    for (const [index, id] of ids.entries()) {
+      const name = names[index]
+      if (name !== null && name !== undefined) pairs.set(id, name)
+    }
+    return chunksOf(pairs)
+  }
+
+  const WIDE: Record<string, Spec> = {
+    main: { entry: true, imports: ['boot'], lazy: ['a', 'b', 'c', 'big', '/ops/search.ts'] },
+    boot: {},
+    a: { imports: ['shared', 'boot'], bytes: 5_000 },
+    b: { imports: ['shared'] },
+    c: { imports: ['own'], bytes: 5_000 },
+    own: {},
+    big: { bytes: 5_000 },
+    shared: {},
+    '/ops/search.ts': { imports: ['helper'] },
+    helper: {},
+  }
+  const ids = Object.keys(WIDE)
+
+  it('names the same chunks whether rolldown tests every module before naming or interleaves the two, in any order', () => {
+    const graph = graphOf(WIDE)
+    const batched = plan((group) => {
+      for (const id of ids) expect(group.test(id)).toBe(true)
+      return ids.map((id) => group.name(id, graph))
+    })
+    expect(sameChunks(ids, batched)).toEqual([['a', 'b', 'shared'], ['big'], ['c', 'own']])
+    const interleaved = plan((group) =>
+      ids.map((id) => {
+        group.test(id)
+        return group.name(id, graph)
+      }),
+    )
+    expect(interleaved).toEqual(batched)
+    const reversed = plan((group) => [...ids].reverse().map((id) => group.name(id, graph)))
+    expect(sameChunks([...ids].reverse(), reversed)).toEqual(sameChunks(ids, batched))
+    const untested = plan((group) => ids.map((id) => group.name(id, graph)))
+    expect(untested).toEqual(batched)
+  })
+
+  it('breaks a tie between chunks the same way whichever module rolldown names first', () => {
+    const tie: Record<string, Spec> = {
+      main: { entry: true, lazy: ['x', 'y', 'z'] },
+      x: { bytes: 5_000 },
+      y: { bytes: 5_000 },
+      z: {},
+    }
+    const graph = graphOf(tie)
+    for (const order of [
+      ['x', 'y', 'z'],
+      ['z', 'y', 'x'],
+      ['y', 'z', 'x'],
+    ]) {
+      const names = plan((group) => order.map((id) => group.name(id, graph)))
+      expect(sameChunks(order, names)).toEqual([['x', 'z'], ['y']])
+    }
+  })
+
+  it('gives a graph that does not reach the first module named chunks of its own', () => {
+    const two: Record<string, Spec> = {
+      main: { entry: true, lazy: ['a'] },
+      a: {},
+      other: { entry: true, lazy: ['b'] },
+      b: {},
+    }
+    const graph = graphOf(two)
+    const group = lazyChunks(options(1_000))
+    expect(['a', 'b', 'main', 'other'].map((id) => group.name(id, graph))).toEqual([
+      'lazy-0',
+      'lazy-1',
+      null,
+      null,
+    ])
+  })
+
+  it('starts over for another build', () => {
     const group = lazyChunks(options(0))
-    for (const id of Object.keys(SITE)) expect(group.test(id)).toBe(true)
     const graph = graphOf(SITE)
     expect(group.name('main', graph)).toBe(null)
     expect(group.name('a', graph)).not.toBe(group.name('b', graph))
     const other: Record<string, Spec> = { main: { entry: true, lazy: ['c'] }, c: {} }
-    for (const id of Object.keys(other)) group.test(id)
     expect(group.name('a', graphOf(other))).toBe(null)
     expect(group.name('c', graphOf(other))).toBe('lazy-0')
   })
 })
 
 describe('lazyChunks of hollware/vite', () => {
-  it('gives each call a group of its own, so two builds never share their modules', () => {
+  it('gives each call a group of its own, so two builds never share their plan', () => {
     const one = workerLazyChunks()
     const other = workerLazyChunks()
-    for (const id of Object.keys(SITE)) one.test(id)
-    other.test('main')
     const graph = graphOf(SITE)
-    expect(one.name('a', graph)).toBe('lazy-2')
-    expect(other.name('a', graph)).toBe(null)
+    const second: Record<string, Spec> = { main: { entry: true, lazy: ['a'] }, a: {} }
+    expect(one.name('a', graph)).toBe('lazy-0')
+    expect(other.name('main', graphOf(second))).toBe(null)
+    expect(one.name('b', graph)).toBe('lazy-0')
+  })
+
+  it('leaves to the read and preview groups exactly what readChunks() and previewChunks() take', () => {
+    const read = readChunks()
+    const preview = previewChunks()
+    expect([read.name, preview.name]).toEqual(['read', 'preview'])
+    const take = (test: RegExp | string, id: string) =>
+      typeof test === 'string' ? id.includes(test) : test.test(id)
+    const ids = [
+      '/src/ops/search.ts',
+      '/dist/indexed-0a9f.mjs',
+      '/src/ops/searching.ts',
+      '/src/ops/candidate.ts',
+      '/src/ops/other.ts',
+    ]
+    expect(ids.map((id) => take(read.test, id))).toEqual([true, true, false, false, false])
+    expect(ids.map((id) => take(preview.test, id))).toEqual([false, false, false, true, false])
+    const site: Record<string, Spec> = { main: { entry: true, lazy: ids } }
+    for (const id of ids) site[id] = {}
+    const { name } = workerLazyChunks({ mergeBytes: 0 })
+    const graph = graphOf(site)
+    expect(ids.map((id) => name(id, graph) === null)).toEqual(
+      ids.map((id) => take(read.test, id) || take(preview.test, id)),
+    )
   })
 
   it('merges a lazy chunk under 96 KiB, and leaves the reads and the previews to their groups', () => {
     const plan = (bytes: number) => {
       const site: Record<string, Spec> = {
         main: { entry: true, lazy: ['a', 'b', '/src/ops/search.ts', '/src/ops/candidate.ts'] },
-        a: { bytes: 98_304 },
-        b: { bytes },
+        a: { imports: ['common'], bytes: 98_304 },
+        b: { imports: ['common'], bytes },
+        common: { bytes: 98_304 },
         '/src/ops/search.ts': {},
         '/src/ops/candidate.ts': {},
       }
-      const { name, test } = workerLazyChunks()
-      for (const id of Object.keys(site)) test(id)
+      const { name } = workerLazyChunks()
       const graph = graphOf(site)
       return Object.keys(site).map((id) => name(id, graph))
     }
-    const [, a, b, search, candidate] = plan(98_303)
+    const [, a, b, common, search, candidate] = plan(98_303)
     expect([search, candidate]).toEqual([null, null])
-    expect(a).toBe(b)
-    const [, apart, other] = plan(98_304)
+    expect(b).toBe(common)
+    expect(a).not.toBe(common)
+    const [, , apart, other] = plan(98_304)
     expect(apart).not.toBe(other)
   })
 
   it('takes the size and the earlier groups it is given', () => {
-    const { name, test } = workerLazyChunks({ mergeBytes: 0, earlier: [] })
-    for (const id of Object.keys(SITE)) test(id)
+    const { name } = workerLazyChunks({ mergeBytes: 0, earlier: [] })
     const graph = graphOf(SITE)
     expect(name('/ops/search.ts', graph)).not.toBe(null)
     expect(name('a', graph)).not.toBe(name('b', graph))

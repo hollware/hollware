@@ -26,7 +26,7 @@ const wrangler = (alias = ALIAS) =>
 const check = (input: { playground: TextFile; starter: TextFile; conformance?: TextFile }) =>
   checkWorkerBuild({ conformance: wrangler(), ...input })
 
-const IMPORT = "import { lazyChunks } from 'hollware/vite'\n"
+const IMPORT = "import { lazyChunks, previewChunks, readChunks } from 'hollware/vite'\n"
 
 const config = (path: string, build: string, resolve = RESOLVE, imports = IMPORT) =>
   file(path, `${imports}export default defineConfig({\n${resolve}  build: {\n${build}\n  },\n})\n`)
@@ -38,8 +38,8 @@ const STARTUP = String.raw`    minify: true,
         codeSplitting: {
           groups: [
             { name: 'startup', tags: ['$initial'] },
-            { name: 'read', test: /\/(alternates|block-reads|menu-targets|revision-reads|translation-states|cloudflare|fallbacks|indexed|layout-read|menu-read|parts|redirects|search|versions|where)(?:\.ts|-[0-9a-f]+\.mjs)$/ },
-            { name: 'preview', test: '/candidate' },
+            readChunks(),
+            previewChunks(),
             lazyChunks(),
           ],
         },
@@ -85,12 +85,14 @@ describe('worker build', () => {
           'lazyChunks()',
           "{ name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 98_304 }",
         ),
-        STARTUP.replace('indexed|', ''),
-        STARTUP.replace('menu-targets', 'menus'),
-        STARTUP.replace('/candidate', '/other'),
-        STARTUP.split('\n')
-          .filter((line) => !line.includes("name: 'read'"))
-          .join('\n'),
+        STARTUP.replace(
+          'readChunks()',
+          "{ name: 'read', test: /\\/(alternates|block-reads|menu-targets|revision-reads|translation-states|cloudflare|fallbacks|indexed|layout-read|menu-read|parts|redirects|search|versions|where)(?:\\.ts|-[0-9a-f]+\\.mjs)$/ }",
+        ),
+        STARTUP.replace('previewChunks()', "{ name: 'preview', test: '/candidate' }"),
+        STARTUP.replace('            readChunks(),\n', ''),
+        STARTUP.replace('            previewChunks(),\n', ''),
+        STARTUP.replace('readChunks()', 'previewChunks()'),
       ]) {
         expect(
           check({
@@ -106,12 +108,14 @@ describe('worker build', () => {
       }
     })
 
-    it('reports a lazyChunks that is not the one of hollware/vite, and a starter that imports another', () => {
+    it('reports a group that is not the one of hollware/vite, and a starter that imports another', () => {
       for (const imports of [
         '',
-        "import { lazyChunks } from './chunks.ts'\n",
-        "import { other as lazyChunks } from 'hollware/vite'\n",
-        "import type { lazyChunks } from 'hollware/vite'\n",
+        "import { lazyChunks, previewChunks, readChunks } from './chunks.ts'\n",
+        "import { other as lazyChunks, previewChunks, readChunks } from 'hollware/vite'\n",
+        "import type { lazyChunks, previewChunks, readChunks } from 'hollware/vite'\n",
+        "import { lazyChunks, previewChunks } from 'hollware/vite'\nimport { readChunks } from './chunks.ts'\n",
+        "import { lazyChunks, readChunks } from 'hollware/vite'\nimport { previewChunks } from './chunks.ts'\n",
       ]) {
         expect(
           check({

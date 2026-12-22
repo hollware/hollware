@@ -5,11 +5,7 @@ import { arrayAt, recordAt, stringAt } from '../support/values.ts'
 import type { TextFile, Violation } from './types.ts'
 
 const STARTUP_GROUP = { name: 'startup', tags: ['$initial'] }
-const READ_GROUP = {
-  name: 'read',
-  test: /\/(alternates|block-reads|menu-targets|revision-reads|translation-states|cloudflare|fallbacks|indexed|layout-read|menu-read|parts|redirects|search|versions|where)(?:\.ts|-[0-9a-f]+\.mjs)$/,
-}
-const LAZY_GROUP = { call: 'lazyChunks' }
+const HOLLWARE_GROUPS = ['readChunks', 'previewChunks', 'lazyChunks'] as const
 const CHUNK_NAMES = '[hash].js'
 const ONE_JSON_SCHEMA =
   "{alias:{'@modelcontextprotocol/server/_shims':fileURLToPath(import.meta.resolve('@hollware/server/mcp-shims'))}}"
@@ -28,11 +24,15 @@ const compact = (source: string | undefined): string | undefined =>
 const resolveOf = (config: TextFile): string | undefined =>
   compact(defaultConfigSource(config.path, config.text, 'resolve'))
 
-const importsLazyChunks = (config: TextFile): boolean =>
-  importBindings(config.path, config.text).some(
-    ({ specifier, imported, local }) =>
-      specifier === 'hollware/vite' && imported === 'lazyChunks' && local === 'lazyChunks',
+const importsHollwareGroups = (config: TextFile): boolean => {
+  const bindings = importBindings(config.path, config.text)
+  return HOLLWARE_GROUPS.every((name) =>
+    bindings.some(
+      ({ specifier, imported, local }) =>
+        specifier === 'hollware/vite' && imported === name && local === name,
+    ),
   )
+}
 
 const buildOf = (config: TextFile): unknown => {
   const build = defaultConfigEntry(config.path, config.text, 'build', true)
@@ -62,19 +62,14 @@ export function checkWorkerBuild(input: {
     })
   }
   if (
-    !isDeepStrictEqual(groups, [
-      STARTUP_GROUP,
-      READ_GROUP,
-      { name: 'preview', test: '/candidate' },
-      LAZY_GROUP,
-    ]) ||
-    !importsLazyChunks(playground)
+    !isDeepStrictEqual(groups, [STARTUP_GROUP, ...HOLLWARE_GROUPS.map((call) => ({ call }))]) ||
+    !importsHollwareGroups(playground)
   ) {
     violations.push({
       rule: 'worker-build/merged-lazy-chunks',
       file: playground.path,
       message:
-        "Keep the read group after startup, including indexed queries. Isolate candidate previews and merge remaining lazy chunks with `lazyChunks()` of `import { lazyChunks } from 'hollware/vite'`, which merges up to 96 KiB and makes no two chunks import each other.",
+        "After the startup group, take the reads with `readChunks()`, the candidate previews with `previewChunks()` and merge the remaining lazy chunks with `lazyChunks()`, all three of `import { lazyChunks, previewChunks, readChunks } from 'hollware/vite'`: the groups the playground measures are the ones a project builds with, and `lazyChunks()` merges up to 96 KiB and makes no two chunks import each other.",
     })
   }
   if (
@@ -97,7 +92,7 @@ export function checkWorkerBuild(input: {
   if (
     !isDeepStrictEqual(buildOf(starter), measured) ||
     resolveOf(starter) !== resolveOf(playground) ||
-    importsLazyChunks(starter) !== importsLazyChunks(playground)
+    importsHollwareGroups(starter) !== importsHollwareGroups(playground)
   ) {
     violations.push({
       rule: 'worker-build/as-measured',
