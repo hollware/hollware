@@ -257,6 +257,21 @@ printf '%s' '${JSON.stringify({ is_error: false, structured_output: JSON.parse(A
     }
     writeFileSync(bin, "#!/bin/sh\nprintf 'private output'\n")
     expect(run).toThrow(/^Claude returned invalid JSON$/)
+    writeFileSync(
+      bin,
+      '#!/bin/sh\nprintf \'%s\\n\' "warming up" "API key sk-ant-secret is not valid" >&2\nexit 1\n',
+    )
+    expect(() =>
+      reviewRunner({
+        ...job(root, head, {
+          PATH: dir + ':' + process.env['PATH'],
+          ANTHROPIC_API_KEY: 'sk-ant-secret',
+        }),
+        model,
+      }),
+    ).toThrow(
+      /^Claude review failed \(1\)\. Check claude auth status and the installed CLI version\. Claude gave no verdict: warming up API key <redacted> is not valid$/,
+    )
     rmSync(bin)
     expect(() => reviewRunner({ ...job(root, head, { PATH: dir }), model })).toThrow(
       'Claude review failed (ENOENT)',

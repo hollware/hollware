@@ -185,7 +185,12 @@ export function exportTree(cwd: string, commit: string, scratch: string): string
   return dir
 }
 
-export function failureMessage(stdout: string, stderr: string, hide: readonly string[]): string {
+export function failureMessage(
+  stdout: string,
+  stderr: string,
+  hide: readonly string[],
+  tool = 'Codex',
+): string {
   const errors = stdout.split('\n').flatMap((line) => {
     try {
       const event: unknown = JSON.parse(line)
@@ -197,8 +202,8 @@ export function failureMessage(stdout: string, stderr: string, hide: readonly st
   })
   const tail = redact(errors.at(-1) ?? stderr.trim().split('\n').slice(-5).join(' '), hide)
   return secretMaterialIn(tail)
-    ? 'Codex failed after printing what looks like a private key or a token, so its output is not shown'
-    : `Codex gave no verdict: ${tail.slice(0, 600)}`
+    ? `${tool} failed after printing what looks like a private key or a token, so its output is not shown`
+    : `${tool} gave no verdict: ${tail.slice(0, 600)}`
 }
 
 export function withScratch<T>(work: (scratch: string) => T): T {
@@ -304,10 +309,13 @@ function runClaude(job: Job, workdir: string, scratch: string): string {
       maxBuffer: 512 * 1024 * 1024,
     },
   )
-  if (run.status !== 0)
+  if (run.status !== 0) {
+    const hide = [realpathSync(scratch), scratch, job.env['ANTHROPIC_API_KEY']?.trim() ?? '']
+    const said = run.stderr?.trim() ? ` ${failureMessage('', run.stderr, hide, 'Claude')}` : ''
     throw new Error(
-      `Claude review failed (${(run.error as NodeJS.ErrnoException | undefined)?.code ?? run.signal ?? run.status}). Check claude auth status and the installed CLI version.`,
+      `Claude review failed (${(run.error as NodeJS.ErrnoException | undefined)?.code ?? run.signal ?? run.status}). Check claude auth status and the installed CLI version.${said}`,
     )
+  }
   let response: {
     is_error?: boolean
     structured_output?: unknown
