@@ -3,11 +3,14 @@ import { env } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vitest'
 import * as z from 'zod'
 
+import { HollwareError } from '@hollware/core'
+
 import { BOUNDED_OPERATIONS } from '../../src/boundary.ts'
+import { admit } from '../../src/bounded.ts'
 import { allHandlers } from '../../src/ops/index.ts'
 import { seedToken } from '../auth/support.ts'
-import { rpc } from '../mcp/support.ts'
-import { siteSql } from '../support/store.ts'
+import { CLOCK, rpc, SITE, tokenPrincipal } from '../mcp/support.ts'
+import { siteSql, storeOf } from '../support/store.ts'
 import { boot, OTHER_SITE_KEY, SITE_KEY, type Booted } from './support.ts'
 
 vi.setConfig({ testTimeout: 120_000 })
@@ -236,6 +239,14 @@ describe('a token bounded to collections and paths', () => {
     })
 
     expect(each(field(described.body, 'site', 'collections'), 'name')).toEqual(['guides'])
+    expect(
+      [full, described].map((one) =>
+        field(one.body, 'site', 'collections', 0, 'schema', 'properties', 'owner'),
+      ),
+    ).toEqual([
+      { 'x-hollware': { reference: { collection: 'blog', by: 'id' } }, type: 'string' },
+      { type: 'string' },
+    ])
     expect(Object.keys(Object(field(full.body, 'site')))).toEqual([
       'key',
       'locales',
@@ -1233,5 +1244,86 @@ describe('a bounded token and the conflicts of its own ChangeSet', () => {
         message: `This token reaches only entries of guides,blog under handbook-${tag}, by the operations made for it.`,
       },
     })
+  })
+})
+
+describe('a bounded token and the ids of entries no view of its own holds', () => {
+  it('refuses an error naming an entry only another ChangeSet or the trash holds, or a revision of an entry outside', async () => {
+    const { call, owner, tag, ids, version, write } = await world()
+    const other = String(
+      field(
+        (await call('create_changeset', { idempotencyKey: `open-${tag}`, title: 'Theirs' }, owner))
+          .body,
+        'changeset',
+        'id',
+      ),
+    )
+    const born = await write({
+      collection: 'guides',
+      slug: `away-${tag}`,
+      markdown: markdown('Away'),
+      changeset: other,
+    })
+    const staged = await call(
+      'update_draft',
+      {
+        idempotencyKey: `edit-${tag}-secret`,
+        id: ids.secret,
+        version: version(ids.secret),
+        changeset: other,
+        markdown: markdown(`Secret plan ${tag} again`),
+      },
+      owner,
+    )
+    const gone = await write({
+      collection: 'guides',
+      slug: `gone-${tag}`,
+      markdown: markdown('Gone'),
+    })
+    const trashed = await call(
+      'delete_entry',
+      { idempotencyKey: `delete-${tag}`, id: field(gone.body, 'entry', 'id'), version: 1 },
+      owner,
+    )
+    const revision = await siteSql(SITE_KEY)
+      .prepare('SELECT id FROM revisions WHERE entry_id = ?1 AND changeset_id = ?2')
+      .bind(ids.secret, other)
+      .first<{ id: string }>()
+    const named = [
+      field(born.body, 'entry', 'id'),
+      revision?.id,
+      field(gone.body, 'entry', 'id'),
+    ].map(String)
+    const context = {
+      site: { ...SITE, key: SITE_KEY },
+      principal: tokenPrincipal(),
+      view: 'head' as const,
+      store: storeOf(env.DB, CLOCK),
+      clock: CLOCK,
+      client: null,
+      requestId: 'req_bounded',
+    }
+    const bounds = { collections: ['guides'], paths: [`handbook-${tag}`], changeset: null }
+
+    const answers = await Promise.all(
+      [...named, 'rev_01JAB3XQ8ZK4M6N2P5R7S9T0VZ'].map((id) =>
+        admit('describe_site', {}, context, bounds, async () => {
+          throw new HollwareError('invalid_input', `No ${id}.`, 'Fix it.')
+        }).then(
+          () => 'answered',
+          (error: Error) => error.message,
+        ),
+      ),
+    )
+
+    expect([
+      named.map((id) => id.slice(0, 4)),
+      field(staged.body, 'outcome'),
+      field(trashed.body, 'outcome'),
+    ]).toEqual([['ent_', 'rev_', 'ent_'], 'saved', 'trashed'])
+    expect(answers).toEqual([
+      ...Array.from({ length: 3 }, () => OUTSIDE.message.replace('handbook', `handbook-${tag}`)),
+      'No rev_01JAB3XQ8ZK4M6N2P5R7S9T0VZ.',
+    ])
   })
 })

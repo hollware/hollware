@@ -256,10 +256,7 @@ export async function admit(
     walk(value, '')
     for (const found of new Set(texts.join(' ').match(ID))) {
       if (trusted.has(found)) continue
-      const entry = found.startsWith('rev_')
-        ? (await given.store.findRevision(site, found))?.entryId
-        : found
-      const all = entry === undefined ? [] : await located(given.store, site, entry, changeset)
+      const all = await given.store.placesOf(site, found)
       if (!all.every((one) => placeIn(bounds, one))) return true
     }
     return targets.some(
@@ -413,6 +410,28 @@ function told(name: string, given: object, context: OperationContext, bounds: To
   }
   if (name !== 'describe_site') return answer
   const { key, locales, defaultLocale, styleGuide, contracts, collections } = answer.site
+  const reached = (target: unknown) => typeof target !== 'string' || collectionIn(bounds, target)
+  const kept = (value: unknown): unknown =>
+    typeof value !== 'object' || value === null
+      ? value
+      : Array.isArray(value)
+        ? value.map(kept)
+        : Object.fromEntries(
+            Object.entries(value).flatMap(([at, one]) => {
+              const { reference, ...rest } = Object(one)
+              return at !== 'x-hollware' || reached(reference?.collection)
+                ? [[at, kept(one)]]
+                : Object.keys(rest).length === 0
+                  ? []
+                  : [[at, rest]]
+            }),
+          )
+  const ruled = (family: string, id: string) =>
+    [...context.site.collections.values()].some(
+      (one) =>
+        one.name.split('@')[0] === family &&
+        one.contracts.some((rule) => rule.id === id && !reached(rule.rule?.params.collection)),
+    )
   return {
     ...answer,
     site: {
@@ -422,8 +441,20 @@ function told(name: string, given: object, context: OperationContext, bounds: To
       url: null,
       styleGuide,
       contracts,
-      collections: collections.flatMap((one: { name: string }) =>
-        collectionIn(bounds, one.name) ? [{ ...one, routes: {} }] : [],
+      collections: collections.flatMap((one: { name: string; contracts: { id: string }[] }) =>
+        collectionIn(bounds, one.name)
+          ? [
+              {
+                ...Object(
+                  kept({
+                    ...one,
+                    contracts: one.contracts.filter((rule) => !ruled(one.name, rule.id)),
+                  }),
+                ),
+                routes: {},
+              },
+            ]
+          : [],
       ),
     },
   }

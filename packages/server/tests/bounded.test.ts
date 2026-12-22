@@ -201,17 +201,14 @@ describe('the bounds of a token', () => {
 describe('the errors a bounded token reads', () => {
   it('refuse one that names an entry outside its bounds, and pass one that names an entry inside', async () => {
     const inside = 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VW'
-    const findEntryById: ContentStore['findEntryById'] = async (_site, id) =>
-      JSON.parse(
-        JSON.stringify({
-          entry: { collection: 'guides', slugPath: id === inside ? 'handbook/a' : 'other' },
-        }),
-      )
+    const placesOf: ContentStore['placesOf'] = async (_site, id) => [
+      { collection: 'guides', slugPath: id === inside ? 'handbook/a' : 'other' },
+    ]
     const context: OperationContext = {
       site: SITE,
       principal: tokenPrincipal(),
       view: 'head',
-      store: { ...STORE, findEntryById },
+      store: { ...STORE, placesOf },
       clock: CLOCK,
       client: null,
       requestId: 'req_bounded',
@@ -275,15 +272,10 @@ describe('the answers a bounded token reads', () => {
   const inside = 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VW'
   const away = 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VX'
   const gone = 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VY'
-  const findEntryById: ContentStore['findEntryById'] = async (_site, id) =>
-    id === gone
-      ? null
-      : JSON.parse(
-          JSON.stringify({
-            entry: { collection: 'guides', slugPath: id === inside ? 'handbook/a' : 'other' },
-          }),
-        )
-  const findRevision: ContentStore['findRevision'] = async () => null
+  const placesOf: ContentStore['placesOf'] = async (_site, id) =>
+    id === gone || id.startsWith('rev_')
+      ? []
+      : [{ collection: 'guides', slugPath: id === inside ? 'handbook/a' : 'other' }]
   const sealer = {
     seal: async (value: string, name: string) => `sealed:${name}:${value}`,
     unseal: async (sealed: string, name: string) =>
@@ -293,7 +285,7 @@ describe('the answers a bounded token reads', () => {
     site: SITE,
     principal: tokenPrincipal(),
     view: 'head',
-    store: { ...STORE, findEntryById, findRevision },
+    store: { ...STORE, placesOf },
     clock: CLOCK,
     client: null,
     requestId: 'req_bounded',
@@ -379,5 +371,118 @@ describe('the answers a bounded token reads', () => {
       'This Hollware cannot seal a cursor: it has no HOLLWARE_SECRET of 32 characters or more.',
     )
     expect(asked).toEqual([undefined, 'raw'])
+  })
+})
+
+describe('the site a bounded token describes', () => {
+  it('names no collection outside its bounds in the schemas, props and contracts of the collections it reaches', async () => {
+    const rule = (id: string, collection: string) => ({
+      id,
+      rule: { name: 'reference', params: { field: 'see', collection } },
+    })
+    const resolved = (name: string, contracts: unknown[]) => [name, { name, contracts }]
+    const site: OperationContext['site'] = {
+      ...SITE,
+      collections: new Map(
+        JSON.parse(
+          JSON.stringify([
+            resolved('guides', [
+              rule('see-guides', 'guides'),
+              rule('see-blog', 'blog'),
+              { id: 'links' },
+            ]),
+            resolved('guides@2', [rule('see-guides', 'guides'), rule('see-home', 'home')]),
+            resolved('blog', []),
+          ]),
+        ),
+      ),
+    }
+    const pointing = (collection: string, more: object = {}) => ({
+      type: 'string',
+      'x-hollware': { reference: { collection, by: 'id' }, ...more },
+    })
+    const described = (name: string) => ({
+      name,
+      schema: {
+        properties: {
+          mine: pointing('guides'),
+          theirs: pointing('blog'),
+          indexed: pointing('home', { index: true }),
+          list: { type: 'array', items: pointing('blog') },
+        },
+      },
+      routes: { en: `/${name}/:slug/` },
+      components: [{ name: 'Card', props: { properties: { author: pointing('blog') } } }],
+      contracts: [
+        { id: 'see-guides', description: 'Names guides.' },
+        { id: 'see-blog', description: 'Names blog.' },
+        { id: 'see-home', description: 'Names home.' },
+        { id: 'links', description: 'Links resolve.' },
+      ],
+      contentVersions: {
+        urlStrategy: 'clean',
+        versions: [{ key: '2', copiedFrom: '1' }],
+        aliases: {},
+      },
+    })
+    const context: OperationContext = {
+      site,
+      principal: tokenPrincipal(),
+      view: 'head',
+      store: STORE,
+      clock: CLOCK,
+      client: null,
+      requestId: 'req_bounded',
+    }
+
+    const answer = await admit('describe_site', {}, context, BOUNDS, async () => ({
+      outcome: 'ok',
+      site: {
+        key: 'playground',
+        locales: ['en'],
+        defaultLocale: 'en',
+        url: 'https://example.com',
+        styleGuide: null,
+        contracts: [],
+        collections: [described('guides'), described('blog')],
+        menus: ['main'],
+      },
+    }))
+
+    expect(answer).toEqual({
+      outcome: 'ok',
+      site: {
+        key: 'playground',
+        locales: ['en'],
+        defaultLocale: 'en',
+        url: null,
+        styleGuide: null,
+        contracts: [],
+        collections: [
+          {
+            name: 'guides',
+            schema: {
+              properties: {
+                mine: pointing('guides'),
+                theirs: { type: 'string' },
+                indexed: { type: 'string', 'x-hollware': { index: true } },
+                list: { type: 'array', items: { type: 'string' } },
+              },
+            },
+            routes: {},
+            components: [{ name: 'Card', props: { properties: { author: { type: 'string' } } } }],
+            contracts: [
+              { id: 'see-guides', description: 'Names guides.' },
+              { id: 'links', description: 'Links resolve.' },
+            ],
+            contentVersions: {
+              urlStrategy: 'clean',
+              versions: [{ key: '2', copiedFrom: '1' }],
+              aliases: {},
+            },
+          },
+        ],
+      },
+    })
   })
 })

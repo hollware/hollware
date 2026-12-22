@@ -5,6 +5,8 @@ import type {
   StoredReview,
   StoredReviewComment,
 } from '../ports.ts'
+import { sql } from 'drizzle-orm'
+
 import { connect, type D1Like } from './d1.ts'
 import { People } from './people.ts'
 import * as reads from './reads.ts'
@@ -36,6 +38,13 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
   return {
     findEntry: (site, ref, view) => reads.findEntry(database, site, ref, view),
     findEntryById: (site, id, view) => reads.findEntryById(database, site, id, view),
+    placesOf: (site, id) =>
+      database.all(sql`select e.collection as "collection", p.slug_path as "slugPath" from entries as e
+        join (select entry_id, slug_path from changeset_items where site_id = ${site}
+          union all select entry_id, base_slug_path from changeset_items where site_id = ${site}
+          union all select id, slug_path from entries where site_id = ${site}) as p
+        on p.entry_id = e.id and p.slug_path is not null
+        where e.site_id = ${site} and e.id in (select ${id} union all select entry_id from revisions where site_id = ${site} and id = ${id})`),
     listEntries: (site, query) => reads.listEntries(database, site, query),
     childrenOf: (site, ref, view) => reads.childrenOf(database, site, ref, view),
     descendantsOf: (site, ref) => reads.descendantsOf(database, site, ref),

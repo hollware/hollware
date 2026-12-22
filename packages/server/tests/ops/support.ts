@@ -531,6 +531,7 @@ export const UNTOUCHED: ContentStore = {
   decideChangesetReview: () => touched('decideChangesetReview'),
   findEntryIn: () => touched('findEntryIn'),
   findEntryByIdIn: () => touched('findEntryByIdIn'),
+  placesOf: () => touched('placesOf'),
   changesetItems: () => touched('changesetItems'),
   changesetDefinition: () => touched('changesetDefinition'),
   definitionCeiling: () => touched('definitionCeiling'),

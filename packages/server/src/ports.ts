@@ -1491,6 +1491,11 @@ export interface ContentStore {
   findEntry(site: string, ref: EntryRef, view: View): Promise<EntryView | null>
   /** The entry with that id, in the given view, or `null`. */
   findEntryById(site: string, id: string, view: View): Promise<EntryView | null>
+  /** Every place of the entry an entry or revision id names, in the trash and every ChangeSet too. */
+  placesOf(
+    site: string,
+    id: string,
+  ): Promise<readonly Pick<StoredEntry, 'collection' | 'slugPath'>[]>
   /**
    * A page of entries. The `head` view is ordered by the last change, the `published` view by
    * the published sort key, newest first; ties go by id. The cursor is opaque.

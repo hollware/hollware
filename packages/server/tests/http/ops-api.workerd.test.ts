@@ -153,7 +153,7 @@ describe('POST /v1/ops/{name}', () => {
     ])
   })
 
-  it('answers 503 with a retry, and records the refusal, while the site and its store do not match', async () => {
+  it('answers 503 without a retry, which only restoring both fixes, and records the refusal while the site and its store do not match', async () => {
     const seeded = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
     const worker = boot()
     await worker.ready()
@@ -180,7 +180,7 @@ describe('POST /v1/ops/{name}', () => {
       expect([response.status, response.headers.get('retry-after'), await response.json()]).toEqual(
         [
           503,
-          '60',
+          null,
           {
             code: 'unavailable',
             message: 'The site and its content do not match.',

@@ -5,7 +5,7 @@ import {
   type Scope,
 } from '@hollware/core'
 import { parseFlags } from '../args.ts'
-import { chooseTarget, query, resolveDatabase, type Row } from '../d1.ts'
+import { chooseTarget, migrateCommand, query, resolveDatabase, type Row } from '../d1.ts'
 import { inDays, newId, newPersonalToken, newReadToken } from '../entropy.ts'
 import { CliError, UsageError } from '../errors.ts'
 import { printable, table } from '../format.ts'
@@ -361,7 +361,7 @@ async function listTokenRows(argv: readonly string[], io: Io): Promise<number> {
   )
   if (!bounded) {
     io.err(
-      `This database has no bounds of tokens yet. Run "hollware migrate --${target}" to apply the migrations of this release.`,
+      `This database has no bounds of tokens yet. Run "${migrateCommand(target, database)}" to apply the migrations of this release.`,
     )
   }
   return 0

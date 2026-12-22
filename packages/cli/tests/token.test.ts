@@ -608,43 +608,50 @@ describe('hollware token list', () => {
     expect(statuses).toEqual(['expired', 'active'])
   })
 
-  it('lists the tokens of a database without the migration of bounds, and says to migrate', async () => {
-    const wrangler = fakeWrangler(
-      d1([{ id: 'blog' }], [{ bounded: 0 }]),
-      d1([
-        {
-          id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
-          label: 'ci',
-          scopes: '["content:read"]',
-          expires_at: null,
-          revoked_at: null,
-          last_used_at: null,
-          bounds: null,
-          user_name: 'Sergio',
-          user_kind: 'person',
-        },
-      ]),
-    )
-    const project = setup(wrangler)
+  it.each([
+    [[], 'hollware migrate --remote'],
+    [['--database', 'DB'], 'hollware migrate --remote'],
+    [['--database', 'other'], 'hollware migrate --remote --database other'],
+  ])(
+    'lists the tokens of a database without the migration of bounds, and says to migrate (%j)',
+    async (flags, command) => {
+      const wrangler = fakeWrangler(
+        d1([{ id: 'blog' }], [{ bounded: 0 }]),
+        d1([
+          {
+            id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+            label: 'ci',
+            scopes: '["content:read"]',
+            expires_at: null,
+            revoked_at: null,
+            last_used_at: null,
+            bounds: null,
+            user_name: 'Sergio',
+            user_kind: 'person',
+          },
+        ]),
+      )
+      const project = setup(wrangler)
 
-    const { code, out, err } = await project.run(['token', 'list', '--remote'])
+      const { code, out, err } = await project.run(['token', 'list', '--remote', ...flags])
 
-    expect(wrangler.calls[1]?.args[6]).toBe(
-      LIST_SQL.replace('tokens.bounds AS bounds', 'NULL AS bounds'),
-    )
-    expect({ code, out, err }).toEqual({
-      code: 0,
-      out: [
-        [
-          'ID                              LABEL  WHOSE   STATUS  EXPIRES  LAST USED  SCOPES        BOUNDS',
-          'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  ci     Sergio  active  never    never      content:read  —',
-        ].join('\n'),
-      ],
-      err: [
-        'This database has no bounds of tokens yet. Run "hollware migrate --remote" to apply the migrations of this release.',
-      ],
-    })
-  })
+      expect(wrangler.calls[1]?.args[6]).toBe(
+        LIST_SQL.replace('tokens.bounds AS bounds', 'NULL AS bounds'),
+      )
+      expect({ code, out, err }).toEqual({
+        code: 0,
+        out: [
+          [
+            'ID                              LABEL  WHOSE   STATUS  EXPIRES  LAST USED  SCOPES        BOUNDS',
+            'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  ci     Sergio  active  never    never      content:read  —',
+          ].join('\n'),
+        ],
+        err: [
+          `This database has no bounds of tokens yet. Run "${command}" to apply the migrations of this release.`,
+        ],
+      })
+    },
+  )
 
   it('says when the site has no tokens', async () => {
     const wrangler = fakeWrangler(d1([{ id: 'blog' }], [{ bounded: 1 }]), d1([]))
