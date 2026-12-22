@@ -1,5 +1,12 @@
 # @hollware/agents
 
+## 2.5.0
+
+### Patch Changes
+
+- Updated dependencies [[`042498e`](https://github.com/hollware/hollware/commit/042498e2a0b61b26516fd0ad6cad67f809e5dcb8)]:
+  - @hollware/core@2.5.0
+
 ## 2.4.1
 
 ### Patch Changes
