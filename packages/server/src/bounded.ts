@@ -76,12 +76,15 @@ const writtenIn = (value: unknown, depth: number): Written[] => {
   return [...own, ...Object.values(value).flatMap((one) => writtenIn(one, depth - 1))]
 }
 
-const confined = (store: ContentStore, bounds: TokenBounds): ContentStore => {
-  const fact = (ref: EntryRef, found: EntryFacts | null) =>
-    found !== null &&
-    placeIn(bounds, { collection: ref.collection, slugPath: found.slugPath ?? '' })
-      ? found
+const confined = (store: ContentStore, bounds: TokenBounds, hid: { on: boolean }): ContentStore => {
+  const fact = (ref: EntryRef, found: EntryFacts | null): EntryFacts | null => {
+    const place = { collection: ref.collection, slugPath: found?.slugPath ?? '' }
+    if (found === null || placeIn(bounds, place)) return found
+    const above = bounds.paths?.some((one) => one.startsWith(`${place.slugPath}/`)) === true
+    return above && collectionIn(bounds, place.collection)
+      ? { ...found, status: 'published' }
       : null
+  }
   const checked = async (site: string, changeset: string | null, written: Written) => {
     const { entryId, translationGroup } = written
     const entry =
@@ -106,11 +109,15 @@ const confined = (store: ContentStore, bounds: TokenBounds): ContentStore => {
       const real: unknown = Reflect.get(target, key)
       if (key === 'within') {
         return (...args: Parameters<ContentStore['within']>) =>
-          confined(target.within(...args), bounds)
+          confined(target.within(...args), bounds, hid)
       }
       if (key === 'listTranslations') {
-        return async (...args: Parameters<ContentStore['listTranslations']>) =>
-          (await target.listTranslations(...args)).filter(({ entry }) => placeIn(bounds, entry))
+        return async (...args: Parameters<ContentStore['listTranslations']>) => {
+          const all = await target.listTranslations(...args)
+          const kept = all.filter(({ entry }) => placeIn(bounds, entry))
+          hid.on ||= kept.length < all.length
+          return kept
+        }
       }
       if (key === 'holderOfGroup') {
         return async (...args: Parameters<ContentStore['holderOfGroup']>) => {
@@ -186,7 +193,8 @@ export async function admit(
   bounds: TokenBounds,
   run: Run,
 ): Promise<unknown> {
-  const context = { ...given, store: confined(given.store, bounds) }
+  const hid = { on: false }
+  const context = { ...given, store: confined(given.store, bounds, hid) }
   const { store, principal } = context
   const site = context.site.key
   const refuse = (): never => {
@@ -311,7 +319,8 @@ export async function admit(
     }
   }
   const source: unknown = Reflect.get(input, 'translatedFrom')
-  if (source !== undefined) await sourced(text('revision', Object(source)))
+  const asked = source === undefined ? null : text('revision', Object(source))
+  if (asked !== null) await sourced(asked)
   if (name === 'port_change') await sourced(text('revision'))
   if (name === 'validate' && id !== null) await placed(id)
   if (name === 'create_draft') {
@@ -346,11 +355,12 @@ export async function admit(
     try {
       return await run(one, scoped)
     } catch (error) {
-      if (error instanceof HollwareError && (await foreign([error.message, error.fix]))) refuse()
+      if (error instanceof HollwareError && (hid.on || (await foreign([error.message, error.fix]))))
+        refuse()
       throw error
     }
   }
-  const raw = Object(await listed(name, input, bounds, guarded))
+  const raw = Object(await listed(name, input, bounds, guarded, context))
   if (name === 'get_entry' && away(bounds, raw.entry)) return { outcome: 'not_found' }
   if (moving !== null && raw.outcome === 'taken') {
     const holder = await given.store.findEntry(
@@ -408,16 +418,23 @@ async function listed(
   input: object,
   bounds: TokenBounds,
   call: (input: object) => Promise<unknown>,
+  { sealer, principal }: OperationContext,
 ): Promise<unknown> {
   if (name !== 'list_entries' || bounds.paths === null) return call(input)
+  const place = `list_entries ${String(Reflect.get(principal, 'tokenId'))}`
+  const cursor: unknown = Reflect.get(input, 'cursor')
   const entries: unknown[] = []
-  let asked = input
+  let asked =
+    typeof cursor === 'string' && cursor.startsWith('v2.')
+      ? { ...input, cursor: (await sealer?.unseal(cursor, place)) ?? cursor }
+      : input
+  let answer = Object()
   for (let page = 0; page < 10; page += 1) {
-    const answer = Object(await call(asked))
+    answer = Object(await call(asked))
     const all: unknown[] = answer.entries
     entries.push(...all.filter((one) => !away(bounds, one)))
     if (answer.nextCursor === null || !away(bounds, all.at(-1))) return { ...answer, entries }
     asked = { ...input, cursor: answer.nextCursor }
   }
-  throw outside(bounds)
+  return { ...answer, entries, nextCursor: await sealer?.seal(answer.nextCursor, place) }
 }

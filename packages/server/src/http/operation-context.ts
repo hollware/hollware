@@ -1,5 +1,5 @@
 import { creationOf } from '../structure/compiling.ts'
-import type { ResolvedSite } from '@hollware/core'
+import { HollwareError, type ResolvedSite } from '@hollware/core'
 import { analyticsSourcesOf } from '../analytics/env.ts'
 import { grantSecretsOf, membersOf } from '../auth/members.ts'
 import { backupsOf } from '../backup/run.ts'
@@ -12,7 +12,7 @@ import { mediaOfEnv } from '../media/cloudflare.ts'
 import type { Clock, Structure, WriteLimiter } from '../ports.ts'
 import { previewGrantsOf } from '../preview/grants.ts'
 import { semanticOfEnv } from '../semantic/cloudflare.ts'
-import { newWebhookSecret, seal } from '../structure/seal.ts'
+import { newWebhookSecret, seal, unseal } from '../structure/seal.ts'
 import { matchingSite, createSecretStore, createStructureStore } from '../structure/store.ts'
 import type { EnqueueFailedLog } from './types.ts'
 
@@ -66,6 +66,8 @@ export async function operationContext(
   const created = creationOf(site)
   if (created !== undefined) await matchingSite(env.DB, siteDb(env, site.key), site.key, created)
   const { clock, log } = deps
+  const master = env.HOLLWARE_SECRET
+  const place = (name: string) => ({ site: site.key, name })
   return {
     site,
     store: contentStore(env, { clock }),
@@ -88,7 +90,21 @@ export async function operationContext(
     structure: structureOf(deps, env),
     media: mediaOfEnv(env, siteDb(env, site.key)),
     backups: backupsOf(created, env),
-    previews: previewGrantsOf(env.DB, clock, env.HOLLWARE_SECRET),
+    previews: previewGrantsOf(env.DB, clock, master),
+    sealer: {
+      seal: async (value, name) => {
+        if (master === undefined) {
+          throw new HollwareError(
+            'unavailable',
+            'This Hollware cannot seal a cursor: it has no HOLLWARE_SECRET of 32 characters or more.',
+            'Set the Worker secret HOLLWARE_SECRET (`hollware deploy` makes one), then ask again.',
+          )
+        }
+        return seal(master, value, place(name))
+      },
+      unseal: async (sealed, name) =>
+        master === undefined ? null : unseal(master, sealed, place(name)),
+    },
     receipts: true,
     members: membersOf(env.DB),
     grants: grantSecretsOf(env.DB),

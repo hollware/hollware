@@ -450,44 +450,101 @@ function hoistedExports(body: readonly Node[]): Set<string> {
 const unwrapped = (value: unknown): unknown =>
   isNode(value) && value.type === 'ParenthesizedExpression' ? unwrapped(value.expression) : value
 
-function uses(
-  root: unknown,
-  values: ReadonlySet<string>,
-  calls: ReadonlySet<string>,
-  intoFunctions: boolean,
-): string[] {
+const DEFERRING = new Set(['setTimeout', 'setInterval', 'queueMicrotask', 'Proxy'])
+
+const DEFERRING_METHODS = new Set(['then', 'catch', 'finally'])
+
+const bodyOf = (fn: unknown): unknown => {
+  const one = isNode(fn) && fn.type === 'MethodDefinition' ? fn.value : fn
+  return isNode(one) && FUNCTIONS.has(one.type) ? [one.params, one.body] : one
+}
+
+const eager = (arg: unknown): unknown => {
+  const one = unwrapped(arg)
+  if (!isNode(one) || one.type !== 'ObjectExpression' || !Array.isArray(one.properties))
+    return bodyOf(one)
+  return one.properties.map((property: unknown) =>
+    isNode(property) && property.type === 'Property'
+      ? [property.computed === true ? property.key : [], bodyOf(unwrapped(property.value))]
+      : property,
+  )
+}
+
+interface Scope {
+  readonly values: ReadonlySet<string>
+  readonly calls: ReadonlySet<string>
+  readonly lazy: ReadonlySet<string>
+  readonly keyed: ReadonlySet<string>
+}
+
+function uses(root: unknown, scope: Scope): string[] {
+  const { values, calls, lazy, keyed } = scope
   const found = new Set<string>()
-  const walk = (value: unknown, into: boolean): void => {
+  const walk = (value: unknown): void => {
     if (Array.isArray(value)) {
-      for (const one of value) walk(one, into)
+      for (const one of value) walk(one)
       return
     }
     if (!isNode(value)) return
-    if (!into && FUNCTIONS.has(value.type)) return
-    if (!into && value.type === 'MethodDefinition') return
-    if (!into && value.type === 'PropertyDefinition' && value.static !== true) return
-    if (value.type === 'Property' && value.computed !== true) return walk(value.value, into)
-    if (value.type === 'MemberExpression' && value.computed !== true)
-      return walk(value.object, into)
+    if (FUNCTIONS.has(value.type) || value.type === 'MethodDefinition') return
+    if (value.type === 'PropertyDefinition' && value.static !== true) return
+    if (value.type === 'Property' && value.computed !== true) return walk(value.value)
+    if (value.type === 'MemberExpression' && value.computed !== true) return walk(value.object)
     if (value.type === 'Identifier' && typeof value.name === 'string' && values.has(value.name))
       found.add(value.name)
     if (value.type === 'CallExpression' || value.type === 'NewExpression') {
       const callee = unwrapped(value.callee)
       const member = isNode(callee) && callee.type === 'MemberExpression'
       const named = nameOf(member ? unwrapped(callee.object) : callee)
-      if (named !== undefined && calls.has(named))
-        found.add(member ? `${named}.${nameOf(callee.property)}()` : `${named}()`)
-      walk(callee, true)
-      walk(value.arguments, true)
+      const method = member ? nameOf(callee.property) : undefined
+      const key = method === undefined ? named : `${named}.${method}`
+      const called =
+        (key !== undefined && calls.has(key)) ||
+        (named !== undefined && member && calls.has(named) && !keyed.has(named))
+      if (called) found.add(`${key}()`)
+      const deferred =
+        (method !== undefined && DEFERRING_METHODS.has(method)) ||
+        (!member && named !== undefined && (DEFERRING.has(named) || lazy.has(named)))
+      walk(bodyOf(callee))
+      const args: unknown[] = Array.isArray(value.arguments) ? value.arguments : []
+      for (const arg of args) walk(deferred ? arg : eager(arg))
       return
     }
-    for (const [key, child] of Object.entries(value)) if (key !== 'type') walk(child, into)
+    for (const [key, child] of Object.entries(value)) if (key !== 'type') walk(child)
   }
-  walk(root, intoFunctions)
+  walk(root)
   return [...found].sort()
 }
 
+function runnables(name: string, node: Node): [string, unknown][] {
+  if (FUNCTIONS.has(node.type)) return [[name, node]]
+  const object = node.type === 'ObjectExpression'
+  const members = object ? node.properties : Object(node.body).body
+  const runs: [string, unknown][] = []
+  const made: unknown[] = []
+  for (const member of Array.isArray(members) ? members.filter(isNode) : []) {
+    const key = nameOf(member.key)
+    const value = unwrapped(member.value)
+    const fn = isNode(value) && FUNCTIONS.has(value.type)
+    if (member.kind === 'constructor') made.push(bodyOf(value))
+    else if (member.type === 'PropertyDefinition' && member.static !== true) made.push(value)
+    else if (key !== undefined && fn && (object || member.static === true))
+      runs.push([`${name}.${key}`, value])
+  }
+  return object ? runs : [[name, made], ...runs]
+}
+
 const RUNNABLE = new Set([...FUNCTIONS, 'ClassDeclaration', 'ClassExpression', 'ObjectExpression'])
+
+function deferring(fn: unknown): boolean {
+  if (!isNode(fn) || !FUNCTIONS.has(fn.type) || !Array.isArray(fn.params)) return false
+  const params = new Set(fn.params.map(nameOf).filter((name) => name !== undefined))
+  const none = new Set<string>()
+  return (
+    params.size > 0 &&
+    uses(fn.body, { values: params, calls: none, lazy: none, keyed: none }).length === 0
+  )
+}
 
 export function earlyReads(
   cycle: readonly string[],
@@ -515,23 +572,30 @@ export function earlyReads(
     }
     if (values.size === 0 && calls.size === 0) continue
     const locals = new Map<string, unknown>()
+    const keyed = new Set<string>()
+    const add = (name: string, node: Node) => {
+      if (node.type !== 'FunctionDeclaration' && !FUNCTIONS.has(node.type)) keyed.add(name)
+      for (const [key, fn] of runnables(name, node)) locals.set(key, fn)
+    }
     for (const node of body) {
       const declaration = node.type === 'ExportNamedDeclaration' ? node.declaration : node
       if (!isNode(declaration)) continue
       const name = nameOf(declaration.id)
-      if (RUNNABLE.has(declaration.type) && name !== undefined) locals.set(name, declaration)
+      if (RUNNABLE.has(declaration.type) && name !== undefined) add(name, declaration)
       if (declaration.type !== 'VariableDeclaration' || !Array.isArray(declaration.declarations))
         continue
       for (const declarator of declaration.declarations.filter(isNode)) {
         const local = nameOf(declarator.id)
         const init = unwrapped(declarator.init)
-        if (local !== undefined && isNode(init) && RUNNABLE.has(init.type)) locals.set(local, init)
+        if (local !== undefined && isNode(init) && RUNNABLE.has(init.type)) add(local, init)
       }
     }
+    const lazy = new Set([...locals].flatMap(([name, fn]) => (deferring(fn) ? [name] : [])))
+    const scope = { values, calls, lazy, keyed }
     for (let grew = true; grew;) {
       grew = false
       for (const [name, fn] of locals) {
-        if (calls.has(name) || uses(fn, values, calls, true).length === 0) continue
+        if (calls.has(name) || uses(bodyOf(fn), scope).length === 0) continue
         calls.add(name)
         grew = true
       }
@@ -540,7 +604,7 @@ export function earlyReads(
     for (const node of body) {
       if (node.type === 'ImportDeclaration' || node.type === 'FunctionDeclaration') continue
       if (node.type === 'ExportNamedDeclaration' && !isNode(node.declaration)) continue
-      const names = uses(node, values, calls, false)
+      const names = uses(node, scope)
       if (names.length === 0) continue
       const start = typeof node.start === 'number' ? node.start : 0
       const end = typeof node.end === 'number' ? node.end : start

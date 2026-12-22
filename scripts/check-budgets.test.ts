@@ -596,12 +596,74 @@ describe('earlyReads', () => {
       ['C()'],
       'var p=new C();',
     ],
+    [
+      'a field of a local class it makes',
+      ['class C{v=m;g(){return m}}', 'var p=new C();'],
+      ['C()'],
+      'var p=new C();',
+    ],
+    [
+      'a static method of a local class it calls',
+      ['class C{static f(){return m}}', 'var p=C.f();'],
+      ['C.f()'],
+      'var p=C.f();',
+    ],
+    [
+      'a local function that runs the callback it is handed',
+      ['function now(load){return load()}', 'var p=now(()=>m);'],
+      ['m'],
+      'var p=now(()=>m);',
+    ],
+    [
+      'what it hands to a promise',
+      ['var p=Promise.resolve(m).then(()=>1);'],
+      ['m'],
+      'var p=Promise.resolve(m).then(()=>1);',
+    ],
+    ['the target of a proxy', ['var p=new Proxy(m,{});'], ['m'], 'var p=new Proxy(m,{});'],
+    [
+      'the call method of a local function',
+      ['function own(){return m}', 'var p=own.call(null);'],
+      ['own.call()'],
+      'var p=own.call(null);',
+    ],
+    [
+      'a method of an object it hands to a call',
+      ['var p=run({go(){return m}});'],
+      ['m'],
+      'var p=run({go(){return m}});',
+    ],
   ])(
     'names a statement that reads a binding of its cycle through %s',
     (_, statements, names, statement) => {
       expect(ran(statements)).toEqual([['p.js', names, statement]])
     },
   )
+
+  it.each([
+    [
+      'a local function that runs its callback later',
+      ['function lazily(load){let v;return()=>v??=load()}', 'var p=lazily(()=>m);'],
+    ],
+    ['a callback of then', ['var p=Promise.resolve().then(()=>m);']],
+    ['a callback of catch', ['var p=Promise.resolve().catch(()=>m);']],
+    ['a callback of finally', ['var p=Promise.resolve().finally(()=>m);']],
+    ['a timer', ['setTimeout(()=>m);', 'setInterval(()=>m);']],
+    ['a microtask', ['queueMicrotask(()=>m);']],
+    ['the handler of a proxy', ['var p=new Proxy({},{get(){return m}});']],
+    ['a method that only reads', ['var o={f(){return m},g(){return 1}};', 'var p=o.g();']],
+    ['a method of a local class it never calls', ['class C{g(){return m}}', 'var p=new C();']],
+    [
+      'a function it calls that only returns another',
+      ['function own(){return()=>m}', 'var p=own();'],
+    ],
+    [
+      'the constructor of a local class whose other static method it calls',
+      ['class C{constructor(){this.v=m}static g(){return 1}}', 'var p=C.g();'],
+    ],
+  ])('names no statement that reads a binding of its cycle only in %s', (_, statements) => {
+    expect(ran(statements)).toEqual([])
+  })
 
   it('takes an exported function declaration of the cycle as hoisted, read only when called', () => {
     const exported = 'export function m(){return p}'

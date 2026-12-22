@@ -81,7 +81,8 @@ Run `*.workerd.test.ts` in `server:workerd` with local D1 and SiteStores.
   `BOUNDED_OPERATIONS` of `src/boundary.ts`, over MCP or POST /v1/ops. The lazy `src/bounded.ts`
   checks every entry, parent, source and ChangeSet it names, every entry and translation group a
   store write touches, and refuses an answer or error naming an entry outside. Stored verdicts lose
-  findings of `ENTRY_CONTRACTS`. It keeps content:read, content:write, entries:write and changesets:write alone.
+  findings of `ENTRY_CONTRACTS`. An error after a store read hid an entry outside is a refusal; an ancestor of its paths
+  reads as published. Past ten pages outside, list_entries seals its cursor. It keeps content:read, content:write, entries:write and changesets:write alone.
   A slug is unique in its collection and locale, so a refusal of a slug under its paths tells that an entry outside holds it.
   See `tests/bounded.test.ts` and `tests/http/bounded-tokens.workerd.test.ts`.
 - `src/events/agents.ts` issues an hw_agt_ grant for an hour per delivery. Owners can issue lasting agent tokens

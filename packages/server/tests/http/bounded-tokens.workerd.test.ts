@@ -87,8 +87,11 @@ async function op(worker: Booted, token: string, name: string, input: unknown): 
   return { status: response.status, body: await response.json<Record<string, unknown>>() }
 }
 
-async function world(bounds = '{"collections":["guides"],"paths":["handbook"]}') {
-  const worker = boot({ handlers, config: CONFIG })
+async function world(
+  bounds = '{"collections":["guides"],"paths":["handbook"]}',
+  bindings: Record<string, string> = {},
+) {
+  const worker = boot({ handlers, config: CONFIG, bindings })
   const owner = await seedToken(env.DB, SITE_KEY)
   const tag = crypto.randomUUID().slice(0, 8)
   const write = (input: Record<string, unknown>, token = owner.token) =>
@@ -120,7 +123,7 @@ async function world(bounds = '{"collections":["guides"],"paths":["handbook"]}')
     })
     versions[id] = Number(field(published.body, 'entry', 'version'))
   }
-  const scoped = bounds.replace('handbook', `handbook-${tag}`)
+  const scoped = bounds.replace('handbook', `handbook-${tag}`).replaceAll('-TAG', `-${tag}`)
   const bounded = await seedToken(env.DB, SITE_KEY, { userId: owner.userId, bounds: scoped })
   const outside = {
     ...OUTSIDE,
@@ -259,13 +262,6 @@ describe('a token bounded to collections and paths', () => {
         markdown: markdown('Setup plan, translated'),
         translatedFrom: { locale: 'en', revision: source },
       }),
-      call('update_draft', {
-        idempotencyKey: `edit-${tag}-group`,
-        id: ids.setup,
-        version: version(ids.setup),
-        markdown: markdown('Setup plan, translated from its group'),
-        translatedFrom: { locale: 'en' },
-      }),
       call('validate', {
         collection: 'guides',
         locale: 'en',
@@ -330,7 +326,7 @@ describe('a token bounded to collections and paths', () => {
       field(inside.body, 'outcome'),
       field(inside.body, 'entry', 'slugPath'),
     ]).toEqual([200, 'saved', `handbook-${tag}/intro-${tag}`])
-    expect(refused).toEqual(Array.from({ length: 10 }, () => ({ status: 403, body: outside })))
+    expect(refused).toEqual(Array.from({ length: 9 }, () => ({ status: 403, body: outside })))
     expect(field(edited.body, 'outcome')).toBe('saved')
     expect([field(renamed.body, 'outcome'), field(renamed.body, 'entry', 'slugPath')]).toEqual([
       'moved',
@@ -626,6 +622,234 @@ describe('a bounded token and translation groups', () => {
       field(joined.body, 'outcome'),
       field(joined.body, 'entry', 'translationGroup'),
     ]).toEqual(['saved', `hand-${tag}`])
+  })
+})
+
+describe('a bounded token and a long run of entries outside its bounds', () => {
+  const SECRET = 'a secret of the worker, long enough to seal with'
+  const decoded = (cursor: string): unknown => {
+    try {
+      return JSON.parse(atob(cursor.replaceAll('-', '+').replaceAll('_', '/')))
+    } catch {
+      return null
+    }
+  }
+
+  it('answers what it found within ten pages with a cursor that names no entry outside', async () => {
+    const { worker, call, write, token, tag, ids } = await world(undefined, {
+      HOLLWARE_SECRET: SECRET,
+    })
+    worker.clock.set('2026-10-14T00:00:00.000Z')
+    for (let at = 0; at < 11; at += 1) {
+      await write({ collection: 'guides', slug: `far-${at}-${tag}`, markdown: markdown('Far') })
+    }
+    worker.clock.set('2026-10-15T00:00:00.000Z')
+    const near = await write(
+      {
+        collection: 'guides',
+        slug: `near-${tag}`,
+        parent: `handbook-${tag}`,
+        markdown: markdown('Near'),
+      },
+      token,
+    )
+    const pages: { readonly slugs: string[]; readonly cursor: unknown }[] = []
+    let cursor: unknown
+    do {
+      const page = await call('list_entries', {
+        collection: 'guides',
+        limit: 1,
+        ...(cursor === undefined ? {} : { cursor }),
+      })
+      cursor = field(page.body, 'nextCursor')
+      pages.push({ slugs: each(field(page.body, 'entries'), 'slug').map(String), cursor })
+    } while (typeof cursor === 'string')
+    const named = pages.map(({ cursor: one }) =>
+      typeof one === 'string' ? JSON.stringify(field(decoded(one), 'i') ?? 'sealed') : 'end',
+    )
+    const forged = await call('list_entries', {
+      collection: 'guides',
+      limit: 1,
+      cursor: `v2.${String(pages[1]?.cursor).slice(3).split('').reverse().join('')}`,
+    })
+    const theirs = await call(
+      'list_entries',
+      { collection: 'guides', limit: 1, cursor: pages[1]?.cursor },
+      String(
+        (
+          await seedToken(env.DB, SITE_KEY, {
+            bounds: `{"collections":["guides"],"paths":["handbook-${tag}"]}`,
+          })
+        ).token,
+      ),
+    )
+
+    const inside = [String(field(near.body, 'entry', 'id')), ids.handbook, ids.setup]
+
+    expect(pages.slice(0, 2).map(({ slugs }) => slugs)).toEqual([[`near-${tag}`], []])
+    expect(pages.flatMap(({ slugs }) => slugs).toSorted()).toEqual([
+      `handbook-${tag}`,
+      `near-${tag}`,
+      `setup-${tag}`,
+    ])
+    expect(named.slice(0, 2)).toEqual([JSON.stringify(inside[0]), '"sealed"'])
+    expect(
+      named.filter(
+        (one) =>
+          one !== '"sealed"' &&
+          one !== 'end' &&
+          !inside.map((id) => JSON.stringify(id)).includes(one),
+      ),
+    ).toEqual([])
+    expect([forged.status, field(forged.body, 'code')]).toEqual([400, 'invalid_input'])
+    expect([theirs.status, field(theirs.body, 'code')]).toEqual([400, 'invalid_input'])
+  })
+
+  it('tells the owner to set the secret it would seal the cursor with', async () => {
+    const { call, write, tag } = await world()
+    for (let at = 0; at < 11; at += 1) {
+      await write({ collection: 'guides', slug: `far-${at}-${tag}`, markdown: markdown('Far') })
+    }
+
+    const listed = await call('list_entries', { collection: 'guides', limit: 1 })
+
+    expect(listed).toEqual({
+      status: 503,
+      body: {
+        code: 'unavailable',
+        message:
+          'This Hollware cannot seal a cursor: it has no HOLLWARE_SECRET of 32 characters or more.',
+        fix: 'Set the Worker secret HOLLWARE_SECRET (`hollware deploy` makes one), then ask again.',
+      },
+    })
+  })
+})
+
+describe('a bounded token and the source of a translation', () => {
+  it('translates an entry within its bounds, by its latest revision or one it names, and none outside', async () => {
+    const { call, write, owner, token, tag, ids, version, outside } = await world()
+    for (const [id, key] of [
+      [ids.handbook, `hand-${tag}`],
+      [ids.other, `away-${tag}`],
+    ] as const) {
+      await call(
+        'update_draft',
+        {
+          idempotencyKey: `group-${id}`,
+          id,
+          version: version(id),
+          markdown: grouped(`Grouped ${key}`, key),
+        },
+        owner,
+      )
+    }
+    const revisionOf = async (slug: string) =>
+      field(
+        (await call('get_entry', { collection: 'guides', locale: 'en', slug }, owner)).body,
+        'entry',
+        'revision',
+      )
+    const [handbook, other] = [
+      await revisionOf(`handbook-${tag}`),
+      await revisionOf(`other-${tag}`),
+    ]
+    const translate = (slug: string, key: string, translatedFrom: object) =>
+      write(
+        {
+          collection: 'guides',
+          locale: 'es',
+          slug,
+          markdown: grouped(`Traducción ${slug}`, key),
+          translatedFrom,
+          ...(slug === `handbook-${tag}` ? {} : { parent: `handbook-${tag}` }),
+        },
+        token,
+      )
+
+    const latest = await translate(`handbook-${tag}`, `hand-${tag}`, { locale: 'en' })
+    const latestId = String(field(latest.body, 'entry', 'id'))
+    const again = await call('update_draft', {
+      idempotencyKey: `again-${tag}`,
+      id: latestId,
+      version: 1,
+      markdown: grouped('Traducción de nuevo', `hand-${tag}`),
+      translatedFrom: { locale: 'en' },
+    })
+    const named = await call('update_draft', {
+      idempotencyKey: `named-${tag}`,
+      id: latestId,
+      version: Number(field(again.body, 'entry', 'version')),
+      markdown: grouped('Traducción nombrada', `hand-${tag}`),
+      translatedFrom: { locale: 'en', revision: handbook },
+    })
+    const refused = await Promise.all([
+      translate(`fuera-${tag}`, `away-${tag}`, { locale: 'en' }),
+      translate(`nombrada-${tag}`, `away-${tag}`, { locale: 'en', revision: other }),
+    ])
+
+    expect([latest.status, field(latest.body, 'outcome')]).toEqual([200, 'saved'])
+    expect([again.status, field(again.body, 'outcome')]).toEqual([200, 'saved'])
+    expect([named.status, field(named.body, 'outcome')]).toEqual([200, 'saved'])
+    expect(refused).toEqual([
+      { status: 403, body: outside },
+      { status: 403, body: outside },
+    ])
+  })
+})
+
+describe('a bounded token and the ancestors outside its bounds', () => {
+  it('says nothing of whether an ancestor outside its bounds is published', async () => {
+    const { call, write, owner, token, tag, ids } = await world(
+      '{"collections":["guides"],"paths":["handbook/setup-TAG","wing-TAG/hall-TAG"]}',
+    )
+    await write({ collection: 'guides', slug: `wing-${tag}`, markdown: markdown('Wing') })
+    await write({ collection: 'blog', slug: `wing-${tag}`, markdown: markdown('Wing post') })
+    const hall = await write({
+      collection: 'guides',
+      slug: `hall-${tag}`,
+      parent: `wing-${tag}`,
+      markdown: markdown('Hall'),
+    })
+    const made = await write(
+      {
+        collection: 'guides',
+        slug: `step-${tag}`,
+        parent: `setup-${tag}`,
+        markdown: markdown('Step'),
+      },
+      token,
+    )
+    const linking = `---\ntitle: Hall\n---\n\nSee [the post](/blog/wing-${tag}/) and [the other](/guides/other-${tag}/).\n`
+    const errors = async (slug: string, entry: Answer, body: string) =>
+      each(
+        field(
+          (
+            await call('validate', {
+              collection: 'guides',
+              locale: 'en',
+              slug,
+              markdown: body,
+              id: String(field(entry.body, 'entry', 'id')),
+            })
+          ).body,
+          'verdict',
+          'errors',
+        ),
+        'contract',
+      )
+
+    const published = await errors(`step-${tag}`, made, markdown('Step'))
+    const drafted = await errors(`hall-${tag}`, hall, linking)
+    await call('unpublish', { idempotencyKey: `unpublish-${tag}-setup`, id: ids.setup }, owner)
+    const unpublished = await errors(`step-${tag}`, made, markdown('Step'))
+
+    expect([made.status, field(made.body, 'entry', 'slugPath')]).toEqual([
+      200,
+      `handbook-${tag}/setup-${tag}/step-${tag}`,
+    ])
+    expect(published).toEqual([])
+    expect(drafted).toEqual(['internal-links-resolve', 'internal-links-resolve'])
+    expect(unpublished).toEqual(['entry-parent'])
   })
 })
 
