@@ -24,7 +24,7 @@ import { parseFlags } from '../args.ts'
 import { CliError, UsageError } from '../errors.ts'
 import { printable } from '../format.ts'
 import { readCorpus, type ContentFile, type Corpus } from '../import/corpus.ts'
-import { frontmatterValue } from '../import/frontmatter-values.ts'
+import { translationGroupIn } from '../import/frontmatter-values.ts'
 import {
   corpusFromNotion,
   NotionReadError,
@@ -562,7 +562,7 @@ async function importFiles({
       planned.set(image.key, image.planned.id)
     }
     const files = withAssetIds(corpus.files, planned)
-    const checks = claimedOnce(await validateAll(session, files, changeset), site.collections)
+    const checks = await claimedOnce(await validateAll(session, files, changeset), site.collections)
     if (changeset !== undefined) checkRoots(checks, changeset)
     if (dryRun) out(dryRunReport(checks))
     const refused = checks.filter(
@@ -706,12 +706,12 @@ async function openChangeset(session: Session, id: string): Promise<string> {
   return id
 }
 
-function claimedOnce(checks: Check[], collections: readonly Described[]): Check[] {
+async function claimedOnce(checks: Check[], collections: readonly Described[]): Promise<Check[]> {
   const fields = new Map(collections.map((one) => [one.name, one.translationGroupField] as const))
   const claims = new Map<string, Check[]>()
   for (const check of checks) {
     const field = fields.get(check.file.collection) ?? null
-    const group = field === null ? null : frontmatterValue(check.file.markdown, field)
+    const group = field === null ? null : await translationGroupIn(check.file.markdown, field)
     if (field === null || group === null) continue
     const key = JSON.stringify([check.file.collection, check.file.locale, group])
     claims.set(key, [...(claims.get(key) ?? []), check])

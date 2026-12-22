@@ -40,18 +40,14 @@ export function withFrontmatterValues(
   return `${opening}${lines.join(newline)}${newline}${rest}`
 }
 
-export function frontmatterValue(markdown: string, key: string): string | null {
-  const opening = OPENING.exec(markdown)?.[1]
-  if (opening === undefined) return null
-  const block = markdown.slice(opening.length)
-  const end = block.search(/^---\r?$/m)
-  if (end === -1) return null
-  for (const line of block.slice(0, end).split(/\r?\n/)) {
-    if (!line.startsWith(`${key}:`)) continue
-    const value = line.slice(key.length + 1).trim()
-    const quoted = /^(["'])(.*)\1$/.exec(value)
-    const text = quoted?.[2] ?? value
-    return text === '' ? null : text
+export async function translationGroupIn(markdown: string, field: string): Promise<string | null> {
+  const { parseFrontmatter } = await import('comark')
+  let data: unknown
+  try {
+    data = parseFrontmatter(markdown.startsWith('\uFEFF') ? markdown.slice(1) : markdown).data
+  } catch {
+    return null
   }
-  return null
+  const value: unknown = typeof data === 'object' && data !== null ? Reflect.get(data, field) : null
+  return typeof value === 'string' && value !== '' ? value : null
 }
