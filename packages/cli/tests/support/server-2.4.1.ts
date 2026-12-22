@@ -20,6 +20,10 @@ const SCOPES = [
 
 type Scope = (typeof SCOPES)[number]
 
+function isScope(value: string): value is Scope {
+  return SCOPES.some((scope) => scope === value)
+}
+
 const IMPLIED: Readonly<Partial<Record<Scope, readonly Scope[]>>> = {
   'content:read': ['review:read'],
   'content:write': [
@@ -33,17 +37,21 @@ const IMPLIED: Readonly<Partial<Record<Scope, readonly Scope[]>>> = {
   'schema:admin': ['versions:manage', 'analytics:manage', 'webhooks:manage'],
 }
 
-function isScope(value: string): value is Scope {
-  return SCOPES.some((scope) => scope === value)
-}
-
 function withImplied(scopes: readonly Scope[]): Scope[] {
   const all = new Set<Scope>(scopes)
   for (const scope of scopes) for (const implied of IMPLIED[scope] ?? []) all.add(implied)
   return SCOPES.filter((scope) => all.has(scope))
 }
 
-const ROLE_SCOPES: Readonly<Record<string, readonly Scope[]>> = {
+const ROLES = ['owner', 'admin', 'editor', 'author', 'reviewer'] as const
+
+type Role = (typeof ROLES)[number]
+
+function isRole(value: string): value is Role {
+  return ROLES.some((role) => role === value)
+}
+
+const ROLE_SCOPES: Readonly<Record<Role, readonly Scope[]>> = {
   owner: withImplied([
     'content:read',
     'content:write',
@@ -72,6 +80,12 @@ const ROLE_SCOPES: Readonly<Record<string, readonly Scope[]>> = {
   reviewer: withImplied(['content:read', 'review:read', 'review:comment']),
 }
 
+function effectiveScopes(role: string, tokenScopes: readonly Scope[]): Scope[] {
+  if (!isRole(role)) return []
+  const granted = withImplied(tokenScopes)
+  return ROLE_SCOPES[role].filter((scope) => granted.includes(scope))
+}
+
 function parseTokenScopes(json: string): Scope[] {
   let parsed: unknown
   try {
@@ -83,15 +97,8 @@ function parseTokenScopes(json: string): Scope[] {
   return parsed.filter((value): value is Scope => typeof value === 'string' && isScope(value))
 }
 
-function effectiveScopes(role: string, tokenScopes: readonly Scope[]): Scope[] {
-  const scopes = ROLE_SCOPES[role]
-  if (scopes === undefined) return []
-  const granted = withImplied(tokenScopes)
-  return scopes.filter((scope) => granted.includes(scope))
-}
-
 export const PINNED_FROM =
-  'git tags @hollware/core@2.4.1 (OPERATIONS of packages/core/src/operations/specs.ts, reads.ts and evidence.ts) and @hollware/server@2.4.1 (requiredScopes of every resource server in packages/server/src/oauth/server.ts; the routes of packages/server/src/http/gateway.ts, read-api.ts, ops-api.ts, asset-upload.ts and admin-api.ts that read a bearer token, each through protect)'
+  'git tags @hollware/core@2.4.1 and @hollware/server@2.4.1, checked by tests/conventions/pinned-release.test.ts; the gate of each route as a Worker of 2.4.1 answered it'
 
 export const OPERATIONS_2_4_1: Readonly<Record<string, readonly string[]>> = {
   abandon_changeset: ['changesets:write'],
@@ -184,74 +191,70 @@ export const OPERATIONS_2_4_1: Readonly<Record<string, readonly string[]>> = {
   validate: ['content:read'],
 }
 
-export const RESOURCE_SCOPES_2_4_1: Readonly<
-  Record<'mcp' | 'editorial' | 'v1', readonly string[]>
-> = {
-  mcp: ['content:read'],
-  editorial: ['content:read'],
-  v1: ['content:read'],
-}
+export type Gate = 'protocol' | 'operation' | 'admin' | readonly string[]
 
-export const TOKEN_ROUTES_2_4_1: readonly (readonly [
-  string,
-  string,
-  'mcp' | 'editorial' | 'v1',
-])[] = [
-  ['ALL', '/mcp', 'mcp'],
-  ['ALL', '/mcp/editorial', 'editorial'],
-  ['POST', '/v1/ops/:name', 'v1'],
-  ['GET', '/v1/site', 'v1'],
-  ['GET', '/v1/redirects', 'v1'],
-  ['GET', '/v1/resolve', 'v1'],
-  ['GET', '/v1/search', 'v1'],
-  ['GET', '/v1/site/menus/:name', 'v1'],
-  ['GET', '/v1/:collection', 'v1'],
-  ['GET', '/v1/:collection/navigation', 'v1'],
-  ['GET', '/v1/:collection/translations/:group', 'v1'],
-  ['GET', '/v1/:collection/:locale/:slug', 'v1'],
-  ['POST', '/v1/preview/redeem', 'v1'],
-  ['PUT', '/v1/assets', 'v1'],
-  ['POST', '/v1/uploads', 'v1'],
-  ['PUT', '/v1/uploads/:id/parts/:part', 'v1'],
-  ['POST', '/v1/uploads/:id/complete', 'v1'],
-  ['DELETE', '/v1/uploads/:id', 'v1'],
-  ['GET', '/v1/backups/:date', 'v1'],
-  ['GET', '/v1/assets/:id/original', 'v1'],
-  ['GET', '/v1/admin/me', 'v1'],
-  ['GET', '/v1/admin/version', 'v1'],
-  ['POST', '/v1/admin/preview', 'v1'],
-  ['POST', '/v1/admin/preview/document', 'v1'],
-  ['POST', '/v1/admin/presence', 'v1'],
-  ['GET', '/v1/admin/tokens', 'v1'],
-  ['POST', '/v1/admin/tokens', 'v1'],
-  ['POST', '/v1/admin/tokens/:id/revoke', 'v1'],
-  ['GET', '/v1/admin/people', 'v1'],
-  ['POST', '/v1/admin/people/role', 'v1'],
-  ['POST', '/v1/admin/people/remove', 'v1'],
-  ['POST', '/v1/admin/people/anonymize', 'v1'],
-  ['POST', '/v1/admin/invitations', 'v1'],
-  ['POST', '/v1/admin/invitations/:id/renew', 'v1'],
-  ['POST', '/v1/admin/invitations/:id/revoke', 'v1'],
-  ['POST', '/v1/admin/entries/:id/purge', 'v1'],
-  ['GET', '/v1/admin/agents', 'v1'],
-  ['POST', '/v1/admin/agents', 'v1'],
-  ['DELETE', '/v1/admin/agents/:id', 'v1'],
-  ['POST', '/v1/admin/grants', 'v1'],
-  ['POST', '/v1/admin/changesets/:id/review-grants', 'v1'],
-  ['GET', '/v1/admin/agents/deliveries', 'v1'],
-  ['GET', '/v1/admin/database', 'v1'],
-  ['GET', '/v1/admin/deliveries', 'v1'],
-  ['POST', '/v1/admin/events/:id/retry', 'v1'],
-  ['GET', '/v1/admin/activity', 'v1'],
-  ['GET', '/v1/admin/activity.csv', 'v1'],
-  ['GET', '/v1/admin/account', 'v1'],
-  ['POST', '/v1/admin/account/passkeys/remove', 'v1'],
-  ['POST', '/v1/admin/account/passkeys/options', 'v1'],
-  ['POST', '/v1/admin/account/passkeys/verify', 'v1'],
-  ['POST', '/v1/admin/account/passkeys/rename', 'v1'],
-  ['POST', '/v1/admin/account/name', 'v1'],
-  ['POST', '/v1/admin/account/apps/revoke', 'v1'],
-  ['POST', '/v1/admin/account/sessions/end', 'v1'],
+export const TOKEN_ROUTES_2_4_1: readonly (readonly [string, string, Gate])[] = [
+  ['ALL', '/mcp', 'protocol'],
+  ['ALL', '/mcp/editorial', 'protocol'],
+  ['POST', '/v1/ops/:name', 'operation'],
+  ['GET', '/v1/site', ['content:read']],
+  ['GET', '/v1/redirects', ['content:read']],
+  ['GET', '/v1/resolve', ['content:read']],
+  ['GET', '/v1/search', ['content:read']],
+  ['GET', '/v1/site/menus/:name', ['content:read']],
+  ['GET', '/v1/:collection', ['content:read']],
+  ['GET', '/v1/:collection/navigation', ['content:read']],
+  ['GET', '/v1/:collection/translations/:group', ['content:read']],
+  ['GET', '/v1/:collection/:locale/:slug', ['content:read']],
+  ['POST', '/v1/preview/redeem', ['content:read']],
+  ['PUT', '/v1/assets', ['media:write']],
+  ['POST', '/v1/uploads', ['media:write']],
+  ['PUT', '/v1/uploads/:id/parts/:part', ['media:write']],
+  ['POST', '/v1/uploads/:id/complete', ['media:write']],
+  ['DELETE', '/v1/uploads/:id', ['media:write']],
+  ['GET', '/v1/backups/:date', ['site:owner']],
+  ['GET', '/v1/assets/:id/original', ['content:read']],
+  ['GET', '/v1/admin/me', 'admin'],
+  ['GET', '/v1/admin/version', 'admin'],
+  ['POST', '/v1/admin/preview', 'admin'],
+  ['POST', '/v1/admin/preview/document', 'admin'],
+  ['POST', '/v1/admin/presence', 'admin'],
+  ['GET', '/v1/admin/tokens', 'admin'],
+  ['POST', '/v1/admin/tokens', 'admin'],
+  ['POST', '/v1/admin/tokens/:id/revoke', 'admin'],
+  ['GET', '/v1/admin/people', 'admin'],
+  ['POST', '/v1/admin/people/role', 'admin'],
+  ['POST', '/v1/admin/people/remove', 'admin'],
+  ['POST', '/v1/admin/people/anonymize', 'admin'],
+  ['POST', '/v1/admin/invitations', 'admin'],
+  ['POST', '/v1/admin/invitations/:id/renew', 'admin'],
+  ['POST', '/v1/admin/invitations/:id/revoke', 'admin'],
+  ['POST', '/v1/admin/entries/:id/purge', 'admin'],
+  ['GET', '/v1/admin/agents', 'admin'],
+  ['POST', '/v1/admin/agents', 'admin'],
+  ['DELETE', '/v1/admin/agents/:id', 'admin'],
+  ['POST', '/v1/admin/grants', 'admin'],
+  ['POST', '/v1/admin/changesets/:id/review-grants', 'admin'],
+  ['GET', '/v1/admin/agents/deliveries', 'admin'],
+  ['GET', '/v1/admin/database', 'admin'],
+  ['GET', '/v1/admin/deliveries', 'admin'],
+  ['POST', '/v1/admin/events/:id/retry', 'admin'],
+  ['GET', '/v1/admin/activity', 'admin'],
+  ['GET', '/v1/admin/activity.csv', 'admin'],
+  ['GET', '/v1/admin/account', 'admin'],
+  ['POST', '/v1/admin/account/passkeys/remove', 'admin'],
+  ['POST', '/v1/admin/account/passkeys/options', 'admin'],
+  ['POST', '/v1/admin/account/passkeys/verify', 'admin'],
+  ['POST', '/v1/admin/account/passkeys/rename', 'admin'],
+  ['POST', '/v1/admin/account/name', 'admin'],
+  ['POST', '/v1/admin/account/apps/revoke', 'admin'],
+  ['POST', '/v1/admin/account/sessions/end', 'admin'],
+]
+
+export const PUBLIC_ROUTES_2_4_1: readonly (readonly [string, string])[] = [
+  ['GET', '/v1'],
+  ['GET', '/v1/'],
+  ['GET', '/v1/openapi.json'],
 ]
 
 const LOOKUP = `SELECT t.id AS token_id, t.site_id AS site_id, t.user_id AS user_id,
@@ -268,4 +271,23 @@ export function scopesOfToken(db: DatabaseSync, hash: string): readonly string[]
 
 export function missingScopes(granted: readonly string[], required: readonly string[]): string[] {
   return required.filter((scope) => !granted.includes(scope))
+}
+
+export function operationsServed(scopes: readonly string[]): string[] {
+  return Object.entries(OPERATIONS_2_4_1)
+    .filter(([, required]) => missingScopes(scopes, required).length === 0)
+    .map(([name]) => name)
+}
+
+export function routesServed(scopes: readonly string[]): string[] {
+  const operations = operationsServed(scopes)
+  return TOKEN_ROUTES_2_4_1.filter(([, , gate]) =>
+    gate === 'protocol'
+      ? true
+      : gate === 'operation'
+        ? operations.length > 0
+        : gate === 'admin'
+          ? false
+          : missingScopes(scopes, gate).length === 0,
+  ).map(([method, path]) => `${method} ${path}`)
 }

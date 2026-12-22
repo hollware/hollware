@@ -22,7 +22,7 @@ Run `pnpm exec vp test --project repo`. After a build, `node scripts/check-bins.
 - `tests/conventions/core-purity.test.ts`: `packages/core` has no Cloudflare or Node import, global or dependency; `src` type-checks against the web platform only; each test runs in Node and workerd.
 - `tests/conventions/server-types.test.ts`: `packages/server/src` type-checks with the generated Workers runtime types only, so a Node global is a type error.
 - `tests/conventions/schema.test.ts`: each table has an `id` primary key and timestamps; one outside `TABLES_WITHOUT_SITE` has `site_id`, its foreign key to `sites` and `UNIQUE(id, site_id)`, and its foreign keys to site tables carry `site_id`.
-- `tests/conventions/shipped-migrations.test.ts`: no migration of a `@hollware/server@*` tag is edited or removed, with the tags there to compare.
+- `tests/conventions/shipped-migrations.test.ts`: tags' migrations unchanged; `tests/conventions/pinned-release.test.ts`: CLI's 2.4.1 copy = tags.
 - `tests/conventions/declared-imports.test.ts`: every bare import is declared by its package; `virtual:` only per `VIRTUAL_IMPORTS`.
 - `tests/conventions/brand.test.ts`: site and admin share one dark look (one theme block; same Nuxt UI colors, radius, width; no slot changed), text at 4.5:1; the sign-in pages its ground and accent; every logo and icon one mark; no `rounded-full`; the media kit in theme colors.
 - `tests/conventions/starter-template.test.ts`: create-hollware's template is `templates/starter`, synced by `scripts/sync-starter.ts` on build or pack, not committed: its files, the catalog's exact versions, `HOLLWARE_VERSION`, a standalone tsconfig.

@@ -8,12 +8,10 @@ import { d1, d1Failed, fakeWrangler, type FakeWrangler } from './support/fake-wr
 import { run } from './support/io.ts'
 import { tempDirs, WRANGLER_JSONC } from './support/project.ts'
 import {
-  missingScopes,
-  OPERATIONS_2_4_1,
+  operationsServed,
   PINNED_FROM,
-  RESOURCE_SCOPES_2_4_1,
+  routesServed,
   scopesOfToken,
-  TOKEN_ROUTES_2_4_1,
 } from './support/server-2.4.1.ts'
 
 const temp = tempDirs()
@@ -211,28 +209,24 @@ describe('hollware token create', () => {
     return {
       code,
       scopes,
-      operations: Object.entries(OPERATIONS_2_4_1)
-        .filter(([, required]) => missingScopes(scopes, required).length === 0)
-        .map(([name]) => name),
-      routes: TOKEN_ROUTES_2_4_1.filter(
-        ([, , resource]) => missingScopes(scopes, RESOURCE_SCOPES_2_4_1[resource]).length === 0,
-      ).map(([method, path]) => `${method} ${path}`),
+      operations: operationsServed(scopes),
+      routes: routesServed(scopes),
     }
   }
 
   it.each([[['--collections', 'blog']], [['--paths', 'handbook', '--scopes', 'entries:write']]])(
-    `stores a token with the flags %j that a Worker of 2.4.1, which reads no bounds, refuses every operation and route, as pinned from ${PINNED_FROM}`,
+    `stores a token with the flags %j that a Worker of 2.4.1, which reads no bounds, grants no operation and no route but the protocol of MCP, which lists no tool, as pinned from ${PINNED_FROM}`,
     async (flags) => {
       expect(await underWorker241(flags)).toEqual({
         code: 0,
         scopes: [],
         operations: [],
-        routes: [],
+        routes: ['ALL /mcp', 'ALL /mcp/editorial'],
       })
     },
   )
 
-  it('stores a token without bounds that a Worker of 2.4.1 serves its operations and every route of a token', async () => {
+  it('stores a token without bounds that a Worker of 2.4.1 serves its operations and the routes of its scopes, never a backup or the admin', async () => {
     const served = await underWorker241([])
 
     expect(served.code).toBe(0)
@@ -240,7 +234,12 @@ describe('hollware token create', () => {
       expect.arrayContaining(['create_draft', 'get_entry', 'search', 'update_draft']),
     )
     expect(served.operations).not.toContain('create_site')
-    expect(served.routes).toHaveLength(55)
+    expect(served.routes).toHaveLength(19)
+    expect(served.routes).toEqual(
+      expect.arrayContaining(['POST /v1/ops/:name', 'GET /v1/site', 'PUT /v1/assets']),
+    )
+    expect(served.routes).not.toContain('GET /v1/backups/:date')
+    expect(served.routes).not.toContain('GET /v1/admin/me')
   })
 
   it('makes a token bounded to collections, paths of slugs and a ChangeSet, and stores its bounds', async () => {
