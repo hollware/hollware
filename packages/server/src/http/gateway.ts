@@ -17,6 +17,7 @@ import {
   refreshTokenOf,
   reusedAnswer,
   spentRefresh,
+  spentAnswer,
   unrecordedAnswer,
 } from '../oauth/refresh-reuse.ts'
 import type { RequestPrincipal } from '../auth/types.ts'
@@ -323,14 +324,13 @@ export function createGateway(options: GatewayOptions): Gateway {
         () => true,
         () => false,
       )
-    if (
-      reused === 'current' &&
-      !(await record()) &&
-      !(await record()) &&
-      (await spentRefresh(c.env.OAUTH_KV, refresh, now).catch(() => null)) !== 'retried'
-    ) {
-      log({ kind: 'renewal_refused', requestId: c.get('requestId'), grantId: refresh.grantId })
-      return unrecordedAnswer()
+    if (reused === 'current' && !(await record()) && !(await record())) {
+      const again = await spentRefresh(c.env.OAUTH_KV, refresh, now).catch(() => 'current' as const)
+      if (again === 'current') {
+        log({ kind: 'renewal_refused', requestId: c.get('requestId'), grantId: refresh.grantId })
+        return unrecordedAnswer()
+      }
+      if (again !== 'retried') return spentAnswer()
     }
     if (reused !== null && reused !== 'current' && reused !== 'retried') {
       await oauth(c.env.HOLLWARE_PUBLIC_URL)

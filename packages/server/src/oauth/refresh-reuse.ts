@@ -81,6 +81,12 @@ export function reusedAnswer(): Response {
   )
 }
 
+export function spentAnswer(): Response {
+  return revoked(
+    'Another request renewed with this refresh token at the same time. Use the refresh token it received.',
+  )
+}
+
 export function closedAnswer(): Response {
   return revoked(
     'The sign-in that connected this app was closed when the person proved their address. Connect the app again.',
