@@ -18,15 +18,17 @@ describe('comark yaml', () => {
   describe('self-test: the guard fails on a bad fixture', () => {
     const check = (text: string) => checkComarkYaml([file('packages/core/src/a.ts', text)])
 
-    it("accepts comark's body renderer, its frontmatter reader and the words in a string or a comment", () => {
+    it("accepts comark's body renderer, its frontmatter reader, the words in a comment and longer strings", () => {
       expect(
         check(
           [
             "const render = await import('comark/render')",
             "await render.render(document, { format: 'markdown/comark' })",
             "import { parseFrontmatter } from 'comark'",
-            "const text = 'renderMarkdown'",
             '// renderFrontmatter(data)',
+            "log('renderMarkdown is not used')",
+            'render[`renderMarkdown${suffix}`](document)',
+            "render['render'](document)",
           ].join('\n'),
         ),
       ).toEqual([])
@@ -53,21 +55,6 @@ describe('comark yaml', () => {
       ])
     })
 
-    it('accepts the names as plain strings, values and computed members of other names', () => {
-      expect(
-        check(
-          [
-            "log('renderMarkdown')",
-            "const options = { kind: 'frontmatterOptions', ['other']: 1 }",
-            "render['render'](document)",
-            'render[`render`](document)',
-            "render[name]('frontmatterOptions')",
-            'render[`renderMarkdown${suffix}`](document)',
-          ].join('\n'),
-        ),
-      ).toEqual([])
-    })
-
     it.each([
       ["render.render(document, { 'frontmatterOptions': { schema } })", 1, 'frontmatterOptions'],
       ["render.render(document, { ['frontmatterOptions']: { schema } })", 1, 'frontmatterOptions'],
@@ -85,6 +72,13 @@ describe('comark yaml', () => {
       ["import { 'renderMarkdown' as write } from 'comark/render'", 1, 'renderMarkdown'],
       ["export { 'renderFrontmatter' as write } from 'comark/render'", 1, 'renderFrontmatter'],
       ["const write = 1\nexport { write as 'renderMarkdown' }", 2, 'renderMarkdown'],
+      ["Reflect.get(render, 'renderMarkdown')", 1, 'renderMarkdown'],
+      ["const key = 'renderMarkdown'\nrender[key](document)", 1, 'renderMarkdown'],
+      ["interface Options { 'frontmatterOptions': object }", 1, 'frontmatterOptions'],
+      ["type Key = 'renderFrontmatter'", 1, 'renderFrontmatter'],
+      ["log('frontmatterOptions')", 1, 'frontmatterOptions'],
+      ['const name = `renderFrontmatter`', 1, 'renderFrontmatter'],
+      ['const options = { frontmatterOptions }', 1, 'frontmatterOptions'],
     ])('reports %s', (text, line, name) => {
       expect(check(text).map((v) => v.message)).toEqual([
         `line ${line} uses ${name}, which writes YAML with the js-yaml comark resolves, another copy in a pnpm install: write it with the package's own js-yaml`,

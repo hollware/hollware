@@ -193,6 +193,48 @@ describe('update_section', () => {
     expect(await countOf(world, id)).toBe(1)
   })
 
+  it('clears the text above the first heading, and the sections after it keep their ids', async () => {
+    for (const [name, markdown] of [
+      ['units-clear-newline', '\n'],
+      ['units-clear-spaces', '  \n'],
+    ] as const) {
+      const world = await newWorld(env.DB, name)
+      const { id, intro, alpha, beta } = await drafted(world)
+      const answer = await world.agent.updateSection({ id, section: intro, hash: INTRO, markdown })
+
+      expect(answer).toMatchObject({
+        outcome: 'saved',
+        markdown: `${FRONTMATTER}\n## Alpha\n\nAlpha text about caching at the edge.\n\n## Beta\n\nBeta text about agents writing drafts.\n`,
+        sections: { kept: [intro, alpha, beta], created: [], deleted: [], ambiguous: [] },
+      })
+    }
+  })
+
+  it('puts a section first, or moves one there, after the text above the first heading was cleared', async () => {
+    const world = await newWorld(env.DB, 'units-cleared-first')
+    const { id, intro, alpha, beta } = await drafted(world)
+    await world.agent.updateSection({ id, section: intro, hash: INTRO, markdown: '\n' })
+
+    const inserted = await world.agent.insertSection({
+      id,
+      after: null,
+      markdown: '## Zero\n\nFirst.\n',
+    })
+    const moved = await world.agent.moveSection({ id, section: beta, hash: BETA, after: null })
+
+    const [zero = ''] = inserted.sections?.created ?? []
+    expect(inserted.sections).toEqual({
+      kept: [intro, alpha, beta],
+      created: [expect.stringMatching(/^sec_/)],
+      deleted: [],
+      ambiguous: [],
+    })
+    expect(moved.markdown).toBe(
+      `${FRONTMATTER}\n## Beta\n\nBeta text about agents writing drafts.\n\n## Zero\n\nFirst.\n\n## Alpha\n\nAlpha text about caching at the edge.\n`,
+    )
+    expect(moved.sections?.kept).toEqual([intro, beta, zero, alpha])
+  })
+
   it('keeps a blank line after it, so the next heading is never swallowed by what ends it', async () => {
     const world = await newWorld(env.DB, 'units-html')
     const { id, alpha } = await drafted(world)

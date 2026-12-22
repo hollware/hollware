@@ -94,6 +94,7 @@ interface Piece {
 interface Body {
   readonly head: string
   readonly pieces: readonly Piece[]
+  readonly sectioned: boolean
 }
 
 function bodyOf(found: EntryView, units: RevisionUnits): Body {
@@ -106,6 +107,7 @@ function bodyOf(found: EntryView, units: RevisionUnits): Body {
       markdown: markdown.slice(section.mdStart, section.mdEnd),
       kept: true,
     })),
+    sectioned: units.sections.length > 0,
   }
 }
 
@@ -124,7 +126,7 @@ function planOf(context: OperationContext, found: EntryView, body: Body): Plan {
     markdown: body.head + pieces.map((piece) => piece.markdown.replace(/\n*$/u, '\n')).join('\n'),
     pins: (next) => {
       const [first] = next
-      const blank = pieces[0]?.heading !== null && first?.markdown.trim() === '' ? 1 : 0
+      const blank = !body.sectioned && first?.markdown.trim() === '' ? 1 : 0
       if (next.length !== pieces.length + blank) throw shapeError(split)
       return pieces.flatMap((piece, at) => {
         const index = at + blank
@@ -159,7 +161,7 @@ export const updateSection: OperationHandler<'update_section'> = (input, context
       markdown: input.markdown,
       kept: false,
     })
-    return planOf(context, found, { head: body.head, pieces })
+    return planOf(context, found, { ...body, pieces })
   })
 
 export const insertSection: OperationHandler<'insert_section'> = (input, context) =>
@@ -168,7 +170,7 @@ export const insertSection: OperationHandler<'insert_section'> = (input, context
     const at = anchorOf(body.pieces, input.after)
     if (at === -1) return { stale: [String(input.after)] }
     const pieces = body.pieces.toSpliced(at, 0, { id: null, markdown: input.markdown, kept: false })
-    return planOf(context, found, { head: body.head, pieces })
+    return planOf(context, found, { ...body, pieces })
   })
 
 export const moveSection: OperationHandler<'move_section'> = (input, context) =>
@@ -187,7 +189,7 @@ export const moveSection: OperationHandler<'move_section'> = (input, context) =>
     const at = anchorOf(rest, input.after)
     if (at === -1) return { stale: [String(input.after)] }
     const pieces = rest.toSpliced(at, 0, ...body.pieces.slice(index, index + 1))
-    return planOf(context, found, { head: body.head, pieces })
+    return planOf(context, found, { ...body, pieces })
   })
 
 export const deleteSection: OperationHandler<'delete_section'> = (input, context) =>
@@ -195,7 +197,7 @@ export const deleteSection: OperationHandler<'delete_section'> = (input, context
     const body = bodyOf(found, units)
     const index = indexOf(units, input.section, input.hash)
     if (index === -1) return { stale: [input.section] }
-    return planOf(context, found, { head: body.head, pieces: body.pieces.toSpliced(index, 1) })
+    return planOf(context, found, { ...body, pieces: body.pieces.toSpliced(index, 1) })
   })
 
 export const updateFields: OperationHandler<'update_fields'> = (input, context) =>
