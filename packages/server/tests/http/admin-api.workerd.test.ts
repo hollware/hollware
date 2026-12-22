@@ -143,10 +143,7 @@ describe("the admin's own routes", () => {
     expect(created.scopes).toEqual(['content:read', 'content:publish'])
     expect(created.secret).toMatch(/^hw_pat_/)
     const row = listed.tokens.find((token) => token['id'] === created.id)
-    expect(row).toMatchObject({
-      label: 'Agent',
-      scopes: ['content:read', 'content:publish', 'review:read'],
-    })
+    expect(row).toMatchObject({ label: 'Agent', scopes: ['content:read', 'content:publish'] })
     expect(row).not.toHaveProperty('hash')
     expect(JSON.stringify(listed)).not.toContain(created.secret)
     expect([before.status, after.status]).toEqual([200, 401])
@@ -274,21 +271,9 @@ describe("the admin's own routes", () => {
     ])
 
     expect(before).toEqual([
-      [['content:write', 'entries:write', 'changesets:write'], false, null],
-      [['content:write', 'entries:write', 'changesets:write'], false, null],
-      [
-        [
-          'content:write',
-          'review:comment',
-          'entries:write',
-          'changesets:write',
-          'menus:manage',
-          'layouts:manage',
-          'media:write',
-        ],
-        false,
-        null,
-      ],
+      [['content:write'], false, null],
+      [['content:write'], false, null],
+      [['content:write'], false, null],
     ])
     expect(await list()).toEqual([
       [[], true, 'role'],
@@ -297,7 +282,7 @@ describe("the admin's own routes", () => {
     ])
   })
 
-  it('list a token without bounds by what the Worker grants it: its scopes with those they imply that its role allows, and only content:read for a read token', async () => {
+  it('list a token without bounds by the scopes it stores that the Worker grants it: those its role allows, without those they imply, and only content:read for a read token', async () => {
     const worker = boot()
     const owner = await adminPerson(worker, 'owner')
     const reviewer = await adminPerson(worker, 'reviewer')
@@ -305,7 +290,11 @@ describe("the admin's own routes", () => {
       userId: reviewer.userId,
       scopes: ['content:read', 'content:write', 'content:publish'],
     })
-    const read = await seedToken(env.DB, SITE_KEY, { userId: owner.userId, read: true })
+    const read = await seedToken(env.DB, SITE_KEY, {
+      userId: owner.userId,
+      read: true,
+      scopes: ['content:read', 'content:write'],
+    })
 
     const listed = await (
       await call(worker, owner.access, '/v1/admin/tokens')
@@ -313,7 +302,7 @@ describe("the admin's own routes", () => {
     const of = (id: string) => listed.tokens.find((token) => token['id'] === id)
 
     expect([of(personal.tokenId), of(read.tokenId)]).toMatchObject([
-      { scopes: ['content:read', 'review:read', 'review:comment'], refused: false },
+      { scopes: ['content:read'], refused: false },
       { scopes: ['content:read'], refused: false },
     ])
   })
@@ -340,7 +329,7 @@ describe("the admin's own routes", () => {
 
     expect(of(read.tokenId)).toMatchObject({ scopes: [], refused: true })
     expect(of(bounded.tokenId)).toMatchObject({
-      scopes: ['content:read', 'content:write', 'entries:write', 'changesets:write'],
+      scopes: ['content:read', 'content:write'],
       refused: false,
     })
     expect(of(plain.tokenId)).toMatchObject({ refused: false })

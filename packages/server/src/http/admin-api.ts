@@ -11,6 +11,7 @@ import {
   newId,
   parseHollwareEvent,
   boundedGrant,
+  parseTokenBounds,
   PERSONAL_TOKEN_TTL_DAYS,
   PREVIEW_EMBED_PARAM,
   PREVIEW_QUERY_PARAM,
@@ -539,14 +540,21 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
       return json({
         tokens: rows.map(({ bounds, role, ...row }) => {
           const granted = boundedGrant(bounds, row.kind, role) ?? {
-            scopes: effectiveScopes(role, parseTokenScopes(row.scopes)).filter(
-              (scope) => row.kind !== 'read' || scope === 'content:read',
-            ),
+            scopes: effectiveScopes(role, parseTokenScopes(row.scopes)),
           }
           const refused = typeof granted === 'string'
+          const stored: readonly unknown[] =
+            bounds === null
+              ? parseTokenScopes(row.scopes)
+              : (parseTokenBounds(bounds, row.kind)?.scopes ?? [])
           return {
             ...row,
-            scopes: refused ? [] : granted.scopes,
+            scopes: refused
+              ? []
+              : granted.scopes.filter(
+                  (scope) =>
+                    stored.includes(scope) && (row.kind !== 'read' || scope === 'content:read'),
+                ),
             refused,
             refusal: refused ? granted : null,
           }

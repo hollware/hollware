@@ -6,6 +6,7 @@ import {
   hashPersonalToken,
   isRole,
   isScope,
+  parseTokenBounds,
   PERSONAL_TOKEN_TTL_DAYS,
   ROLE_SCOPES,
   type Scope,
@@ -98,7 +99,7 @@ export const TOKEN_CREATE_USAGE = [
 export const TOKEN_LIST_USAGE = [
   'Usage: hollware token list [--site <key>] [--local | --remote] [--database <name>]',
   '',
-  'Lists the tokens of a site: id, label, whose, status, expiry, last use and the scopes Hollware grants. Never the hashes.',
+  'Lists the tokens of a site: id, label, whose, status, expiry, last use and the scopes it stores that Hollware grants. Never the hashes.',
   'Hollware refuses a bounded token whose stored bounds are incomplete, "refused (bounds)", or whose',
   'member\'s role allows none of its scopes or is no role, "refused (role)", and any token whose user is no member, "refused (member)".',
   'A revoked token shows "revoked" and an expired one "expired" before any refusal, as Hollware checks them.',
@@ -475,13 +476,10 @@ function statusOf(row: Row, now: Date): string {
   return typeof granted === 'string' ? `refused (${granted})` : 'active'
 }
 
-function scopesOf(row: Row): Scope[] {
+function storedScopes(row: Row): Scope[] {
   try {
     const parsed: unknown = typeof row.scopes === 'string' ? JSON.parse(row.scopes) : null
-    const stored = Array.isArray(parsed) ? parsed.filter(isScope) : []
-    return effectiveScopes(typeof row.role === 'string' ? row.role : null, stored).filter(
-      (scope) => row.kind !== 'read' || scope === 'content:read',
-    )
+    return Array.isArray(parsed) ? parsed.filter(isScope) : []
   } catch {
     return []
   }
@@ -497,11 +495,14 @@ function boundedOf(row: Row): ReturnType<typeof boundedGrant> {
 
 function scopesShown(row: Row): string {
   const granted = boundedOf(row)
-  return granted === null
-    ? scopesOf(row).join(' ')
-    : typeof granted === 'string'
-      ? ''
-      : granted.scopes.join(' ')
+  if (typeof granted === 'string') return ''
+  const stored: readonly unknown[] =
+    granted === null
+      ? storedScopes(row)
+      : (parseTokenBounds(String(row.bounds), String(row.kind))?.scopes ?? [])
+  return (granted?.scopes ?? effectiveScopes(String(row.role), storedScopes(row)))
+    .filter((scope) => stored.includes(scope) && (row.kind !== 'read' || scope === 'content:read'))
+    .join(' ')
 }
 
 function boundsOf(bounds: {
