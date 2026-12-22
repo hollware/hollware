@@ -9,6 +9,7 @@ export const ERROR_STATUSES = {
   unknown_content_version: 404,
   invalid_preview: 400,
   insufficient_scope: 403,
+  insufficient_role: 403,
   unauthorized: 401,
   conflict: 409,
   archived: 409,

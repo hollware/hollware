@@ -177,9 +177,14 @@ describe('boundedGrant', () => {
     expect(boundedGrant(stored('[]'), 'personal', null)).toBe('bounds')
   })
 
-  it('refuses a token whose user is no member, or a member of no known role', () => {
+  it('refuses a token whose user is no member for its member, and one whose member holds no known role for its role', () => {
     expect(boundedGrant(stored('["content:read"]'), 'personal', null)).toBe('member')
-    expect(boundedGrant(stored('["content:read"]'), 'personal', 'guest')).toBe('member')
+    expect(boundedGrant(stored('["content:read"]'), 'personal', 'guest')).toBe('role')
+  })
+
+  it('grants a token without bounds nothing of its own, and refuses it for its member when its user is no member', () => {
+    expect(boundedGrant(null, 'personal', 'reviewer')).toBe(null)
+    expect(boundedGrant(null, 'read', null)).toBe('member')
   })
 
   it("refuses a token whose member's role allows none of its bounded scopes", () => {

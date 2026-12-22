@@ -19,7 +19,7 @@ const TOUCH_INTERVAL_MS = 60 * 60 * 1000
 const LOOKUP = `SELECT t.id AS token_id, t.site_id AS site_id, t.user_id AS user_id,
     t.kind AS kind, t.scopes AS scopes, t.expires_at AS expires_at, t.revoked_at AS revoked_at,
     t.last_used_at AS last_used_at, t.bounds AS bounds, m.role AS role
-  FROM tokens AS t JOIN members AS m ON m.user_id = t.user_id AND m.site_id = t.site_id
+  FROM tokens AS t LEFT JOIN members AS m ON m.user_id = t.user_id AND m.site_id = t.site_id
   WHERE t.hash = ?1`
 
 interface TokenRow {
@@ -32,7 +32,7 @@ interface TokenRow {
   readonly revoked_at: string | null
   readonly last_used_at: string | null
   readonly bounds: string | null
-  readonly role: string
+  readonly role: string | null
 }
 
 function anHourBefore(now: Date): string {
@@ -76,9 +76,9 @@ export async function checkPersonalToken(
   }
   if (row.revoked_at !== null) return { ok: false, reason: 'revoked' }
   if (hasExpired(row.expires_at, options.now)) return { ok: false, reason: 'expired' }
-  const bounded = row.bounds === null ? null : boundedGrant(row.bounds, kind, row.role)
+  const bounded = boundedGrant(row.bounds, kind, row.role)
   if (typeof bounded === 'string') {
-    return { ok: false, reason: bounded === 'role' ? 'insufficient_role' : 'revoked' }
+    return { ok: false, reason: bounded }
   }
   const recent = row.last_used_at !== null && row.last_used_at >= anHourBefore(options.now)
   const scopes = effectiveScopes(row.role, parseTokenScopes(row.scopes))

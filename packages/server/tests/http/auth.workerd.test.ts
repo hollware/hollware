@@ -135,6 +135,22 @@ describe('a request to /mcp with a token that is refused', () => {
       'unknown',
       async () => (await seedToken(env.DB, OTHER_SITE_KEY, { expiresAt: LATER })).token,
     ],
+    [
+      'bounded by incomplete bounds',
+      'bounds',
+      async () => (await seedToken(env.DB, SITE_KEY, { expiresAt: LATER, bounds: '{}' })).token,
+    ],
+    [
+      'held by a user who is no longer a member',
+      'member',
+      async () => {
+        const seeded = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
+        await env.DB.prepare('DELETE FROM members WHERE user_id = ?1 AND site_id = ?2')
+          .bind(seeded.userId, SITE_KEY)
+          .run()
+        return seeded.token
+      },
+    ],
   ] as const
 
   it.each(CASES)(
@@ -194,7 +210,7 @@ describe('a request to /mcp with a token that is refused', () => {
     expect(logs.entries()[0]).toEqual({
       kind: 'auth_refused',
       requestId: REQUEST_ID,
-      reason: 'insufficient_role',
+      reason: 'role',
     })
     expect(worker.seen).toEqual([])
   })

@@ -538,18 +538,15 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
         .orderBy(desc(tokens.createdAt), desc(tokens.id))
       return json({
         tokens: rows.map(({ bounds, role, ...row }) => {
-          const bounded = bounds === null ? null : boundedGrant(bounds, row.kind, role)
-          const refusal = typeof bounded === 'string' ? bounded : null
+          const granted = boundedGrant(bounds, row.kind, role) ?? {
+            scopes: parseTokenScopes(row.scopes),
+          }
+          const refused = typeof granted === 'string'
           return {
             ...row,
-            scopes:
-              bounded === null
-                ? parseTokenScopes(row.scopes)
-                : typeof bounded === 'string'
-                  ? []
-                  : bounded.scopes,
-            refused: refusal !== null,
-            refusal,
+            scopes: refused ? [] : granted.scopes,
+            refused,
+            refusal: refused ? granted : null,
           }
         }),
       })

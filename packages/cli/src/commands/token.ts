@@ -97,8 +97,8 @@ export const TOKEN_LIST_USAGE = [
   'Usage: hollware token list [--site <key>] [--local | --remote] [--database <name>]',
   '',
   'Lists the tokens of a site: id, label, whose, status, expiry, last use and scopes. Never the hashes.',
-  'Hollware refuses a bounded token whose stored bounds are incomplete, "refused (bounds)", whose',
-  'member\'s role allows none of its scopes, "refused (role)", or whose user is no member, "refused (member)".',
+  'Hollware refuses a bounded token whose stored bounds are incomplete, "refused (bounds)", or whose',
+  'member\'s role allows none of its scopes, "refused (role)", and any token whose user is no member, "refused (member)".',
   '',
   'Options:',
   ...WHERE_FLAGS,
@@ -380,7 +380,7 @@ async function listTokenRows(argv: readonly string[], io: Io): Promise<number> {
         statusOf(row, now),
         text(row.expires_at, 'never'),
         text(row.last_used_at, 'never'),
-        typeof row.bounds === 'string' ? boundScopes(row).join(' ') : scopesOf(row.scopes),
+        scopesShown(row),
         ...(anyBounds ? [storedBounds(row.bounds)] : []),
       ]),
     ),
@@ -486,15 +486,21 @@ function scopesOf(value: unknown): string {
   return printable(value)
 }
 
-function boundedOf(row: Row): ReturnType<typeof boundedGrant> | null {
-  return typeof row.bounds === 'string'
-    ? boundedGrant(row.bounds, String(row.kind), typeof row.role === 'string' ? row.role : null)
-    : null
+function boundedOf(row: Row): ReturnType<typeof boundedGrant> {
+  return boundedGrant(
+    typeof row.bounds === 'string' ? row.bounds : null,
+    String(row.kind),
+    typeof row.role === 'string' ? row.role : null,
+  )
 }
 
-function boundScopes(row: Row): readonly Scope[] {
-  const bounded = boundedOf(row)
-  return typeof bounded === 'object' && bounded !== null ? bounded.scopes : []
+function scopesShown(row: Row): string {
+  const granted = boundedOf(row)
+  return granted === null
+    ? scopesOf(row.scopes)
+    : typeof granted === 'string'
+      ? ''
+      : granted.scopes.join(' ')
 }
 
 function boundsOf(bounds: {

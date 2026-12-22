@@ -32,8 +32,8 @@ export const ROLE_REFUSAL = {
 }
 
 export function unauthorized(reason?: TokenRejection): Response {
-  if (reason === 'insufficient_role') {
-    return authErrorResponse(403, { code: reason, ...ROLE_REFUSAL })
+  if (reason === 'role') {
+    return authErrorResponse(403, { code: 'insufficient_role', ...ROLE_REFUSAL })
   }
   if (reason === undefined) {
     return authErrorResponse(

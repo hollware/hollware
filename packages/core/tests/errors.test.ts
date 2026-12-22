@@ -12,6 +12,7 @@ describe('HollwareError', () => {
       'unknown_content_version',
       'invalid_preview',
       'insufficient_scope',
+      'insufficient_role',
       'unauthorized',
       'conflict',
       'archived',

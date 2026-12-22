@@ -449,7 +449,7 @@ describe('checkPersonalToken: a bounded token', () => {
     await settle(check)
   })
 
-  it('refuses as revoked a token whose bounds hold no scopes, as 2.5.0 stored them', async () => {
+  it('refuses for its bounds a token whose bounds hold no scopes, as 2.5.0 stored them', async () => {
     const site = newSite()
     const seeded = await seedToken(env.DB, site, {
       bounds: '{"collections":["blog"],"paths":null,"changeset":null}',
@@ -462,7 +462,7 @@ describe('checkPersonalToken: a bounded token', () => {
 
     expect(await checkPersonalToken(env.DB, seeded.token, at(site))).toEqual({
       ok: false,
-      reason: 'revoked',
+      reason: 'bounds',
     })
   })
 
@@ -479,7 +479,7 @@ describe('checkPersonalToken: a bounded token', () => {
     await settle(check)
   })
 
-  it("refuses as insufficient_role a token whose member's role, lowered after it was made, allows none of its scopes", async () => {
+  it("refuses for its role a token whose member's role, lowered after it was made, allows none of its scopes", async () => {
     const site = newSite()
     const seeded = await seedToken(env.DB, site, {
       role: 'author',
@@ -498,29 +498,36 @@ describe('checkPersonalToken: a bounded token', () => {
     })
     expect(await checkPersonalToken(env.DB, seeded.token, at(site))).toEqual({
       ok: false,
-      reason: 'insufficient_role',
-    })
-  })
-
-  it('refuses as unknown a bounded token whose user is no longer a member of the site', async () => {
-    const site = newSite()
-    const seeded = await seedToken(env.DB, site, {
-      bounds: '{"collections":["blog"],"paths":null,"changeset":null}',
-    })
-    await env.DB.prepare('DELETE FROM members WHERE user_id = ?1 AND site_id = ?2')
-      .bind(seeded.userId, site)
-      .run()
-
-    expect(await checkPersonalToken(env.DB, seeded.token, at(site))).toEqual({
-      ok: false,
-      reason: 'unknown',
+      reason: 'role',
     })
   })
 
   it.each([
+    ['a bounded token', '{"collections":["blog"],"paths":null,"changeset":null}'],
+    ['a token without bounds', undefined],
+  ])(
+    'refuses for its member %s whose user is no longer a member of the site',
+    async (_, bounds) => {
+      const site = newSite()
+      const seeded = await seedToken(env.DB, site, bounds === undefined ? {} : { bounds })
+      const before = await checkPersonalToken(env.DB, seeded.token, at(site))
+      await settle(before)
+      await env.DB.prepare('DELETE FROM members WHERE user_id = ?1 AND site_id = ?2')
+        .bind(seeded.userId, site)
+        .run()
+
+      expect(before).toMatchObject({ ok: true, principal: { tokenId: seeded.tokenId } })
+      expect(await checkPersonalToken(env.DB, seeded.token, at(site))).toEqual({
+        ok: false,
+        reason: 'member',
+      })
+    },
+  )
+
+  it.each([
     ['scopes a bounded token never holds', '["content:publish","schema:admin"]'],
     ['strings that are no scopes', '["content:read everything","nope"]'],
-  ])('refuses as revoked a token whose bounds grant nothing, holding %s', async (_, scopes) => {
+  ])('refuses for its bounds a token whose bounds grant nothing, holding %s', async (_, scopes) => {
     const site = newSite()
     const seeded = await seedToken(env.DB, site, {
       bounds: '{"collections":["blog"],"paths":null,"changeset":null}',
@@ -533,7 +540,7 @@ describe('checkPersonalToken: a bounded token', () => {
 
     expect(await checkPersonalToken(env.DB, seeded.token, at(site))).toEqual({
       ok: false,
-      reason: 'revoked',
+      reason: 'bounds',
     })
   })
 
@@ -545,23 +552,23 @@ describe('checkPersonalToken: a bounded token', () => {
     ['a collection that is not text', '{"collections":["blog",1]}'],
     ['a path that is not text', '{"paths":[1]}'],
     ['a ChangeSet that is not text', '{"changeset":1}'],
-  ])('refuses a token with %s as revoked', async (_, bounds) => {
+  ])('refuses a token with %s for its bounds', async (_, bounds) => {
     const site = newSite()
     const seeded = await seedToken(env.DB, site, { bounds })
 
     expect(await checkPersonalToken(env.DB, seeded.token, at(site))).toEqual({
       ok: false,
-      reason: 'revoked',
+      reason: 'bounds',
     })
   })
 
-  it('refuses a read token with bounds as revoked', async () => {
+  it('refuses a read token with bounds for its bounds', async () => {
     const site = newSite()
     const seeded = await seedToken(env.DB, site, { read: true, bounds: '{"paths":["guides"]}' })
 
     expect(await checkPersonalToken(env.DB, seeded.token, at(site))).toEqual({
       ok: false,
-      reason: 'revoked',
+      reason: 'bounds',
     })
   })
 })

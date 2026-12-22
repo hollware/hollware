@@ -35,8 +35,8 @@ export interface OpsDeps extends OperationContextDeps {
 const CLIENT = { name: 'binding' }
 
 function tokenRefused(reason: TokenRejection): HollwareError {
-  return reason === 'insufficient_role'
-    ? new HollwareError('insufficient_scope', ROLE_REFUSAL.message, ROLE_REFUSAL.fix)
+  return reason === 'role'
+    ? new HollwareError('insufficient_role', ROLE_REFUSAL.message, ROLE_REFUSAL.fix)
     : new HollwareError(
         'unauthorized',
         'The token was not accepted.',

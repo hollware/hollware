@@ -232,7 +232,7 @@ describe("the admin's own routes", () => {
     ])
   })
 
-  it("list a bounded token as refused for its role once its member's role allows none of its scopes, and for its member once they leave the site", async () => {
+  it("list a bounded token as refused for its role once its member's role allows none of its scopes, and any token for its member once they leave the site", async () => {
     const worker = boot()
     const owner = await adminPerson(worker, 'owner')
     const lowered = await adminPerson(worker, 'author')
@@ -247,11 +247,14 @@ describe("the admin's own routes", () => {
       ).tokenId
     const byRole = await seed(lowered.userId)
     const byMember = await seed(leaving.userId)
+    const unbounded = (
+      await seedToken(env.DB, SITE_KEY, { userId: leaving.userId, scopes: ['content:write'] })
+    ).tokenId
     const list = async () => {
       const listed = await (
         await call(worker, owner.access, '/v1/admin/tokens')
       ).json<{ tokens: Record<string, unknown>[] }>()
-      return [byRole, byMember].map((id) => {
+      return [byRole, byMember, unbounded].map((id) => {
         const token = listed.tokens.find((one) => one['id'] === id)
         return [token?.['scopes'], token?.['refused'], token?.['refusal']]
       })
@@ -270,9 +273,11 @@ describe("the admin's own routes", () => {
     expect(before).toEqual([
       [['content:write', 'entries:write', 'changesets:write'], false, null],
       [['content:write', 'entries:write', 'changesets:write'], false, null],
+      [['content:write'], false, null],
     ])
     expect(await list()).toEqual([
       [[], true, 'role'],
+      [[], true, 'member'],
       [[], true, 'member'],
     ])
   })

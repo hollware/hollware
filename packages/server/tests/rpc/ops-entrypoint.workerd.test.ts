@@ -115,7 +115,7 @@ describe('the HollwareOps class', () => {
     )
 
     expect(refused).toMatchObject({
-      code: 'insufficient_scope',
+      code: 'insufficient_role',
       message: "The member's role allows none of this token's scopes.",
       fix: 'Give the member a role that allows them, or revoke the token.',
     })

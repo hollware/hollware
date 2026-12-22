@@ -50,7 +50,7 @@ describe('unauthorized', () => {
   )
 
   it("answers a token whose member's role allows none of its scopes with 403, the reason and the fix", async () => {
-    expect(await wire(unauthorized('insufficient_role'))).toEqual({
+    expect(await wire(unauthorized('role'))).toEqual({
       status: 403,
       headers: { 'cache-control': 'no-store', 'content-type': 'application/json' },
       body: {

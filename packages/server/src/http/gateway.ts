@@ -144,7 +144,7 @@ export function createGateway(options: GatewayOptions): Gateway {
     if (outcome.failure !== null) throw outcome.failure.error
     if (response.status !== 401) return response
     log({ kind: 'auth_refused', requestId, reason: outcome.refusal ?? 'no_token' })
-    return outcome.refusal === 'insufficient_role'
+    return outcome.refusal === 'role'
       ? unauthorized(outcome.refusal)
       : withRefusalBody(response, outcome.refusal !== null)
   }

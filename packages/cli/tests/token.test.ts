@@ -633,6 +633,7 @@ describe('hollware token list', () => {
           created_at: '2026-10-12T10:00:00.000Z',
           user_name: 'Sergio',
           user_kind: 'person',
+          role: 'owner',
           hash: 'f'.repeat(64),
         },
         {
@@ -658,6 +659,7 @@ describe('hollware token list', () => {
           revoked_at: '2026-10-11T08:00:00.000Z',
           last_used_at: null,
           created_at: '2026-08-01T00:00:00.000Z',
+          role: 'editor',
           hash: 'd'.repeat(64),
         },
         {
@@ -715,6 +717,7 @@ describe('hollware token list', () => {
           expires_at: NOW,
           revoked_at: null,
           last_used_at: null,
+          role: 'owner',
         },
         {
           id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
@@ -723,6 +726,7 @@ describe('hollware token list', () => {
           expires_at: '2026-10-12T12:00:00.001Z',
           revoked_at: null,
           last_used_at: null,
+          role: 'owner',
         },
       ]),
     )
@@ -796,7 +800,7 @@ describe('hollware token list', () => {
     ['owner', '["publish everything","entries:write"]', 'active', 'entries:write'],
     ['reviewer', '["content:read","content:write"]', 'active', 'content:read'],
     ['reviewer', '["content:write"]', 'refused (role)', ''],
-    ['guest', '["content:read"]', 'refused (member)', ''],
+    ['guest', '["content:read"]', 'refused (role)', ''],
     [null, '["content:read"]', 'refused (member)', ''],
   ])(
     'shows of a bounded token of a member who is %s, whose bounds hold %s, only what the Worker grants',
@@ -849,6 +853,7 @@ describe('hollware token list', () => {
             bounds: null,
             user_name: 'Sergio',
             user_kind: 'person',
+            role: 'owner',
           },
         ]),
       )
@@ -874,6 +879,37 @@ describe('hollware token list', () => {
     },
   )
 
+  it('says refused for its member, with no scopes, of a token without bounds whose user is no member', async () => {
+    const row = {
+      id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+      kind: 'personal',
+      label: 'ci',
+      scopes: '["content:read"]',
+      expires_at: null,
+      revoked_at: null,
+      last_used_at: null,
+      bounds: null,
+      user_name: 'Sergio',
+      user_kind: 'person',
+      role: null,
+    }
+    const wrangler = fakeWrangler(
+      d1([{ id: 'blog' }], [{ bounded: 1 }]),
+      d1([row, { ...row, id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VX', role: 'author' }]),
+    )
+    const project = setup(wrangler)
+
+    const { out } = await project.run(['token', 'list'])
+    const [header = '', ...lines] = out[0]?.split('\n') ?? []
+    const column = (name: string, line: string) =>
+      line.slice(header.indexOf(name)).split(/\s{2,}/)[0]
+
+    expect(lines.map((line) => [column('STATUS', line), column('SCOPES', line)])).toEqual([
+      ['refused (member)', ''],
+      ['active', 'content:read'],
+    ])
+  })
+
   it('lists the tokens of a site where none has bounds without the column of bounds', async () => {
     const wrangler = fakeWrangler(
       d1([{ id: 'blog' }], [{ bounded: 1 }]),
@@ -888,6 +924,7 @@ describe('hollware token list', () => {
           bounds: null,
           user_name: 'Sergio',
           user_kind: 'person',
+          role: 'owner',
         },
       ]),
     )
