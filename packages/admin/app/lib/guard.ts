@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 
 import { type Auth, SignInError } from './auth.ts'
 
@@ -16,4 +16,31 @@ export function signedInOnly(auth: Pick<Auth, 'token' | 'signIn'>, base: string)
     }
     return false
   }
+}
+
+export function tellSignInTrouble(
+  toast: {
+    add(shown: {
+      readonly title: string
+      readonly color: 'error'
+      readonly duration: number
+      readonly actions: readonly { readonly label: string; readonly onClick: () => void }[]
+    }): unknown
+  },
+  again: () => string,
+  reload: () => void,
+) {
+  return watch(
+    signInTrouble,
+    (trouble) => {
+      if (trouble === null) return
+      toast.add({
+        title: trouble.message,
+        color: 'error',
+        duration: 0,
+        actions: [{ label: again(), onClick: reload }],
+      })
+    },
+    { immediate: true },
+  )
 }
