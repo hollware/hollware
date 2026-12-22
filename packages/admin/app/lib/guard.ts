@@ -24,7 +24,7 @@ export function tellSignInTrouble(
       readonly title: string
       readonly color: 'error'
       readonly duration: number
-      readonly actions: readonly { readonly label: string; readonly onClick: () => void }[]
+      readonly actions: { label: string; onClick: () => void }[]
     }): unknown
   },
   again: () => string,
