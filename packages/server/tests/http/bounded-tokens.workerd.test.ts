@@ -1,4 +1,4 @@
-import { contracts, defineCollection, defineConfig } from '@hollware/core'
+import { catalogRule, contracts, defineCollection, defineConfig, hollware } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vitest'
 import * as z from 'zod'
@@ -13,21 +13,41 @@ vi.setConfig({ testTimeout: 120_000 })
 
 const handlers = allHandlers()
 
+const reference = catalogRule('reference')
+if (reference === undefined) throw new Error('no reference rule')
+
 const CONFIG = defineConfig({
   sites: {
     [SITE_KEY]: {
-      locales: ['en'],
+      locales: ['en', 'es'],
       defaultLocale: 'en',
       collections: {
         guides: defineCollection({
-          schema: z.object({ title: z.string().min(1) }),
-          routes: { en: '/guides/:slug/' },
+          schema: z.object({
+            title: z.string().min(1),
+            key: z.string().optional(),
+            see: z.string().optional(),
+            owner: z
+              .string()
+              .optional()
+              .meta(hollware({ reference: { collection: 'blog', by: 'id' } })),
+          }),
+          routes: { en: '/guides/:slug/', es: '/es/guias/:slug/' },
+          translations: { groupBy: 'key' },
           nesting: { maxDepth: 3 },
-          contracts: [contracts.internalLinksResolve()],
+          contracts: [
+            contracts.internalLinksResolve(),
+            reference.make({ field: 'see', collection: 'guides' }, 'error'),
+          ],
+        }),
+        home: defineCollection({
+          schema: z.object({ title: z.string().min(1) }),
+          singleton: true,
+          routes: { en: '/', es: '/es/' },
         }),
         blog: defineCollection({
           schema: z.object({ title: z.string().min(1) }),
-          routes: { en: '/blog/:slug/' },
+          routes: { en: '/blog/:slug/', es: '/es/blog/:slug/' },
         }),
       },
     },
@@ -53,6 +73,9 @@ const each = (value: unknown, ...path: string[]): unknown[] =>
   Array.isArray(value) ? value.map((one) => field(one, ...path)) : []
 
 const markdown = (title: string) => `---\ntitle: ${title}\n---\n\nBody of ${title}.\n`
+
+const grouped = (title: string, key: string) =>
+  `---\ntitle: ${title}\nkey: ${key}\n---\n\nBody of ${title}.\n`
 
 async function op(worker: Booted, token: string, name: string, input: unknown): Promise<Answer> {
   const response = await worker.send(`/v1/ops/${name}`, {
@@ -406,13 +429,28 @@ describe('a token bounded to collections and paths', () => {
   )
 
   it('checks the links it writes as if nothing outside its bounds existed', async () => {
-    const { call, tag } = await world()
+    const { call, write, token, tag } = await world()
+    const linking = `---\ntitle: Check\n---\n\nSee [the handbook](/guides/handbook-${tag}/) and [the other](/guides/other-${tag}/).\n`
 
     const checked = await call('validate', {
       collection: 'guides',
       locale: 'en',
       slug: `check-${tag}`,
-      markdown: `---\ntitle: Check\n---\n\nSee [the handbook](/guides/handbook-${tag}/) and [the other](/guides/other-${tag}/).\n`,
+      markdown: linking,
+    })
+    const written = await write(
+      {
+        collection: 'guides',
+        slug: `check-${tag}`,
+        parent: `handbook-${tag}`,
+        markdown: linking,
+      },
+      token,
+    )
+    const asked = await call('request_review', {
+      idempotencyKey: `review-${tag}-links`,
+      id: field(written.body, 'entry', 'id'),
+      version: 1,
     })
 
     expect(each(field(checked.body, 'verdict', 'errors'), 'params', 'href')).toEqual([
@@ -420,6 +458,9 @@ describe('a token bounded to collections and paths', () => {
     ])
     expect(each(field(checked.body, 'verdict', 'errors'), 'code')).toEqual([
       'internal-links-resolve.missing',
+    ])
+    expect(each(field(asked.body, 'verdict', 'errors'), 'params', 'href')).toEqual([
+      `/guides/other-${tag}/`,
     ])
   })
 
@@ -493,5 +534,329 @@ describe('a token bounded to a ChangeSet', () => {
 
     expect(answers).toEqual(Array.from({ length: 3 }, () => ({ status: 403, body: outside })))
     expect(field(staged.body, 'outcome')).toBe('saved')
+  })
+})
+
+describe('a bounded token and translation groups', () => {
+  it('joins no translation group that holds an entry outside its bounds, by any write', async () => {
+    const { call, write, owner, token, tag, ids, version, outside } = await world()
+    await write({
+      collection: 'guides',
+      locale: 'es',
+      slug: `secreto-${tag}`,
+      markdown: grouped('Secreto', `drafted-${tag}`),
+    })
+    const shown = await write({
+      collection: 'guides',
+      locale: 'es',
+      slug: `otro-${tag}`,
+      markdown: grouped('Otro', `shown-${tag}`),
+    })
+    await call(
+      'publish',
+      { idempotencyKey: `publish-${tag}-otro`, id: field(shown.body, 'entry', 'id'), version: 1 },
+      owner,
+    )
+    await write({
+      collection: 'guides',
+      locale: 'es',
+      slug: `handbook-${tag}`,
+      markdown: grouped('Manual', `hand-${tag}`),
+    })
+    const own = String(
+      field(
+        (await call('create_changeset', { idempotencyKey: `open-${tag}`, title: 'Mine' })).body,
+        'changeset',
+        'id',
+      ),
+    )
+
+    const refused = await Promise.all([
+      ...[`drafted-${tag}`, `shown-${tag}`].map((key) =>
+        write(
+          {
+            collection: 'guides',
+            slug: `join-${key}`,
+            parent: `handbook-${tag}`,
+            markdown: grouped('Join', key),
+          },
+          token,
+        ),
+      ),
+      write(
+        {
+          collection: 'guides',
+          slug: `staged-${tag}`,
+          changeset: own,
+          markdown: grouped('Staged', `drafted-${tag}`),
+        },
+        token,
+      ),
+      call('update_draft', {
+        idempotencyKey: `edit-${tag}-group`,
+        id: ids.setup,
+        version: version(ids.setup),
+        markdown: grouped('Setup plan', `drafted-${tag}`),
+      }),
+      call('update_fields', {
+        idempotencyKey: `fields-${tag}-group`,
+        id: ids.setup,
+        fields: { key: { hash: null, value: `shown-${tag}` } },
+      }),
+    ])
+    const checked = await call('validate', {
+      collection: 'guides',
+      locale: 'es',
+      slug: `check-${tag}`,
+      markdown: grouped('Comprobar', `shown-${tag}`),
+    })
+    const joined = await write(
+      {
+        collection: 'guides',
+        slug: `intro-${tag}`,
+        parent: `handbook-${tag}`,
+        markdown: grouped('Intro', `hand-${tag}`),
+      },
+      token,
+    )
+
+    expect(refused).toEqual(Array.from({ length: 5 }, () => ({ status: 403, body: outside })))
+    expect(each(field(checked.body, 'verdict', 'errors'), 'code')).toEqual([])
+    expect([
+      field(joined.body, 'outcome'),
+      field(joined.body, 'entry', 'translationGroup'),
+    ]).toEqual(['saved', `hand-${tag}`])
+  })
+})
+
+describe('a bounded token and what its errors name', () => {
+  it('learns nothing of the entry a singleton holds outside its bounds', async () => {
+    const { call, write, token, tag } = await world(
+      '{"collections":["guides","home"],"paths":["handbook"]}',
+    )
+    await write({ collection: 'home', slug: `home-${tag}`, markdown: markdown('Home') })
+
+    const second = await write(
+      { collection: 'home', slug: `handbook-${tag}`, markdown: markdown('Second home') },
+      token,
+    )
+    const described = await call('describe_site', {})
+
+    expect(second).toEqual({
+      status: 403,
+      body: {
+        ...OUTSIDE,
+        message: `This token reaches only entries of guides,home under handbook-${tag}, by the operations made for it.`,
+      },
+    })
+    expect(each(field(described.body, 'site', 'collections'), 'name')).toEqual(['guides', 'home'])
+  })
+
+  it('tells a slug held outside its bounds from one held inside only as any other refusal', async () => {
+    const { call, write, token, tag, ids, outside } = await world()
+    const inside = await write(
+      {
+        collection: 'guides',
+        slug: `intro-${tag}`,
+        parent: `handbook-${tag}`,
+        markdown: markdown('Intro'),
+      },
+      token,
+    )
+    const intro = String(field(inside.body, 'entry', 'id'))
+
+    const held = await Promise.all([
+      call('validate', {
+        collection: 'guides',
+        locale: 'en',
+        slug: `secret-${tag}`,
+        markdown: markdown('Secret'),
+      }),
+      write(
+        {
+          collection: 'guides',
+          slug: `secret-${tag}`,
+          parent: `handbook-${tag}`,
+          markdown: markdown('Secret'),
+        },
+        token,
+      ),
+      call('move_entry', {
+        idempotencyKey: `move-${tag}-taken`,
+        id: intro,
+        version: 1,
+        slug: `secret-${tag}`,
+      }),
+    ])
+    const own = await Promise.all([
+      call('validate', {
+        collection: 'guides',
+        locale: 'en',
+        slug: `setup-${tag}`,
+        markdown: markdown('Setup'),
+      }),
+      call('move_entry', {
+        idempotencyKey: `move-${tag}-own`,
+        id: intro,
+        version: 1,
+        slug: `setup-${tag}`,
+      }),
+    ])
+
+    expect(held).toEqual(Array.from({ length: 3 }, () => ({ status: 403, body: outside })))
+    expect(each(field(own[0].body, 'verdict', 'errors'), 'params', 'holder')).toEqual([ids.setup])
+    expect([own[1].status, field(own[1].body, 'outcome')]).toEqual([200, 'taken'])
+  })
+
+  it('reads no finding a person was given about entries outside its bounds', async () => {
+    const { call, owner, tag, ids, version } = await world()
+    await call(
+      'update_draft',
+      {
+        idempotencyKey: `edit-${tag}-see`,
+        id: ids.setup,
+        version: version(ids.setup),
+        markdown: `---\ntitle: Setup plan\nsee: ghost-${tag}\n---\n\nBody.\n`,
+      },
+      owner,
+    )
+    const asked = { collection: 'guides', locale: 'en', slug: `setup-${tag}` }
+
+    const theirs = await call('get_entry', asked, owner)
+    const read = await call('get_entry', asked)
+
+    expect(each(field(theirs.body, 'entry', 'verdict', 'errors'), 'code')).toEqual([
+      'reference.missing',
+    ])
+    expect([
+      field(read.body, 'entry', 'verdict', 'ok'),
+      field(read.body, 'entry', 'verdict', 'errors'),
+    ]).toEqual([true, []])
+  })
+})
+
+describe('a bounded token and the conflicts of its own ChangeSet', () => {
+  it.each([
+    ['collection', '{"collections":["guides"],"paths":["handbook"]}', 'handbook'],
+    ['path', '{"collections":["guides","blog"],"paths":["handbook"]}', 'hello-away'],
+  ] as const)(
+    'reads no conflict about an entry its draft links to, moved outside the %s of its bounds',
+    async (_, bounds, to) => {
+      const { call, owner, tag, ids, version } = await world(bounds)
+      const outside = {
+        ...OUTSIDE,
+        message: `This token reaches only entries of ${bounds.includes('blog') ? 'guides,blog' : 'guides'} under handbook-${tag}, by the operations made for it.`,
+      }
+      const titled = (title: string, body: string) => `---\ntitle: ${title}\n---\n\n${body}\n`
+      const own = String(
+        field(
+          (await call('create_changeset', { idempotencyKey: `open-${tag}`, title: 'Mine' })).body,
+          'changeset',
+          'id',
+        ),
+      )
+      await call('update_draft', {
+        idempotencyKey: `edit-${tag}-staged`,
+        id: ids.setup,
+        version: version(ids.setup),
+        changeset: own,
+        markdown: titled(`Setup plan ${tag}`, `See [hello](/blog/hello-${tag}/).`),
+      })
+      const live = await call(
+        'update_draft',
+        {
+          idempotencyKey: `edit-${tag}-live`,
+          id: ids.setup,
+          version: version(ids.setup),
+          markdown: grouped(`Setup plan ${tag}`, `live-${tag}`),
+        },
+        owner,
+      )
+      await call(
+        'publish',
+        {
+          idempotencyKey: `publish-${tag}-live`,
+          id: ids.setup,
+          version: field(live.body, 'entry', 'version'),
+        },
+        owner,
+      )
+      const calm = await call('get_changeset', { id: own, conflicts: true })
+      const away = await call(
+        'move_entry',
+        {
+          idempotencyKey: `move-${tag}-hello`,
+          id: ids.hello,
+          version: version(ids.hello),
+          slug: `${to}-${tag}`,
+        },
+        owner,
+      )
+
+      const read = await call('get_changeset', { id: own, conflicts: true })
+
+      expect([calm.status, field(away.body, 'outcome')]).toEqual([200, 'moved'])
+      expect(read).toEqual({ status: 403, body: outside })
+    },
+  )
+
+  it('reads no conflict about an entry outside its bounds that its draft names by id', async () => {
+    const { call, owner, tag, ids, version } = await world(
+      '{"collections":["guides","blog"],"paths":["handbook"]}',
+    )
+    const own = String(
+      field(
+        (await call('create_changeset', { idempotencyKey: `open-${tag}`, title: 'Mine' })).body,
+        'changeset',
+        'id',
+      ),
+    )
+    const staged = await call('update_draft', {
+      idempotencyKey: `edit-${tag}-staged`,
+      id: ids.setup,
+      version: version(ids.setup),
+      changeset: own,
+      markdown: `---\ntitle: Setup plan ${tag}\nowner: ${ids.hello}\n---\n\nBody of Setup plan ${tag}.\n`,
+    })
+    const live = await call(
+      'update_draft',
+      {
+        idempotencyKey: `edit-${tag}-live`,
+        id: ids.setup,
+        version: version(ids.setup),
+        markdown: grouped(`Setup plan ${tag}`, `live-${tag}`),
+      },
+      owner,
+    )
+    await call(
+      'publish',
+      {
+        idempotencyKey: `publish-${tag}-live`,
+        id: ids.setup,
+        version: field(live.body, 'entry', 'version'),
+      },
+      owner,
+    )
+    const calm = await call('get_changeset', { id: own, conflicts: true })
+    const off = await call(
+      'unpublish',
+      { idempotencyKey: `unpublish-${tag}-hello`, id: ids.hello },
+      owner,
+    )
+
+    const read = await call('get_changeset', { id: own, conflicts: true })
+
+    expect([field(staged.body, 'outcome'), calm.status, field(off.body, 'outcome')]).toEqual([
+      'saved',
+      200,
+      'unpublished',
+    ])
+    expect(read).toEqual({
+      status: 403,
+      body: {
+        ...OUTSIDE,
+        message: `This token reaches only entries of guides,blog under handbook-${tag}, by the operations made for it.`,
+      },
+    })
   })
 })

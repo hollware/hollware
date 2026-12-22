@@ -258,29 +258,20 @@ export interface Parser {
 }
 
 async function createParser(own: ComarkPlugin): Promise<Parser> {
-  const [comark, components, attributes, taskList, alert, linkify] = await Promise.all([
-    import('comark'),
-    import('comark/plugins/components'),
-    import('comark/plugins/attributes'),
-    import('comark/plugins/task-list'),
-    import('comark/plugins/alert'),
-    import('comark/plugins/linkify'),
-  ])
-  const parse = comark.createMarkdownParser({
+  const { createMarkdownParser, parseFrontmatter } = await import('comark')
+  const { default: components } = await import('comark/plugins/components')
+  const { default: attributes } = await import('comark/plugins/attributes')
+  const { default: taskList } = await import('comark/plugins/task-list')
+  const { default: alert } = await import('comark/plugins/alert')
+  const { default: linkify } = await import('comark/plugins/linkify')
+  const parse = createMarkdownParser({
     autoClose: false,
     registerDefaultPlugins: false,
     headingIds: false,
-    plugins: [
-      components.default(),
-      attributes.default(),
-      taskList.default(),
-      linkify.default({ fuzzyLink: false }),
-      own,
-      alert.default(),
-    ],
+    plugins: [components(), attributes(), taskList(), linkify({ fuzzyLink: false }), own, alert()],
   })
   return {
-    splitFrontmatter: (markdown) => comark.parseFrontmatter(markdown),
+    splitFrontmatter: (markdown) => parseFrontmatter(markdown),
     parseBody: (markdown) => parse(markdown),
   }
 }

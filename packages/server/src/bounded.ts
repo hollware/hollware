@@ -1,8 +1,8 @@
-import { HollwareError, type EntryFacts, type EntryRef } from '@hollware/core'
+import { HollwareError, type EntryFacts, type EntryRef, type Violation } from '@hollware/core'
 import type { TokenBounds } from './auth/types.ts'
 import { generationOf } from './ops/generation.ts'
 import type { OperationContext } from './ops/types.ts'
-import type { ContentStore, StoredEntry } from './ports.ts'
+import type { ContentStore, StoredEntry, View } from './ports.ts'
 
 type Place = Pick<StoredEntry, 'collection' | 'slugPath'>
 type Run = (input: object, context: OperationContext) => Promise<unknown>
@@ -23,15 +23,18 @@ const collectionIn = (bounds: TokenBounds, collection: string): boolean =>
 const placeIn = (bounds: TokenBounds, place: Place): boolean =>
   collectionIn(bounds, place.collection) && pathIn(bounds, place.slugPath)
 
-const away = (bounds: TokenBounds, value: unknown): boolean => {
+const shaped = (value: unknown): value is Place & { id: string } => {
   const place = Object(value)
   return (
     typeof place.slugPath === 'string' &&
     typeof place.collection === 'string' &&
-    place.id.startsWith('ent_') &&
-    !placeIn(bounds, place)
+    typeof place.id === 'string' &&
+    place.id.startsWith('ent_')
   )
 }
+
+const away = (bounds: TokenBounds, value: unknown): boolean =>
+  shaped(value) && !placeIn(bounds, value)
 
 export function scrub(bounds: TokenBounds, value: unknown): unknown {
   if (Array.isArray(value)) {
@@ -44,29 +47,121 @@ export function scrub(bounds: TokenBounds, value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, scrub(bounds, one)]))
 }
 
+async function reaches(
+  store: ContentStore,
+  site: string,
+  bounds: TokenBounds,
+  id: string,
+  changeset: string | null,
+): Promise<StoredEntry | null> {
+  const found = (
+    await Promise.all([
+      changeset === null ? null : store.findEntryByIdIn(site, changeset, id),
+      store.findEntryById(site, id, 'head'),
+      store.findEntryById(site, id, 'published'),
+    ])
+  ).flatMap((one) => (one === null ? [] : [one.entry]))
+  return found.every((one) => placeIn(bounds, one)) ? (found[0] ?? null) : null
+}
+
+interface Written {
+  readonly translationGroup?: unknown
+  readonly collection?: string
+  readonly entryId?: unknown
+}
+
+const writtenIn = (value: unknown, depth: number): Written[] => {
+  if (depth === 0 || typeof value !== 'object' || value === null) return []
+  const own = 'revision' in value || 'port' in value ? [value as Written] : []
+  return [...own, ...Object.values(value).flatMap((one) => writtenIn(one, depth - 1))]
+}
+
 const confined = (store: ContentStore, bounds: TokenBounds): ContentStore => {
   const fact = (ref: EntryRef, found: EntryFacts | null) =>
     found !== null &&
     placeIn(bounds, { collection: ref.collection, slugPath: found.slugPath ?? '' })
       ? found
       : null
+  const checked = async (site: string, changeset: string | null, written: Written) => {
+    const { entryId, translationGroup } = written
+    const entry =
+      typeof entryId === 'string' ? await reaches(store, site, bounds, entryId, changeset) : null
+    if (typeof entryId === 'string' && entry === null) throw outside(bounds)
+    if (typeof translationGroup !== 'string') return
+    const views: View[] = ['head', 'published', ...(changeset === null ? [] : [{ changeset }])]
+    const all = await Promise.all(
+      views.map((view) =>
+        store.listTranslations(
+          site,
+          written.collection ?? entry?.collection ?? '',
+          translationGroup,
+          view,
+        ),
+      ),
+    )
+    if (!all.flat().every(({ entry }) => placeIn(bounds, entry))) throw outside(bounds)
+  }
   return new Proxy(store, {
-    get: (target, key) =>
-      key === 'lookup'
-        ? (site: string, changeset?: string | null) => {
-            const lookup = target.lookup(site, changeset)
-            return {
-              lookupMany: async (refs: readonly EntryRef[]) =>
-                (await lookup.lookupMany(refs)).map((found, at) =>
-                  fact(refs[at] ?? { collection: '', locale: '', slug: '' }, found),
-                ),
-              translations: async (collection: string, group: string) =>
-                (await lookup.translations(collection, group)).filter((one) => fact(one, one)),
-            }
+    get: (target, key) => {
+      const real: unknown = Reflect.get(target, key)
+      if (key === 'within') {
+        return (...args: Parameters<ContentStore['within']>) =>
+          confined(target.within(...args), bounds)
+      }
+      if (key === 'listTranslations') {
+        return async (...args: Parameters<ContentStore['listTranslations']>) =>
+          (await target.listTranslations(...args)).filter(({ entry }) => placeIn(bounds, entry))
+      }
+      if (key === 'holderOfGroup') {
+        return async (...args: Parameters<ContentStore['holderOfGroup']>) => {
+          const holder = await target.holderOfGroup(...args)
+          const [site, changeset] = args
+          return holder !== null && (await reaches(target, site, bounds, holder, changeset))
+            ? holder
+            : null
+        }
+      }
+      if (key === 'lookup') {
+        return (site: string, changeset?: string | null) => {
+          const lookup = target.lookup(site, changeset)
+          return {
+            lookupMany: async (refs: readonly EntryRef[]) =>
+              (await lookup.lookupMany(refs)).map((found, at) =>
+                fact(refs[at] ?? { collection: '', locale: '', slug: '' }, found),
+              ),
+            translations: async (collection: string, group: string) =>
+              (await lookup.translations(collection, group)).filter((one) => fact(one, one)),
           }
-        : Reflect.get(target, key),
+        }
+      }
+      if (typeof real !== 'function') return real
+      return (...args: unknown[]) => {
+        const [site, changeset] = args
+        const writes = writtenIn(args, 4)
+        if (writes.length === 0) return Reflect.apply(real, target, args)
+        return (async () => {
+          for (const written of writes) {
+            await checked(String(site), typeof changeset === 'string' ? changeset : null, written)
+          }
+          return Reflect.apply(real, target, args)
+        })()
+      }
+    },
   })
 }
+
+const ID = /(?:ent|rev)_[0-9A-HJKMNP-TV-Z]{26}/g
+
+const CONTENT = new Set(['markdown', 'frontmatter'])
+
+export const ENTRY_CONTRACTS: ReadonlySet<string> = new Set([
+  'entry-parent',
+  'internal-links-resolve',
+  'reference',
+  'translation-pair',
+  'unique-slug',
+  'unique-translation',
+])
 
 const BY_ENTRY = [
   'update_draft',
@@ -80,7 +175,9 @@ const BY_ENTRY = [
 
 const READS = ['get_entry', 'list_entries', 'search', 'describe_site', 'validate']
 
-const WHOLE = ['get_changeset', 'request_review', 'abandon_changeset']
+const PINNED = ['get_changeset', 'request_review', 'abandon_changeset']
+
+const WHOLE = [...PINNED, 'port_change', 'resolve_item']
 
 export async function admit(
   name: string,
@@ -99,35 +196,65 @@ export async function admit(
     const value: unknown = Reflect.get(from, key)
     return typeof value === 'string' ? value : null
   }
-  const placed = async (id: string, changeset: string | null): Promise<StoredEntry> => {
-    const found = (
-      await Promise.all([
-        changeset === null ? null : store.findEntryByIdIn(site, changeset, id),
-        store.findEntryById(site, id, 'head'),
-        store.findEntryById(site, id, 'published'),
-      ])
-    ).flatMap((one) => (one === null ? [] : [one.entry]))
-    const [first] = found
-    if (first === undefined || !found.every((one) => placeIn(bounds, one))) throw outside(bounds)
-    return first
+  const collection = text('collection')
+  const id = text('id')
+  const changeset = text(
+    name === 'get_changeset' || name === 'abandon_changeset' || name === 'resolve_item'
+      ? 'id'
+      : 'changeset',
+  )
+  const placed = async (named: string, within = changeset): Promise<StoredEntry> =>
+    (await reaches(given.store, site, bounds, named, within)) ?? refuse()
+  const sourced = async (revision: string | null) => {
+    const found = revision === null ? null : await given.store.findRevision(site, revision)
+    await placed(found?.entryId ?? '')
   }
   const under = async (
     place: Pick<StoredEntry, 'collection' | 'locale'>,
     slug: string,
-    changeset: string | null,
+    within: string | null,
   ) => {
     const ref = { collection: place.collection, locale: place.locale, slug }
-    const found = await (changeset === null
+    const found = await (within === null
       ? store.findEntry(site, ref, 'head')
-      : store.findEntryIn(site, changeset, ref))
+      : store.findEntryIn(site, within, ref))
     if (found?.entry.collection !== place.collection) refuse()
     return `${found?.entry.slugPath}/`
   }
-  const collection = text('collection')
-  const id = text('id')
-  const changeset = text(
-    name === 'get_changeset' || name === 'abandon_changeset' ? 'id' : 'changeset',
-  )
+  const foreign = async (value: unknown): Promise<boolean> => {
+    const trusted = new Set<string>()
+    const texts: string[] = []
+    const targets: { readonly collection: string; readonly path: string | null }[] = []
+    const walk = (one: unknown, key: string): void => {
+      if (CONTENT.has(key)) return
+      if (typeof one === 'string') texts.push(one)
+      if (typeof one !== 'object' || one === null) return
+      const place = Object(one)
+      for (const shown of [one, place.entry]) {
+        if (shaped(shown) && placeIn(bounds, shown)) trusted.add(shown.id).add(place.revision)
+      }
+      if (place.kind === 'dependency')
+        targets.push({ collection: place.target.collection, path: place.path })
+      for (const [at, next] of Object.entries(one)) walk(next, at)
+    }
+    walk(value, '')
+    for (const found of new Set(texts.join(' ').match(ID))) {
+      if (trusted.has(found)) continue
+      const entry = found.startsWith('rev_')
+        ? (await given.store.findRevision(site, found))?.entryId
+        : found
+      if (
+        entry === undefined ||
+        (await reaches(given.store, site, bounds, entry, changeset)) === null
+      )
+        return true
+    }
+    return targets.some(
+      (target) =>
+        !collectionIn(bounds, target.collection) ||
+        (target.path !== null && !pathIn(bounds, target.path)),
+    )
+  }
   if (
     (collection !== null && !collectionIn(bounds, collection)) ||
     (changeset === null && bounds.changeset !== null && !READS.includes(name)) ||
@@ -158,13 +285,19 @@ export async function admit(
       ) {
         refuse()
       }
-      scoped = {
-        ...context,
-        pinned: {
-          changeset,
-          generation: whole?.changeset.generation ?? 0,
-          hash: whole?.hash ?? '',
-        },
+      for (const item of whole?.items ?? []) {
+        await placed(item.entry.id)
+        if (item.port !== null) await sourced(item.port.revision)
+      }
+      if (PINNED.includes(name)) {
+        scoped = {
+          ...context,
+          pinned: {
+            changeset,
+            generation: whole?.changeset.generation ?? 0,
+            hash: whole?.hash ?? '',
+          },
+        }
       }
     }
   }
@@ -173,39 +306,90 @@ export async function admit(
     const group: unknown = Reflect.get(input, 'group')
     if (Array.isArray(unpublish) && unpublish.length > 0) refuse()
     for (const one of [input, ...(Array.isArray(group) ? group : [])]) {
-      const named = text('id', Object(one))
-      if (named !== null) await placed(named, null)
+      const entry = text('id', Object(one))
+      if (entry !== null) await placed(entry, null)
     }
   }
   const source: unknown = Reflect.get(input, 'translatedFrom')
-  if (source !== undefined) {
-    const revision = text('revision', Object(source))
-    const found = revision === null ? null : await store.findRevision(site, revision)
-    await placed(found?.entryId ?? '', changeset)
-  }
-  if (name === 'validate' && id !== null) await placed(id, changeset)
+  if (source !== undefined) await sourced(text('revision', Object(source)))
+  if (name === 'port_change') await sourced(text('revision'))
+  if (name === 'validate' && id !== null) await placed(id)
   if (name === 'create_draft') {
     const parent = text('parent')
-    const path = `${parent === null ? '' : await under({ collection: collection ?? '', locale: text('locale') ?? '' }, parent, changeset)}${text('slug')}`
+    const locale = text('locale') ?? ''
+    const path = `${parent === null ? '' : await under({ collection: collection ?? '', locale }, parent, changeset)}${text('slug')}`
     if (!pathIn(bounds, path)) refuse()
-  }
-  if (BY_ENTRY.includes(name)) {
-    const entry = await placed(id ?? '', changeset)
-    if (name === 'move_entry') {
-      const parent: unknown = Reflect.get(input, 'parent')
-      const path = `${
-        parent === undefined
-          ? entry.slugPath.slice(0, entry.slugPath.lastIndexOf('/') + 1)
-          : typeof parent === 'string'
-            ? await under(entry, parent, changeset)
-            : ''
-      }${text('slug') ?? entry.slug}`
-      if (!pathIn(bounds, path)) refuse()
+    if (context.site.collections.get(collection ?? '')?.singleton === true) {
+      const held = await given.store.listEntries(site, {
+        collection: collection ?? '',
+        locale,
+        view: 'head',
+        limit: 1,
+      })
+      if (held.entries.some(({ entry }) => !placeIn(bounds, entry))) refuse()
     }
   }
-  const raw = Object(await listed(name, input, bounds, (one) => run(one, scoped)))
+  const moving = BY_ENTRY.includes(name) ? await placed(id ?? '') : null
+  const slug = text('slug') ?? moving?.slug ?? ''
+  if (name === 'move_entry' && moving !== null) {
+    const parent: unknown = Reflect.get(input, 'parent')
+    const path = `${
+      parent === undefined
+        ? moving.slugPath.slice(0, moving.slugPath.lastIndexOf('/') + 1)
+        : typeof parent === 'string'
+          ? await under(moving, parent, changeset)
+          : ''
+    }${slug}`
+    if (!pathIn(bounds, path)) refuse()
+  }
+  const guarded = async (one: object) => {
+    try {
+      return await run(one, scoped)
+    } catch (error) {
+      if (error instanceof HollwareError && (await foreign([error.message, error.fix]))) refuse()
+      throw error
+    }
+  }
+  const raw = Object(await listed(name, input, bounds, guarded))
   if (name === 'get_entry' && away(bounds, raw.entry)) return { outcome: 'not_found' }
+  if (moving !== null && raw.outcome === 'taken') {
+    const holder = await given.store.findEntry(
+      site,
+      { collection: moving.collection, locale: moving.locale, slug },
+      'head',
+    )
+    if (holder === null || !placeIn(bounds, holder.entry)) refuse()
+  }
   const { ancestors: _ancestors, alternates: _alternates, ...answer } = Object(scrub(bounds, raw))
+  if (await foreign(answer)) refuse()
+  if (name === 'get_entry' && answer.entry !== undefined) {
+    const rules = context.site.collections.get(answer.entry.collection)?.contracts ?? []
+    const kept = (one: Violation) =>
+      !ENTRY_CONTRACTS.has(
+        rules.find((rule) => rule.id === one.contract)?.rule?.name ?? one.contract,
+      )
+    const judged = (verdict: { errors: Violation[]; warnings: Violation[] }) => {
+      const errors = verdict.errors.filter(kept)
+      return {
+        ...verdict,
+        ok: errors.length === 0,
+        errors,
+        warnings: verdict.warnings.filter(kept),
+      }
+    }
+    const { verdict, lastPublication } = answer.entry
+    return {
+      ...answer,
+      entry: {
+        ...answer.entry,
+        verdict: judged(verdict),
+        lastPublication:
+          lastPublication === null
+            ? null
+            : { ...lastPublication, verdict: judged(lastPublication.verdict) },
+      },
+    }
+  }
   if (name !== 'describe_site') return answer
   const { layouts: _layouts, ...described } = answer.site
   return {

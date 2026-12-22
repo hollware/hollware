@@ -87,7 +87,7 @@ describe('budgets.json', () => {
     )
 
     expect(budgets.main.gzipKiB).toBe(128)
-    expect(budgets.total.gzipKiB).toBe(566)
+    expect(budgets.total.gzipKiB).toBe(565)
     expect(budgets.adminEntry.gzipKiB).toBe(227)
     expect(budgets.admin.gzipKiB).toBe(1012)
     expect(budgets.startup.ms).toBe(50)
@@ -553,6 +553,61 @@ describe('earlyReads', () => {
 
   it('takes a chunk out of the cycle as safe to read, and a cycle of no reads as no read', () => {
     expect(earlyReads(['b.js', 'c.js'], codeOf)).toEqual([])
+  })
+  const ran = (statements: readonly string[], exported = 'var m=1;export{m};') => {
+    const cycle: Record<string, string> = {
+      'p.js': ['import{m}from"./q.js";', ...statements, 'export{p};'].join('\n'),
+      'q.js': `import{p}from"./p.js";${exported}`,
+    }
+    return earlyReads(['p.js', 'q.js'], (file) => cycle[file] ?? '').map(
+      ({ file, names, statement }) => [file, names, statement],
+    )
+  }
+
+  it.each([
+    ['a function it calls on the spot', ['var p=(()=>m)();'], ['m'], 'var p=(()=>m)();'],
+    [
+      'a callback it hands to a call',
+      ['var p=Object.fromEntries(X.map(k=>[k,m[k]]));'],
+      ['m'],
+      'var p=Object.fromEntries(X.map(k=>[k,m[k]]));',
+    ],
+    [
+      'a method of a local object it calls',
+      ['var o={f(){return m}};', 'var p=o.f();'],
+      ['o.f()'],
+      'var p=o.f();',
+    ],
+    [
+      'a method of a parenthesized local object',
+      ['var o=({f(){return m}});', 'var p=(o).f();'],
+      ['o.f()'],
+      'var p=(o).f();',
+    ],
+    [
+      'a parenthesized method of a local object',
+      ['var o={f(){return m}};', 'var p=(o.f)();'],
+      ['o.f()'],
+      'var p=(o.f)();',
+    ],
+    [
+      'the constructor of a local class it makes',
+      ['class C{constructor(){this.v=m}}', 'var p=new C();'],
+      ['C()'],
+      'var p=new C();',
+    ],
+  ])(
+    'names a statement that reads a binding of its cycle through %s',
+    (_, statements, names, statement) => {
+      expect(ran(statements)).toEqual([['p.js', names, statement]])
+    },
+  )
+
+  it('takes an exported function declaration of the cycle as hoisted, read only when called', () => {
+    const exported = 'export function m(){return p}'
+
+    expect(ran(['var p={get:m};'], exported)).toEqual([])
+    expect(ran(['var p=m();'], exported)).toEqual([['p.js', ['m()'], 'var p=m();']])
   })
 })
 

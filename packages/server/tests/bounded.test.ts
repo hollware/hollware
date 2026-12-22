@@ -1,8 +1,11 @@
-import { OPERATION_NAMES } from '@hollware/core'
+import { BUILT_IN_CONTRACT_IDS, CATALOG, HollwareError, OPERATION_NAMES } from '@hollware/core'
 import { describe, expect, it } from 'vite-plus/test'
 
 import { BOUNDED_OPERATIONS } from '../src/boundary.ts'
-import { pathIn, scrub } from '../src/bounded.ts'
+import { admit, ENTRY_CONTRACTS, pathIn, scrub } from '../src/bounded.ts'
+import type { OperationContext } from '../src/ops/types.ts'
+import type { ContentStore } from '../src/ports.ts'
+import { CLOCK, SITE, STORE, tokenPrincipal } from './mcp/support.ts'
 
 const NAMES: readonly string[] = OPERATION_NAMES
 
@@ -18,7 +21,9 @@ const ALLOWED = [
   'list_entries',
   'move_entry',
   'move_section',
+  'port_change',
   'request_review',
+  'resolve_item',
   'search',
   'update_draft',
   'update_fields',
@@ -70,7 +75,6 @@ const DENIED = [
   'list_revisions',
   'make_webhook_secret',
   'migrate_blocks',
-  'port_change',
   'preview_changeset',
   'preview_entry',
   'publish',
@@ -79,7 +83,6 @@ const DENIED = [
   'reject_review',
   'request_changes',
   'request_upload',
-  'resolve_item',
   'restore_content_version',
   'restore_entry',
   'restore_revision',
@@ -100,6 +103,35 @@ const DENIED = [
   'upload_asset',
 ]
 
+const READING = [
+  'entry-parent',
+  'internal-links-resolve',
+  'reference',
+  'translation-pair',
+  'unique-slug',
+  'unique-translation',
+]
+
+const SELF = [
+  'asset-exists',
+  'banned-words',
+  'comark-parse',
+  'components',
+  'disallowed-attribute',
+  'field-length',
+  'field-pattern',
+  'frontmatter-syntax',
+  'images-have-alt',
+  'layout-exists',
+  'raw-html',
+  'required-to-publish',
+  'reserved-slugs',
+  'schema',
+  'size-limit',
+  'unknown-component',
+  'unsafe-url',
+]
+
 const BOUNDS = { collections: ['guides'], paths: ['handbook'], changeset: null }
 
 const entry = (collection: string, slugPath: string) => ({
@@ -113,6 +145,16 @@ describe('the operations of a bounded token', () => {
     expect([...BOUNDED_OPERATIONS].toSorted()).toEqual(ALLOWED)
     expect(NAMES.filter((name) => ALLOWED.includes(name) === DENIED.includes(name))).toEqual([])
     expect(DENIED.filter((name) => !NAMES.includes(name))).toEqual([])
+  })
+})
+
+describe('the findings a bounded token reads in a stored verdict', () => {
+  it('leave out every rule that reads other entries, each rule classified here', () => {
+    const names = [...new Set([...CATALOG.map((rule) => rule.name), ...BUILT_IN_CONTRACT_IDS])]
+
+    expect([...ENTRY_CONTRACTS].toSorted()).toEqual(READING)
+    expect(names.filter((name) => READING.includes(name) === SELF.includes(name))).toEqual([])
+    expect([...READING, ...SELF].filter((name) => !names.includes(name))).toEqual([])
   })
 })
 
@@ -141,11 +183,47 @@ describe('the bounds of a token', () => {
     })
   })
 
+  it('take for an entry only what has an entry id, a collection and a path', () => {
+    const place = { collection: 'guides', slugPath: 'other' }
+
+    expect(scrub(BOUNDS, { place, list: [place] })).toEqual({ place, list: [place] })
+  })
+
   it('refuse an answer that names an entry outside them anywhere else', () => {
     expect(() =>
       scrub(BOUNDS, { outcome: 'ok', port: { from: { entry: entry('guides', 'other') } } }),
     ).toThrow(
       'This token reaches only entries of guides under handbook, by the operations made for it.',
     )
+  })
+})
+
+describe('the errors a bounded token reads', () => {
+  it('refuse one that names an entry outside its bounds, and pass one that names an entry inside', async () => {
+    const inside = 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VW'
+    const findEntryById: ContentStore['findEntryById'] = async (_site, id) =>
+      JSON.parse(
+        JSON.stringify({
+          entry: { collection: 'guides', slugPath: id === inside ? 'handbook/a' : 'other' },
+        }),
+      )
+    const context: OperationContext = {
+      site: SITE,
+      principal: tokenPrincipal(),
+      view: 'head',
+      store: { ...STORE, findEntryById },
+      clock: CLOCK,
+      client: null,
+      requestId: 'req_bounded',
+    }
+    const failing = (id: string) =>
+      admit('describe_site', {}, context, BOUNDS, async () => {
+        throw new HollwareError('invalid_input', `The entry ${id} is in the way.`, 'Move it.')
+      })
+
+    await expect(failing('ent_01JAB3XQ8ZK4M6N2P5R7S9T0VX')).rejects.toThrow(
+      'This token reaches only entries of guides under handbook, by the operations made for it.',
+    )
+    await expect(failing(inside)).rejects.toThrow(`The entry ${inside} is in the way.`)
   })
 })

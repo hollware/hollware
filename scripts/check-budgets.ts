@@ -433,6 +433,9 @@ function hoistedExports(body: readonly Node[]): Set<string> {
   const hoisted = new Set<string>()
   for (const node of body) {
     if (node.type !== 'ExportNamedDeclaration' || node.source !== null) continue
+    const declared = isNode(node.declaration) ? node.declaration : undefined
+    const name = nameOf(declared?.id)
+    if (declared?.type === 'FunctionDeclaration' && name !== undefined) hoisted.add(name)
     const specifiers = Array.isArray(node.specifiers) ? node.specifiers.filter(isNode) : []
     for (const specifier of specifiers) {
       const local = nameOf(specifier.local)
@@ -444,6 +447,9 @@ function hoistedExports(body: readonly Node[]): Set<string> {
   return hoisted
 }
 
+const unwrapped = (value: unknown): unknown =>
+  isNode(value) && value.type === 'ParenthesizedExpression' ? unwrapped(value.expression) : value
+
 function uses(
   root: unknown,
   values: ReadonlySet<string>,
@@ -451,32 +457,37 @@ function uses(
   intoFunctions: boolean,
 ): string[] {
   const found = new Set<string>()
-  const walk = (value: unknown): void => {
+  const walk = (value: unknown, into: boolean): void => {
     if (Array.isArray(value)) {
-      value.forEach(walk)
+      for (const one of value) walk(one, into)
       return
     }
     if (!isNode(value)) return
-    if (!intoFunctions && FUNCTIONS.has(value.type)) return
-    if (!intoFunctions && value.type === 'MethodDefinition') return
-    if (!intoFunctions && value.type === 'PropertyDefinition' && value.static !== true) return
-    if (value.type === 'Property' && value.computed !== true) return walk(value.value)
-    if (value.type === 'MemberExpression' && value.computed !== true) return walk(value.object)
+    if (!into && FUNCTIONS.has(value.type)) return
+    if (!into && value.type === 'MethodDefinition') return
+    if (!into && value.type === 'PropertyDefinition' && value.static !== true) return
+    if (value.type === 'Property' && value.computed !== true) return walk(value.value, into)
+    if (value.type === 'MemberExpression' && value.computed !== true)
+      return walk(value.object, into)
     if (value.type === 'Identifier' && typeof value.name === 'string' && values.has(value.name))
       found.add(value.name)
-    if (
-      (value.type === 'CallExpression' || value.type === 'NewExpression') &&
-      isNode(value.callee) &&
-      value.callee.type === 'Identifier'
-    ) {
-      const callee = nameOf(value.callee)
-      if (callee !== undefined && calls.has(callee)) found.add(`${callee}()`)
+    if (value.type === 'CallExpression' || value.type === 'NewExpression') {
+      const callee = unwrapped(value.callee)
+      const member = isNode(callee) && callee.type === 'MemberExpression'
+      const named = nameOf(member ? unwrapped(callee.object) : callee)
+      if (named !== undefined && calls.has(named))
+        found.add(member ? `${named}.${nameOf(callee.property)}()` : `${named}()`)
+      walk(callee, true)
+      walk(value.arguments, true)
+      return
     }
-    for (const [key, child] of Object.entries(value)) if (key !== 'type') walk(child)
+    for (const [key, child] of Object.entries(value)) if (key !== 'type') walk(child, into)
   }
-  walk(root)
+  walk(root, intoFunctions)
   return [...found].sort()
 }
+
+const RUNNABLE = new Set([...FUNCTIONS, 'ClassDeclaration', 'ClassExpression', 'ObjectExpression'])
 
 export function earlyReads(
   cycle: readonly string[],
@@ -508,14 +519,13 @@ export function earlyReads(
       const declaration = node.type === 'ExportNamedDeclaration' ? node.declaration : node
       if (!isNode(declaration)) continue
       const name = nameOf(declaration.id)
-      if (declaration.type === 'FunctionDeclaration' && name !== undefined)
-        locals.set(name, declaration.body)
+      if (RUNNABLE.has(declaration.type) && name !== undefined) locals.set(name, declaration)
       if (declaration.type !== 'VariableDeclaration' || !Array.isArray(declaration.declarations))
         continue
       for (const declarator of declaration.declarations.filter(isNode)) {
         const local = nameOf(declarator.id)
-        if (local !== undefined && isNode(declarator.init) && FUNCTIONS.has(declarator.init.type))
-          locals.set(local, declarator.init.body)
+        const init = unwrapped(declarator.init)
+        if (local !== undefined && isNode(init) && RUNNABLE.has(init.type)) locals.set(local, init)
       }
     }
     for (let grew = true; grew;) {

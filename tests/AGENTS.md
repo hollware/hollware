@@ -10,11 +10,9 @@ Repository guards, CI tests and fixtures live here. Package tests stay beside th
 - `tests/conformance/`: the MCP conformance suite against `tests/conformance/worker`: runner, token proxy, probes, baselines, profile.
 - `tests/fixtures/` holds the tests' synthetic content (`tests/fixtures/README.md`).
 
-Run `pnpm exec vp test --project repo`. Mutate with `node scripts/break-line.ts`. After a build, `node scripts/check-bins.ts` checks each bin with `--version`.
+Run `pnpm exec vp test --project repo`. After a build, `node scripts/check-bins.ts` checks each bin with `--version`.
 
 ## Guards
-
-One line per convention or meta guard.
 
 - `tests/conventions/manifests.test.ts`: packages share one manifest shape and version; `exports`/`bin` point at the source, `publishConfig` at `dist`; apps and templates are private; `tsconfig.base.json` sets `erasableSyntaxOnly`.
 - `tests/conventions/pre-push.test.ts`: pre-push runs `check:local` (changesets, `pnpm audit`), whose commands `ci.yml` (PRs, `main`), `release.yml`, `deploy.yml` verify, with a review before signing. `scripts/review.test.ts` and `scripts/review/codex.test.ts` bind model-specific verdicts and read-only review tools. `scripts/commit-subjects.test.ts`: Conventional Commits.
@@ -39,6 +37,7 @@ One line per convention or meta guard.
 - `tests/conventions/dev-port.test.ts`: the playground and the starter serve `vp dev` on a fixed port with `strictPort`, which their `HOLLWARE_PUBLIC_URL` names.
 - `tests/conventions/worker-build.test.ts`: starter, playground split startup, reads, previews; merge lazy chunks to 96 KiB; hash names; one JSON Schema check.
 - `tests/conventions/import-cycles.test.ts`: no static import cycle in core or server.
+- `tests/conventions/lazy-imports.test.ts`: lazy package imports destructured.
 - `tests/conventions/conformance-baselines.test.ts`: each revision's baseline names single checks with class and reason, none must-pass, at its recorded size; the profile keeps its claims.
 - `tests/conventions/workflow-pinning.test.ts`: every action is a commit SHA with its `# vX.Y.Z`.
 - `tests/conventions/workflow-permissions.test.ts`: `permissions: {}`, `id-token: write` only in `publish` and Scorecard, other writes per `WRITE_SCOPES`, no kept credentials, Scorecard rules.
