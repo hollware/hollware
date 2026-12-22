@@ -18,6 +18,7 @@ import { processFor } from './markdown-for.ts'
 import { asReader, wholeSite } from './readers.ts'
 import { linkTarget, reached } from './reached.ts'
 import { routesOf } from './resolve.ts'
+import { underReviewGrant } from './review-target.ts'
 import type { OperationContext, Reading } from './types.ts'
 import { plannedReading, writePlan, type PlannedMove, type WritePlan } from './write-plan.ts'
 
@@ -456,9 +457,7 @@ async function referrersOf(
     ...(keys.length ? await context.store.findSummaries(context.site.key, keys, view) : []),
     ...[...(arriving?.values() ?? [])].filter(({ entry }) => found.has(entry.id)),
   ]
-  const summary = (await import('./review-target.ts')).underReviewGrant(context)
-    ? publishedSummary
-    : entrySummary
+  const summary = underReviewGrant(context) ? publishedSummary : entrySummary
   const hashes = new Map<string, Promise<string>>()
   const hashOf = (name: string) => {
     const collection = context.site.collections.get(name)
