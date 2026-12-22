@@ -138,7 +138,13 @@ export async function mirror(
   await heldChange(db, site, committed.version, change)
 }
 
-export async function matchingSite(db: D1Like, content: D1Like, site: string, expected?: string) {
+export async function matchingSite(
+  db: D1Like,
+  content: D1Like,
+  site: string,
+  expected?: string,
+  options: { readonly trashed?: 'allowed' } = {},
+) {
   const [listed, held] = await Promise.all(
     [db, content].map((store) =>
       store
@@ -152,7 +158,9 @@ export async function matchingSite(db: D1Like, content: D1Like, site: string, ex
     !held ||
     listed.created_at !== held.created_at ||
     (expected !== undefined &&
-      (listed.created_at !== expected || listed.deleted_at !== null || held.deleted_at !== null))
+      (listed.created_at !== expected ||
+        (options.trashed !== 'allowed' &&
+          (listed.deleted_at !== null || held.deleted_at !== null))))
   )
     throw new HollwareError(
       'unavailable',

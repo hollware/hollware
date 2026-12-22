@@ -11,6 +11,7 @@ import { callRaw, textOf } from '../mcp/support.ts'
 import { boot, restoreLogs, SITE_KEY } from '../http/support.ts'
 import { blogPost, warmUpComark } from '../ops/support.ts'
 import { createPost, newWorld, publishPost } from '../ops/world.ts'
+import { siteSql } from '../support/store.ts'
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)
@@ -487,6 +488,48 @@ describe('GET /v1/backups/<date>', () => {
       expect((await worker.send('/v1/backups/2026-10-18', { token: owner.token })).status).toBe(503)
     } finally {
       await stamp(created)
+    }
+  })
+
+  it('serves the backup of a trashed site to its owner, and never one of a site of the same key made before', async () => {
+    const owner = await seedToken(env.DB, SITE_KEY, { expiresAt: '2026-12-01T00:00:00.000Z' })
+    const worker = boot({ bindings: { BACKUPS: env.BACKUPS } })
+    await worker.ready()
+    const before = await scope()
+    const created = before.slice(SITE_KEY.length + 1)
+    await env.BACKUPS.put(backupKey(before, '2026-10-12'), '{"hollware":"trashed"}')
+    const set = (sql: string, ...values: unknown[]) =>
+      Promise.all(
+        [env.DB, siteSql(SITE_KEY)].map((store) =>
+          store
+            .prepare(sql)
+            .bind(...values, SITE_KEY)
+            .run(),
+        ),
+      )
+    const download = () => worker.send('/v1/backups/2026-10-12', { token: owner.token })
+    expect((await worker.send('/v1/site', { token: owner.token })).status).toBe(200)
+    try {
+      await set('UPDATE sites SET deleted_at = ?1 WHERE id = ?2', '2026-10-13T12:00:01.000Z')
+      const trashed = await download()
+      worker.clock.set('2026-10-13T12:30:00.000Z')
+      const trashedLater = await download()
+      await set(
+        'UPDATE sites SET deleted_at = NULL, created_at = ?1 WHERE id = ?2',
+        '2026-10-13T12:00:02.000Z',
+      )
+      const recreated = await download()
+      worker.clock.set('2026-10-13T13:00:00.000Z')
+      const refreshed = await download()
+
+      expect([trashed.status, await trashed.text()]).toEqual([200, '{"hollware":"trashed"}'])
+      expect([trashedLater.status, await trashedLater.text()]).toEqual([
+        200,
+        '{"hollware":"trashed"}',
+      ])
+      expect([recreated.status, refreshed.status]).toEqual([503, 404])
+    } finally {
+      await set('UPDATE sites SET deleted_at = NULL, created_at = ?1 WHERE id = ?2', created)
     }
   })
 })

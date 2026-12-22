@@ -483,10 +483,14 @@ export function createGateway(options: GatewayOptions): Gateway {
     )
   })
 
-  const checkedStore = async (env: HollwareEnv, key: string) => {
+  const checkedStore = async (
+    env: HollwareEnv,
+    key: string,
+    options?: Parameters<typeof matchingSite>[4],
+  ) => {
     const content = siteDb(env, key)
     const site = sites.get(key)
-    const created = await matchingSite(env.DB, content, key, site && creationOf(site))
+    const created = await matchingSite(env.DB, content, key, site && creationOf(site), options)
     return { content, created }
   }
 
@@ -495,7 +499,7 @@ export function createGateway(options: GatewayOptions): Gateway {
       if (missingScopes(principal, ['site:owner']).length > 0) {
         return insufficientScope(['site:owner'], oauth(c.env.HOLLWARE_PUBLIC_URL).metadataUrls.v1)
       }
-      const { created } = await checkedStore(c.env, principal.site)
+      const { created } = await checkedStore(c.env, principal.site, { trashed: 'allowed' })
       const date = c.req.param('date')
       const bucket = backupBucketOf(c.env)
       const object =
