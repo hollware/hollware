@@ -40,7 +40,8 @@ async function createFormatter(): Promise<Formatter> {
       const text = await content(document)
       if (Object.keys(data).length === 0) return ending(text)
       const fields = yaml.dump(data, { schema: yaml.JSON_SCHEMA, indent: 2, lineWidth: -1 })
-      return ending(`---\n${fields.trim()}\n---\n\n${text}`)
+      const head = `---\n${fields.trim()}\n---`
+      return ending(text === '' ? head : `${head}\n\n${text}`)
     },
   }
 }

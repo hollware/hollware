@@ -337,6 +337,35 @@ describe('insert_section', () => {
     })
 
     expect(answer.markdown).toBe(`${FRONTMATTER}\n## Only\n\nThe whole body.\n`)
+    expect(answer.sections).toEqual({
+      kept: [],
+      created: [expect.stringMatching(/^sec_/), expect.stringMatching(/^sec_/)],
+      deleted: [],
+      ambiguous: [],
+    })
+  })
+
+  it('puts a section first in a body that starts with a heading', async () => {
+    const world = await newWorld(env.DB, 'units-insert-heading')
+    const { id } = await drafted(world, '## Alpha\n\nAlpha text.\n')
+
+    const answer = await world.agent.insertSection({
+      id,
+      after: null,
+      markdown: '## Zero\n\nFirst.\n',
+    })
+
+    expect(answer.markdown).toBe(`${FRONTMATTER}\n## Zero\n\nFirst.\n\n## Alpha\n\nAlpha text.\n`)
+    expect([answer.sections?.kept.length, answer.sections?.created.length]).toEqual([2, 1])
+  })
+
+  it('refuses text above the heading of a section that starts an empty body', async () => {
+    const world = await newWorld(env.DB, 'units-insert-empty-text')
+    const { id } = await drafted(world, '')
+
+    await expect(
+      world.agent.insertSection({ id, after: null, markdown: 'Words.\n\n## Only\n\nBody.\n' }),
+    ).rejects.toMatchObject({ code: 'invalid_input' })
   })
 
   it('answers conflict when the section to put it after is gone', async () => {

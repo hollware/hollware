@@ -123,8 +123,11 @@ function planOf(context: OperationContext, found: EntryView, body: Body): Plan {
   return {
     markdown: body.head + pieces.map((piece) => piece.markdown.replace(/\n*$/u, '\n')).join('\n'),
     pins: (next) => {
-      if (next.length !== pieces.length) throw shapeError(split)
-      return pieces.flatMap((piece, index) => {
+      const [first] = next
+      const blank = pieces[0]?.heading !== null && first?.markdown.trim() === '' ? 1 : 0
+      if (next.length !== pieces.length + blank) throw shapeError(split)
+      return pieces.flatMap((piece, at) => {
+        const index = at + blank
         if (piece.kept && next[index]?.markdown.trimEnd() !== piece.markdown.trimEnd()) {
           throw shapeError(split)
         }
