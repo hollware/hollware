@@ -23,7 +23,7 @@ import { memoizeJsonSchema } from '../tools.ts'
 import type { McpCall, McpLogEntry } from '../types.ts'
 import { EDITORIAL_INSTRUCTIONS } from './instructions.ts'
 import { lean, operation } from './specs.ts'
-import { COMPACT_TOOLS, type CompactTool, type Runtime } from './tools.ts'
+import { compactTools, type CompactTool, type Runtime } from './tools.ts'
 
 const PUBLIC_LIST = { ttlMs: 300_000, cacheScope: 'public' } as const
 const PRIVATE_LIST = { ttlMs: 300_000, cacheScope: 'private' } as const
@@ -65,13 +65,17 @@ function leanInput(schema: StandardSchemaWithJSON): StandardSchemaWithJSON {
   }
 }
 
-const prepared = COMPACT_TOOLS.map((tool) => ({
+const prepare = (tool: CompactTool) => ({
   tool,
   input: memoizeJsonSchema(leanInput(tool.input as never)),
   output: memoizeJsonSchema(tool.output as never),
-}))
+})
 
-type Prepared = (typeof prepared)[number]
+type Prepared = ReturnType<typeof prepare>
+
+let prepared: readonly Prepared[] | undefined
+
+const preparedTools = (): readonly Prepared[] => (prepared ??= compactTools().map(prepare))
 
 function listed({ tool, input, output }: Prepared): ListedTool {
   return {
@@ -89,7 +93,7 @@ function listed({ tool, input, output }: Prepared): ListedTool {
 }
 
 export function editorialTools(): readonly ListedTool[] {
-  return prepared.map(listed)
+  return preparedTools().map(listed)
 }
 
 function challenge(tool: CompactTool, onDenied: () => void): ScopeChallengeHandler {
@@ -226,7 +230,7 @@ export function createEditorialHandler(options: EditorialOptions) {
       instructions: EDITORIAL_INSTRUCTIONS,
       cacheHints: { 'tools/list': personal ? PRIVATE_LIST : PUBLIC_LIST },
     })
-    for (const entry of prepared) {
+    for (const entry of preparedTools()) {
       const { tool } = entry
       server.registerTool(
         tool.name,
@@ -242,7 +246,7 @@ export function createEditorialHandler(options: EditorialOptions) {
       )
     }
     if (personal) {
-      const tools = prepared
+      const tools = preparedTools()
         .filter(
           ({ tool }) =>
             allowedTool(tool, call.principal.scopes) &&

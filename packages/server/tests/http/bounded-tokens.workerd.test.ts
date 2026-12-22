@@ -4,12 +4,14 @@ import { describe, expect, it, vi } from 'vitest'
 import * as z from 'zod'
 
 import { BOUNDED_OPERATIONS } from '../../src/boundary.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { seedToken } from '../auth/support.ts'
 import { rpc } from '../mcp/support.ts'
 import { boot, SITE_KEY, type Booted } from './support.ts'
 
 vi.setConfig({ testTimeout: 120_000 })
+
+const handlers = allHandlers()
 
 const CONFIG = defineConfig({
   sites: {

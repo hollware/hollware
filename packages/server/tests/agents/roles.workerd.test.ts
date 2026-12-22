@@ -16,13 +16,15 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import * as z from 'zod'
 
 import type { Principal } from '../../src/auth/types.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
 import type { AnalyticsSources } from '../../src/ports.ts'
 import { VERDICT } from '../db/support.ts'
 import { agent, blogPost, contextFor, warmUpComark } from '../ops/support.ts'
 import { createPost, newWorld, type World } from '../ops/world.ts'
+
+const handlers = allHandlers()
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)

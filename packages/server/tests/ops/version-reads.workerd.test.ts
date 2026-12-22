@@ -10,7 +10,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import * as z from 'zod'
 
 import { backUpSite, backupKey, type Backup } from '../../src/backup/run.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import { asReader } from '../../src/ops/readers.ts'
 import { resolvePath } from '../../src/ops/resolve.ts'
@@ -26,6 +26,8 @@ import {
   type ContextOptions,
 } from './support.ts'
 import { START } from './world.ts'
+
+const handlers = allHandlers()
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)

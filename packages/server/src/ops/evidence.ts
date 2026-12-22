@@ -1,6 +1,6 @@
 import { HollwareError, newId } from '@hollware/core'
 import type { ChangesetContributor, EvidenceSnapshot, StoredEvidence } from '../ports.ts'
-import { generationOf } from './changesets.ts'
+import { generationOf } from './generation.ts'
 import { reviewDigest, targetOf } from './review-target.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 

@@ -7,6 +7,8 @@ import {
   checkBudgets,
   checkRun,
   checkStartup,
+  chunkCycles,
+  earlyReads,
   gzipBytes,
   measureAdmin,
   measureBuild,
@@ -59,8 +61,9 @@ function module(
   startup: boolean,
   packages: string[] = [],
   sources: string[] = [],
+  imports: string[] = [],
 ): ModuleSize {
-  return { file, bytes: 0, gzipBytes: 0, startup, packages, sources }
+  return { file, bytes: 0, gzipBytes: 0, startup, packages, sources, imports }
 }
 
 function measurement(
@@ -68,7 +71,7 @@ function measurement(
   totalGzipBytes: number,
   modules: ModuleSize[],
 ): Measurement {
-  return { main: 'index.js', modules, startupGzipBytes, totalGzipBytes }
+  return { main: 'index.js', modules, earlyReads: [], startupGzipBytes, totalGzipBytes }
 }
 
 const PLACED = [
@@ -434,6 +437,123 @@ function buildFixture(): void {
   )
   write('node_modules/left-pad/index.js', 'module.exports = 1')
 }
+
+describe('chunkCycles', () => {
+  it('finds no cycle where every chunk imports only chunks that do not import it back', () => {
+    expect(
+      chunkCycles([
+        module('index.js', true, [], [], ['a.js', 'b.js']),
+        module('a.js', false, [], [], ['b.js']),
+        module('b.js', false),
+      ]),
+    ).toEqual([])
+  })
+
+  it('finds each group of chunks that import each other, through any number of chunks', () => {
+    expect(
+      chunkCycles([
+        module('index.js', true, [], [], ['c.js']),
+        module('a.js', false, [], [], ['b.js']),
+        module('b.js', false, [], [], ['a.js', 'd.js']),
+        module('c.js', false, [], [], ['d.js']),
+        module('d.js', false, [], [], ['e.js']),
+        module('e.js', false, [], [], ['c.js', 'f.js']),
+        module('f.js', false),
+        module('g.js', false, [], [], ['g.js']),
+      ]),
+    ).toEqual([['a.js', 'b.js'], ['c.js', 'd.js', 'e.js'], ['g.js']])
+  })
+
+  it('fails a chunk that reads, while it is evaluated, what a chunk of its cycle sets', () => {
+    const read = {
+      file: 'assets/c.js',
+      cycle: ['assets/c.js', 'assets/d.js'],
+      names: ['b'],
+      statement: 'var a={set_menu:b};',
+    }
+    expect(checkBudgets({ ...measurement(1, 1, PLACED), earlyReads: [read] }, BUDGETS)).toEqual([
+      {
+        rule: 'chunk-cycle',
+        message:
+          'assets/c.js reads b while it is evaluated, from chunks that import it back (assets/c.js, assets/d.js): whichever chunk an isolate loads first runs before the others have set what it reads, and the Worker answers 500 or a handler is undefined. Read them inside a function, not at the top level of a module: var a={set_menu:b};',
+      },
+    ])
+  })
+
+  it('reads the static imports of each chunk from the Vite manifest, not its dynamic ones', () => {
+    buildFixture()
+    expect(
+      Object.fromEntries(measureBuild(directory).modules.map((m) => [m.file, m.imports])),
+    ).toEqual({
+      'assets/lazy.js': ['assets/shared.js'],
+      'assets/leaf.js': [],
+      'assets/shared.js': ['assets/leaf.js'],
+      'index.js': ['assets/shared.js'],
+    })
+    write(
+      '.vite/manifest.json',
+      JSON.stringify({
+        main: { file: 'index.js', isEntry: true, imports: ['shared'], dynamicImports: ['lazy'] },
+        shared: { file: 'assets/shared.js', imports: ['leaf'] },
+        leaf: { file: 'assets/leaf.js', imports: ['shared'] },
+        lazy: { file: 'assets/lazy.js', imports: ['shared'] },
+      }),
+    )
+    write('assets/shared.js', 'import{l as e}from"./leaf.js";var s={x:e};export{s};')
+    write('assets/leaf.js', 'import{s as t}from"./shared.js";var l=1;export{l};')
+    write('assets/lazy.js', 'import{s as t}from"./shared.js";var y=t.x;export{y};')
+    expect(measureBuild(directory).earlyReads).toEqual([
+      {
+        file: 'assets/shared.js',
+        cycle: ['assets/leaf.js', 'assets/shared.js'],
+        names: ['e'],
+        statement: 'var s={x:e};',
+      },
+    ])
+  })
+})
+
+describe('earlyReads', () => {
+  const chunks: Record<string, string> = {
+    'a.js': [
+      'import{h as t,s as m}from"./b.js";',
+      'import{x as z}from"./c.js";',
+      'var r={set_menu:m,get_menu:t,ok:z};',
+      'var later=()=>m;',
+      'function own(){return m}',
+      'var go=()=>own();',
+      'go();',
+      'var name={m:1},key=z.m,label=`m`;',
+      'export{r};',
+    ].join('\n'),
+    'b.js': [
+      'import{r as a}from"./a.js";',
+      'function h(){return a}',
+      'var s=async()=>1,u=h();',
+      'export{h,s};',
+    ].join('\n'),
+    'c.js': 'var x=1;export{x};',
+  }
+  const codeOf = (file: string) => chunks[file] ?? ''
+
+  it('names each top-level statement that reads a binding of another chunk of its cycle, or calls code that does', () => {
+    expect(
+      earlyReads(['a.js', 'b.js'], codeOf).map(({ file, names, statement }) => [
+        file,
+        names,
+        statement,
+      ]),
+    ).toEqual([
+      ['a.js', ['m'], 'var r={set_menu:m,get_menu:t,ok:z};'],
+      ['a.js', ['go()'], 'go();'],
+      ['b.js', ['h()'], 'var s=async()=>1,u=h();'],
+    ])
+  })
+
+  it('takes a chunk out of the cycle as safe to read, and a cycle of no reads as no read', () => {
+    expect(earlyReads(['b.js', 'c.js'], codeOf)).toEqual([])
+  })
+})
 
 describe('measureBuild', () => {
   it('requires the actual readers in a release build', () => {

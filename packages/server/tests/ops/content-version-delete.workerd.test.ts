@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import type { Principal } from '../../src/auth/types.ts'
 import { backupKey, backUpSite, type Backup } from '../../src/backup/run.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import { asReader } from '../../src/ops/readers.ts'
 import { resolvePath } from '../../src/ops/resolve.ts'
@@ -18,6 +18,8 @@ import { jobStep } from '../../src/site/jobs.ts'
 import { seedSite } from '../support/sites.ts'
 import { siteSql, storeOf } from '../support/store.ts'
 import { agent, BINDING, warmUpComark } from './support.ts'
+
+const handlers = allHandlers()
 
 vi.setConfig({ testTimeout: 120_000 })
 beforeAll(warmUpComark, 120_000)

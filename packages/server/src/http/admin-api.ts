@@ -60,7 +60,13 @@ import {
   renameUser,
   signInsOf,
 } from '../identity/store.ts'
-import { adminClient, adminOrigins, isAdminClient } from '../oauth/admin.ts'
+import {
+  adminClient,
+  adminClientIds,
+  adminOrigins,
+  isAdminClient,
+  isPending,
+} from '../oauth/admin.ts'
 import { closes, everyGrant, grantsOf, markedAdmin, siteOf, type SignIns } from '../oauth/grants.ts'
 import {
   ACTIVITY_CSV_COLUMNS,
@@ -1226,11 +1232,27 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
 
   const grantsApi = (c: Context<GatewayEnv>, userId: string) => {
     const oauth = options.oauth(c.env.HOLLWARE_PUBLIC_URL)
-    const isAdmin = (grant: GrantSummary) =>
-      markedAdmin(grant) || isAdminClient(c.env.DB, c.env.OAUTH_KV, userId, grant.clientId)
-    const openFor = (signIns: SignIns) => async (grant: GrantSummary) =>
-      !(await closes(grant.metadata, signIns, () => isAdmin(grant)))
-    return { helpers: oauth.authorizationServer.getOAuthApi(c.env), isAdmin, openFor }
+    const db = c.env.DB
+    let admins: Promise<Set<string>> | undefined
+    let imported: Promise<void> | undefined
+    const shown = async (grant: GrantSummary) =>
+      markedAdmin(grant) || (await (admins ??= adminClientIds(db))).has(String(grant.clientId))
+    const isAdmin = async (grant: GrantSummary) => {
+      if (await shown(grant)) return true
+      await (imported ??= isAdminClient(db, c.env.OAUTH_KV, userId, '').then(() => {
+        admins = undefined
+      }))
+      return shown(grant)
+    }
+    const openFor = (signIns: SignIns, unclassified?: Set<string>) => async (grant: GrantSummary) =>
+      !(await closes(grant.metadata, signIns, () =>
+        isAdmin(grant).catch((error: unknown) => {
+          if (unclassified === undefined || !isPending(error)) throw error
+          unclassified.add(grant.id)
+          return false
+        }),
+      ))
+    return { helpers: oauth.authorizationServer.getOAuthApi(c.env), openFor, shown }
   }
 
   app.get(
@@ -1239,17 +1261,13 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
       null,
       async (c, person) => {
         const passkeys = await passkeySummaries(connect(c.env.DB), person.userId)
-        const { helpers, isAdmin, openFor } = grantsApi(c, person.userId)
+        const { helpers, openFor, shown } = grantsApi(c, person.userId)
         const signIns = await signInsOf(connect(c.env.DB), person.userId)
-        const grants = await grantsOf(helpers, person.userId, openFor(signIns))
+        const unclassified = new Set<string>()
+        const grants = await grantsOf(helpers, person.userId, openFor(signIns, unclassified))
         const names = new Map<string, Promise<string>>()
-        const nameOf = (clientId: string) => {
-          const known = names.get(clientId)
-          if (known !== undefined) return known
-          const asked = clientName(helpers, clientId)
-          names.set(clientId, asked)
-          return asked
-        }
+        const nameOf = (clientId: string) =>
+          names.get(clientId) ?? names.set(clientId, clientName(helpers, clientId)).get(clientId)
         const apps = await Promise.all(
           grants.map(async (grant) => ({
             grantId: grant.id,
@@ -1258,7 +1276,7 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
             scopes: grant.scope.filter(isScope),
             site: siteOf(grant.metadata),
             createdAt: new Date(grant.createdAt * 1000).toISOString(),
-            admin: await isAdmin(grant),
+            admin: unclassified.has(grant.id) ? null : await shown(grant),
           })),
         )
         apps.sort(
@@ -1425,7 +1443,7 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
           return refused('Give the grantId of one of your apps.', 'Send { "grantId": "…" }.')
         }
         note.target = { type: 'grant', id: grantId }
-        const { helpers, isAdmin, openFor } = grantsApi(c, person.userId)
+        const { helpers, openFor, shown } = grantsApi(c, person.userId)
         const open = openFor(await signInsOf(connect(c.env.DB), person.userId))
         const [grant] = await everyGrant(
           helpers,
@@ -1435,7 +1453,7 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
         if (grant === undefined) {
           return refused('You connected no such app.', 'List your apps and pick one of them.', 404)
         }
-        if (await isAdmin(grant)) {
+        if (await shown(grant)) {
           return refused(
             'That is this admin: it is not revoked here.',
             'Sign out from the person menu, or sign out everywhere.',

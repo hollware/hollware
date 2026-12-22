@@ -3,10 +3,12 @@ import { env } from 'cloudflare:workers'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { seedToken } from '../auth/support.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { CANNED, INPUTS } from '../mcp/support.ts'
 import { routed } from '../support/store.ts'
 import { boot, onlyCall, restoreLogs, SITE_KEY, wire } from './support.ts'
+
+const handlers = allHandlers()
 
 afterEach(() => {
   restoreLogs()

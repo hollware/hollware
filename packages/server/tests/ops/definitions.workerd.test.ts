@@ -4,13 +4,15 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import type * as z from 'zod'
 
 import { cross } from '../../src/boundary.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
 import { siteEventFor } from '../../src/ops/event.ts'
 import { runDueActivations } from '../../src/schedule/run.ts'
 import { routed } from '../support/store.ts'
 import { DEFINITION, LIVE, NOW, setUp } from './definition-world.ts'
 import { warmUpComark } from './support.ts'
+
+const handlers = allHandlers()
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)

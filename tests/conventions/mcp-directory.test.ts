@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { OPERATIONS } from '../../packages/core/src/operations/index.ts'
-import { COMPACT_TOOLS } from '../../packages/server/src/mcp/compact/tools.ts'
+import { compactTools } from '../../packages/server/src/mcp/compact/tools.ts'
 import type { McpCall } from '../../packages/server/src/mcp/index.ts'
 import {
   CLOCK,
@@ -45,7 +45,7 @@ const strongest = (effects: readonly ToolEffect[]): ToolEffect =>
   RANK[Math.max(...effects.map((effect) => RANK.indexOf(effect)))] ?? 'destructive'
 
 const EDITORIAL_EFFECTS: Readonly<Record<string, ToolEffect>> = Object.fromEntries(
-  COMPACT_TOOLS.map((tool) => [
+  compactTools().map((tool) => [
     tool.name,
     strongest(tool.operations.map((name) => EFFECTS[name] ?? 'destructive')),
   ]),

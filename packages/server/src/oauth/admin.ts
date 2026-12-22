@@ -4,11 +4,11 @@ import type { OAuth } from './server.ts'
 
 const KEY = 'hollware:admin-client:'
 
-export const PENDING = new HollwareError(
-  'unavailable',
-  'Admin registration pending.',
-  'Retry in a minute.',
-)
+const pending = () =>
+  new HollwareError('unavailable', 'Admin registration pending.', 'Retry in a minute.')
+
+export const isPending = (error: unknown) =>
+  error instanceof HollwareError && error.code === 'unavailable'
 
 export interface AdminClient {
   readonly clientId: string
@@ -64,8 +64,7 @@ export async function adminClient(oauth: OAuth, env: HollwareEnv): Promise<Admin
   )
     .bind(key, id)
     .first<string>('value')
-  if (clientId === null) throw new Error('The admin client was not registered')
-  return { clientId, redirectUri }
+  return { clientId: clientId ?? id, redirectUri }
 }
 
 export function adminOrigins(env: HollwareEnv) {
@@ -83,7 +82,7 @@ export async function rememberClients(
     held?.()
     const keys = [KEY + issuer + '/callback', KEY + issuer + '/admin/callback']
     const clients = await Promise.all(keys.map((key) => kv.get(key))).catch(() => {
-      throw PENDING
+      throw pending()
     })
     if (
       !clients.some(Boolean) &&

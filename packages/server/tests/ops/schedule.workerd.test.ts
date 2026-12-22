@@ -2,7 +2,7 @@ import { HollwareError } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { runDueSchedules, runDueUnpublishes } from '../../src/schedule/run.ts'
 import { scopesNow } from '../../src/schedule/standing.ts'
 import { createAuditLog, type AuditActor } from '../../src/audit/log.ts'
@@ -12,6 +12,8 @@ import { agent as agentFor, blogFrontmatter, warmUpComark } from './support.ts'
 import { createPost, entryColumns, newWorld, publicationsOf, type World } from './world.ts'
 import type { Handlers } from '../../src/ops/types.ts'
 import type { ContentStore } from '../../src/ports.ts'
+
+const handlers = allHandlers()
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)

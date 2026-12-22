@@ -1,5 +1,5 @@
 import type { GrantSummary, OAuthHelpers } from '@cloudflare/workers-oauth-provider'
-import { adminClientIds, isAdminClient, PENDING, rememberClients } from './admin.ts'
+import { adminClientIds, isAdminClient, isPending, rememberClients } from './admin.ts'
 
 type Grants = Pick<OAuthHelpers, 'listUserGrants' | 'revokeGrant'>
 
@@ -300,7 +300,7 @@ async function step(
     held()
     const [origin, ...rest] = cleanup.origins.split(/\s+/)
     await rememberClients(db, kv, origin ?? '', held).catch(async (error: unknown) => {
-      if (error === PENDING)
+      if (isPending(error))
         await db
           .prepare(`UPDATE admin_sign_outs SET created_at=?1 WHERE id=?2 AND ${leased(3)}`)
           .bind(now, cleanup.id, lease)

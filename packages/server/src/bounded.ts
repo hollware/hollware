@@ -1,6 +1,6 @@
 import { HollwareError, type EntryFacts, type EntryRef } from '@hollware/core'
 import type { TokenBounds } from './auth/types.ts'
-import { generationOf } from './ops/changesets.ts'
+import { generationOf } from './ops/generation.ts'
 import type { OperationContext } from './ops/types.ts'
 import type { ContentStore, StoredEntry } from './ports.ts'
 

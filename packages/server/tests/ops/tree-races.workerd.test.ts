@@ -2,13 +2,15 @@ import { env } from 'cloudflare:workers'
 import { compiledAtVersion } from '../../src/structure/compiling.ts'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { resolvePath } from '../../src/ops/resolve.ts'
 import type { ContentStore } from '../../src/ports.ts'
 import { runDueUnpublishes } from '../../src/schedule/run.ts'
 import { newHelp, rowsOf } from './help.ts'
 import { agent, warmUpComark } from './support.ts'
 import { routed } from '../support/store.ts'
+
+const handlers = allHandlers()
 
 vi.setConfig({ testTimeout: 120_000 })
 beforeAll(warmUpComark, 120_000)

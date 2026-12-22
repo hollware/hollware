@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as z from 'zod'
 
 import { backupKey } from '../../src/backup/run.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { seedSite, type SeededSite } from '../support/sites.ts'
 import type { HollwareEnv } from '../../src/index.ts'
 import { enqueue, isEventMessage, type EventMessage } from '../../src/events/run.ts'
@@ -20,6 +20,8 @@ import { siteDb } from '../../src/site/content.ts'
 import type { SiteStore } from '../../src/site/object.ts'
 import { routed, siteSql } from '../support/store.ts'
 import { boot, captureLogs, NOW, restoreLogs, SITE_KEY } from './support.ts'
+
+const handlers = allHandlers()
 
 afterEach(() => {
   restoreLogs()

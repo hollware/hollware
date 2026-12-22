@@ -7,7 +7,7 @@ import type { Principal } from '../../src/auth/types.ts'
 import { backupKey } from '../../src/backup/run.ts'
 import { createCron, IN_TRASH } from '../../src/cron.ts'
 import type { HollwareEnv } from '../../src/index.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
 import type { ContentStore } from '../../src/ports.ts'
@@ -20,6 +20,8 @@ import { seedSite } from '../support/sites.ts'
 import { siteSql, storeOf } from '../support/store.ts'
 import { fakeContext } from '../http/support.ts'
 import { agent, warmUpComark } from './support.ts'
+
+const handlers = allHandlers()
 
 vi.setConfig({ testTimeout: 120_000 })
 beforeAll(warmUpComark, 120_000)
