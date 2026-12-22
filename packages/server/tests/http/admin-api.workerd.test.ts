@@ -481,6 +481,7 @@ describe("the admin's own routes", () => {
       delivery(failed, SITE_KEY, null, 'agent:reviewer'),
       event(active, SITE_KEY, 'site.changed', '{}', null, 'queued'),
       delivery(active, SITE_KEY, null, 'agent:reviewer'),
+      delivery(active, SITE_KEY, NOW, 'agent:writer'),
     ])
     await routed(env.DB, OTHER_SITE_KEY).batch([
       event(foreign, OTHER_SITE_KEY, 'site.changed', '{}', NOW),
@@ -492,7 +493,7 @@ describe("the admin's own routes", () => {
     ).json<{ deliveries: { event: string }[] }>()
     const agents = await (
       await call(worker, owner, '/v1/admin/agents/deliveries')
-    ).json<{ deliveries: { event: string }[] }>()
+    ).json<{ deliveries: { event: string; agent: string; deliveredAt: string | null }[] }>()
     const answers = [
       await call(worker, owner, `/v1/admin/events/${failed}/retry`, {}),
       await call(worker, owner, `/v1/admin/events/${delivered}/retry`, {}),
@@ -507,8 +508,15 @@ describe("the admin's own routes", () => {
 
     const ours = [failed, delivered, foreign, succeeded, obsolete, active]
     expect(
-      agents.deliveries.filter((one) => ours.includes(one.event)).map((one) => one.event),
-    ).toEqual([active, failed, delivered])
+      agents.deliveries
+        .filter((one) => ours.includes(one.event))
+        .map(({ event, agent, deliveredAt }) => [event, agent, deliveredAt]),
+    ).toEqual([
+      [active, 'reviewer', null],
+      [active, 'writer', NOW],
+      [failed, 'reviewer', null],
+      [delivered, 'reviewer', NOW],
+    ])
     expect(listed.deliveries.filter((one) => ours.includes(one.event))).toEqual([
       {
         event: active,

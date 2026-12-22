@@ -2101,6 +2101,34 @@ describe('the consumer of the events Queue', () => {
     })
   })
 
+  it('defers instead of retrying a failed attempt once the store of its site moves past the definition as it counts what reached', async () => {
+    const worker = boot()
+    Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+    await worker.ready()
+    const { id, site } = await failedOnce('failed-counted-moved')
+    let reads = 0
+    const SITES = stalled(site, async (query) => {
+      if (!query.startsWith('select') || !query.includes('from "outbox"') || ++reads !== 3) return
+      await siteDb(env, site)
+        .prepare('UPDATE sites SET version = version + 1 WHERE id = ?1')
+        .bind(site)
+        .run()
+    })
+
+    const outcome = await consumed(worker, [{ site, id, generation: 0 }], { SITES }, async () => {
+      throw new Error('the hook is down')
+    })
+
+    expect({ outcome, state: await stateOf(site, id) }).toEqual({
+      outcome: {
+        sent: [id],
+        verdicts: [`ack ${id}`],
+        again: [{ body: { site, id, generation: 0 }, delaySeconds: 60 }],
+      },
+      state: 'queued',
+    })
+  })
+
   it('sends nothing once the store of its site moves past the definition as it reads the dispatch before a send', async () => {
     const worker = boot()
     Reflect.set(worker.env, 'HOOK', 'whsec_hook')
@@ -2113,6 +2141,31 @@ describe('the consumer of the events Queue', () => {
         .prepare('UPDATE sites SET version = version + 1 WHERE id = ?1')
         .bind(site)
         .run()
+    })
+
+    const outcome = await consumed(worker, [{ site, id, generation: 0 }], { SITES }, async () => {})
+
+    expect({ outcome, state: await stateOf(site, id) }).toEqual({
+      outcome: {
+        sent: [],
+        verdicts: [`ack ${id}`],
+        again: [{ body: { site, id, generation: 0 }, delaySeconds: 60 }],
+      },
+      state: 'queued',
+    })
+  })
+
+  it('sends nothing once the Worker reads a newer definition of the live site as it reads the dispatch before a send', async () => {
+    const worker = boot()
+    Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+    await worker.ready()
+    const { id, site } = await failedOnce('redefined-at-send')
+    let reads = 0
+    const SITES = stalled(site, async (query) => {
+      if (!query.startsWith('select') || !query.includes('from "outbox"') || ++reads !== 2) return
+      await env.DB.prepare('UPDATE sites SET version = version + 1 WHERE id = ?1').bind(site).run()
+      worker.clock.set('2026-10-13T12:00:05.000Z')
+      await worker.worker.queue({ queue: 'hollware-events', messages: [] }, worker.env, worker.ctx)
     })
 
     const outcome = await consumed(worker, [{ site, id, generation: 0 }], { SITES }, async () => {})
