@@ -536,36 +536,84 @@ function runnables(name: string, node: Node): [string, unknown][] {
 
 const RUNNABLE = new Set([...FUNCTIONS, 'ClassDeclaration', 'ClassExpression', 'ObjectExpression'])
 
+function functionsIn(statements: unknown): [string, unknown][] {
+  if (!Array.isArray(statements)) return []
+  return statements.filter(isNode).flatMap((node): [string, unknown][] => {
+    const name = nameOf(node.id)
+    if (node.type === 'FunctionDeclaration' && name !== undefined) return [[name, node]]
+    if (node.type !== 'VariableDeclaration' || !Array.isArray(node.declarations)) return []
+    return node.declarations.filter(isNode).flatMap((declarator): [string, unknown][] => {
+      const local = nameOf(declarator.id)
+      const init = unwrapped(declarator.init)
+      return local !== undefined && isNode(init) && FUNCTIONS.has(init.type) ? [[local, init]] : []
+    })
+  })
+}
+
 function deferring(fn: unknown): boolean {
   if (!isNode(fn) || !FUNCTIONS.has(fn.type) || !Array.isArray(fn.params)) return false
-  const params = new Set(fn.params.map(nameOf).filter((name) => name !== undefined))
+  const values = new Set(fn.params.map(nameOf).filter((name) => name !== undefined))
   const none = new Set<string>()
-  return (
-    params.size > 0 &&
-    uses(fn.body, { values: params, calls: none, lazy: none, keyed: none }).length === 0
-  )
+  const scope = { values, calls: new Set<string>(), lazy: none, keyed: none }
+  const inner = functionsIn(Object(fn.body).body)
+  for (let grew = true; grew;) {
+    grew = false
+    for (const [name, local] of inner) {
+      if (scope.calls.has(name) || uses(bodyOf(local), scope).length === 0) continue
+      scope.calls.add(name)
+      grew = true
+    }
+  }
+  return values.size > 0 && uses(fn.body, scope).length === 0
+}
+
+function exportedFunctions(body: readonly Node[]): Map<string, unknown> {
+  const locals = new Map(functionsIn(body))
+  const exported = new Map<string, unknown>()
+  for (const node of body) {
+    if (node.type !== 'ExportNamedDeclaration' || node.source !== null) continue
+    for (const [name, fn] of functionsIn([node.declaration])) exported.set(name, fn)
+    const specifiers = Array.isArray(node.specifiers) ? node.specifiers.filter(isNode) : []
+    for (const specifier of specifiers) {
+      const local = nameOf(specifier.local)
+      const name = nameOf(specifier.exported)
+      if (local !== undefined && name !== undefined && locals.has(local))
+        exported.set(name, locals.get(local))
+    }
+  }
+  return exported
 }
 
 export function earlyReads(
   cycle: readonly string[],
   codeOf: (file: string) => string,
 ): EarlyRead[] {
-  const bodies = new Map(cycle.map((file) => [file, topLevel(codeOf(file), file)]))
-  const hoisted = new Map(cycle.map((file) => [file, hoistedExports(bodies.get(file) ?? [])]))
+  const bodies = new Map<string, Node[]>()
+  const bodyIn = (file: string): Node[] => {
+    const known = bodies.get(file) ?? topLevel(codeOf(file), file)
+    bodies.set(file, known)
+    return known
+  }
+  const hoisted = new Map(cycle.map((file) => [file, hoistedExports(bodyIn(file))]))
   const reads: EarlyRead[] = []
   for (const file of cycle) {
-    const body = bodies.get(file) ?? []
+    const body = bodyIn(file)
     const values = new Set<string>()
     const calls = new Set<string>()
+    const lazy = new Set<string>()
     for (const node of body) {
       if (node.type !== 'ImportDeclaration' || !isNode(node.source)) continue
-      const from = posix.join(posix.dirname(file), String(node.source.value))
-      if (!cycle.includes(from)) continue
+      const source = String(node.source.value)
+      if (!/^\..*\.m?js$/.test(source)) continue
+      const from = posix.join(posix.dirname(file), source)
       const specifiers = Array.isArray(node.specifiers) ? node.specifiers.filter(isNode) : []
+      const exported = exportedFunctions(bodyIn(from))
       for (const specifier of specifiers) {
         const local = nameOf(specifier.local)
-        if (local === undefined) continue
         const imported = nameOf(specifier.imported)
+        if (local === undefined) continue
+        if (imported !== undefined && deferring(exported.get(imported))) lazy.add(local)
+        if (!cycle.includes(from)) continue
         const isFunction = imported !== undefined && (hoisted.get(from)?.has(imported) ?? false)
         ;(isFunction ? calls : values).add(local)
       }
@@ -590,7 +638,7 @@ export function earlyReads(
         if (local !== undefined && isNode(init) && RUNNABLE.has(init.type)) add(local, init)
       }
     }
-    const lazy = new Set([...locals].flatMap(([name, fn]) => (deferring(fn) ? [name] : [])))
+    for (const [name, fn] of locals) if (deferring(fn)) lazy.add(name)
     const scope = { values, calls, lazy, keyed }
     for (let grew = true; grew;) {
       grew = false

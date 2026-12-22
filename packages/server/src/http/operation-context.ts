@@ -92,22 +92,23 @@ export async function operationContext(
     backups: backupsOf(created, env),
     previews: previewGrantsOf(env.DB, clock, master),
     sealer: {
-      seal: async (value, name) => {
-        if (master === undefined) {
-          throw new HollwareError(
-            'unavailable',
-            'This Hollware cannot seal a cursor: it has no HOLLWARE_SECRET of 32 characters or more.',
-            'Set the Worker secret HOLLWARE_SECRET (`hollware deploy` makes one), then ask again.',
-          )
-        }
-        return seal(master, value, place(name))
-      },
-      unseal: async (sealed, name) =>
-        master === undefined ? null : unseal(master, sealed, place(name)),
+      seal: async (value, name) => seal(sealing(master), value, place(name)),
+      unseal: async (sealed, name) => unseal(sealing(master), sealed, place(name)),
     },
     receipts: true,
     members: membersOf(env.DB),
     grants: grantSecretsOf(env.DB),
     writes: writesOf(env.HOLLWARE_WRITE_LIMIT),
   }
+}
+
+function sealing(master: string | undefined): string {
+  if (master === undefined || master.length < 32) {
+    throw new HollwareError(
+      'unavailable',
+      'This Hollware cannot seal a cursor: it has no HOLLWARE_SECRET of 32 characters or more.',
+      'Set the Worker secret HOLLWARE_SECRET (`hollware deploy` makes one), then ask again.',
+    )
+  }
+  return master
 }

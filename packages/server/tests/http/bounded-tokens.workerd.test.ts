@@ -804,24 +804,36 @@ describe('a bounded token and a long run of entries outside its bounds', () => {
     expect([theirs.status, field(theirs.body, 'code')]).toEqual([400, 'invalid_input'])
   })
 
-  it('tells the owner to set the secret it would seal the cursor with', async () => {
-    const { call, write, tag } = await world()
-    for (let at = 0; at < 11; at += 1) {
-      await write({ collection: 'guides', slug: `far-${at}-${tag}`, markdown: markdown('Far') })
-    }
+  it.each([
+    ['no secret', {}],
+    ['a secret shorter than 32 characters', { HOLLWARE_SECRET: 'thirty-one-characters-long-0000' }],
+  ])(
+    'tells the owner with %s to set the secret it would seal the cursor with',
+    async (_, bindings) => {
+      const { call, write, tag } = await world(undefined, bindings)
+      for (let at = 0; at < 11; at += 1) {
+        await write({ collection: 'guides', slug: `far-${at}-${tag}`, markdown: markdown('Far') })
+      }
+      const unavailable = {
+        status: 503,
+        body: {
+          code: 'unavailable',
+          message:
+            'This Hollware cannot seal a cursor: it has no HOLLWARE_SECRET of 32 characters or more.',
+          fix: 'Set the Worker secret HOLLWARE_SECRET (`hollware deploy` makes one), then ask again.',
+        },
+      }
 
-    const listed = await call('list_entries', { collection: 'guides', limit: 1 })
+      const listed = await call('list_entries', { collection: 'guides', limit: 1 })
+      const resumed = await call('list_entries', {
+        collection: 'guides',
+        limit: 1,
+        cursor: `v2.${btoa(JSON.stringify({ i: 'x' })).replaceAll('=', '')}`,
+      })
 
-    expect(listed).toEqual({
-      status: 503,
-      body: {
-        code: 'unavailable',
-        message:
-          'This Hollware cannot seal a cursor: it has no HOLLWARE_SECRET of 32 characters or more.',
-        fix: 'Set the Worker secret HOLLWARE_SECRET (`hollware deploy` makes one), then ask again.',
-      },
-    })
-  })
+      expect([listed, resumed]).toEqual([unavailable, unavailable])
+    },
+  )
 })
 
 describe('a bounded token and the source of a translation', () => {

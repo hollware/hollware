@@ -554,10 +554,15 @@ describe('earlyReads', () => {
   it('takes a chunk out of the cycle as safe to read, and a cycle of no reads as no read', () => {
     expect(earlyReads(['b.js', 'c.js'], codeOf)).toEqual([])
   })
-  const ran = (statements: readonly string[], exported = 'var m=1;export{m};') => {
+  const ran = (
+    statements: readonly string[],
+    exported = 'var m=1;export{m};',
+    shared = 'function e(e){return e()}export{e as now};',
+  ) => {
     const cycle: Record<string, string> = {
       'p.js': ['import{m}from"./q.js";', ...statements, 'export{p};'].join('\n'),
       'q.js': `import{p}from"./p.js";${exported}`,
+      's.js': shared,
     }
     return earlyReads(['p.js', 'q.js'], (file) => cycle[file] ?? '').map(
       ({ file, names, statement }) => [file, names, statement],
@@ -615,6 +620,18 @@ describe('earlyReads', () => {
       'var p=now(()=>m);',
     ],
     [
+      'a local function that runs the callback through a local function it calls',
+      ['function now(f){const r=()=>f();return r()}', 'var p=now(()=>m);'],
+      ['m'],
+      'var p=now(()=>m);',
+    ],
+    [
+      'a function of a chunk outside the cycle that runs the callback it is handed',
+      ['import{now as l}from"./s.js";', 'var p=l(()=>m);'],
+      ['m'],
+      'var p=l(()=>m);',
+    ],
+    [
       'what it hands to a promise',
       ['var p=Promise.resolve(m).then(()=>1);'],
       ['m'],
@@ -664,6 +681,22 @@ describe('earlyReads', () => {
   ])('names no statement that reads a binding of its cycle only in %s', (_, statements) => {
     expect(ran(statements)).toEqual([])
   })
+
+  it.each([
+    [
+      'a function declaration it exports by name',
+      'function e(e){let t;return()=>t??=e()}export{e as lazily};',
+    ],
+    ['an arrow it exports by name', 'var e=e=>{let t;return()=>t??=e()};export{e as lazily};'],
+    ['an exported function declaration', 'export function lazily(e){let t;return()=>t??=e()}'],
+  ])(
+    'names no statement that hands a binding of its cycle to a function of a chunk outside the cycle that runs it later, from %s',
+    (_, shared) => {
+      expect(
+        ran(['import{lazily as l}from"./s.js";', 'var p=l(()=>m);'], undefined, shared),
+      ).toEqual([])
+    },
+  )
 
   it('takes an exported function declaration of the cycle as hoisted, read only when called', () => {
     const exported = 'export function m(){return p}'

@@ -227,3 +227,46 @@ describe('the errors a bounded token reads', () => {
     await expect(failing(inside)).rejects.toThrow(`The entry ${inside} is in the way.`)
   })
 })
+
+describe('the translations a bounded token reads', () => {
+  it('read an ancestor outside its bounds as published and leave out every other entry outside', async () => {
+    const group = (status: 'draft' | 'published', locale: string, slugPath: string) => ({
+      id: `ent_${locale}`,
+      collection: 'guides',
+      locale,
+      slug: slugPath.split('/').at(-1) ?? '',
+      slugPath,
+      status,
+      translationGroup: 'hand',
+    })
+    const lookup: ContentStore['lookup'] = () => ({
+      lookupMany: async () => [],
+      translations: async () => [
+        group('draft', 'en', 'handbook/setup/step'),
+        group('draft', 'es', 'handbook'),
+        group('draft', 'fr', 'handbook/other'),
+      ],
+    })
+    const context: OperationContext = {
+      site: SITE,
+      principal: tokenPrincipal(),
+      view: 'head',
+      store: { ...STORE, lookup },
+      clock: CLOCK,
+      client: null,
+      requestId: 'req_bounded',
+    }
+    let read: unknown
+
+    const bounds = { ...BOUNDS, paths: ['handbook/setup'] }
+    await admit('describe_site', {}, context, bounds, async (_input, { store }) => {
+      read = await store.lookup(SITE.key).translations('guides', 'hand')
+      return { site: { collections: [] } }
+    })
+
+    expect(read).toEqual([
+      group('draft', 'en', 'handbook/setup/step'),
+      group('published', 'es', 'handbook'),
+    ])
+  })
+})

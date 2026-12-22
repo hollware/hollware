@@ -77,7 +77,7 @@ const writtenIn = (value: unknown, depth: number): Written[] => {
 }
 
 const confined = (store: ContentStore, bounds: TokenBounds, hid: { on: boolean }): ContentStore => {
-  const fact = (ref: EntryRef, found: EntryFacts | null): EntryFacts | null => {
+  const fact = <F extends EntryFacts>(ref: EntryRef, found: F | null): F | null => {
     const place = { collection: ref.collection, slugPath: found?.slugPath ?? '' }
     if (found === null || placeIn(bounds, place)) return found
     const above = bounds.paths?.some((one) => one.startsWith(`${place.slugPath}/`)) === true
@@ -137,7 +137,7 @@ const confined = (store: ContentStore, bounds: TokenBounds, hid: { on: boolean }
                 fact(refs[at] ?? { collection: '', locale: '', slug: '' }, found),
               ),
             translations: async (collection: string, group: string) =>
-              (await lookup.translations(collection, group)).filter((one) => fact(one, one)),
+              (await lookup.translations(collection, group)).flatMap((one) => fact(one, one) ?? []),
           }
         }
       }
