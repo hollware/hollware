@@ -416,6 +416,16 @@ describe('the answers a bounded token reads', () => {
     })
   })
 
+  it('read a search answer without results, or a result without an entry', async () => {
+    const read = (answer: object) =>
+      admit('search', { query: 'plan' }, context, BOUNDS, async () => structuredClone(answer))
+
+    expect(await read({ outcome: 'ok' })).toEqual({ outcome: 'ok' })
+    expect(
+      await read({ outcome: 'ok', results: [{ entry: null, passage: { url: '/a/' } }] }),
+    ).toEqual({ outcome: 'ok', results: [{ entry: null, passage: { url: null } }] })
+  })
+
   it('hand list_entries only the cursors they sealed and seal every cursor they answer', async () => {
     const asked: unknown[] = []
     const list = (input: object, given: OperationContext = context) =>

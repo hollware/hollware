@@ -34,6 +34,9 @@ describe('scopes', () => {
     for (const value of ['content', 'content:*', 'Content:read', 'content:read ', 'admin', '']) {
       expect(isScope(value)).toBe(false)
     }
+    expect(
+      [1, null, undefined, ['content:read'], { scope: 'content:read' }].filter(isScope),
+    ).toEqual([])
   })
 
   it('reads reviews with content:read and comments on them with content:write, as tokens of 1.0 did', () => {

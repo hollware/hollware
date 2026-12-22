@@ -470,6 +470,8 @@ describe('checkPersonalToken: a bounded token', () => {
     ['bounds that are not JSON', 'blog'],
     ['bounds that bound nothing', '{}'],
     ['an empty list of collections', '{"collections":[]}'],
+    ['an empty list of paths', '{"paths":[]}'],
+    ['a collection that is not text', '{"collections":["blog",1]}'],
     ['a path that is not text', '{"paths":[1]}'],
     ['a ChangeSet that is not text', '{"changeset":1}'],
   ])('refuses a token with %s as revoked', async (_, bounds) => {

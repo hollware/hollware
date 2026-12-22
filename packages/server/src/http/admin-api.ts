@@ -9,6 +9,7 @@ import {
   isScope,
   newId,
   parseHollwareEvent,
+  parseTokenBounds,
   PERSONAL_TOKEN_TTL_DAYS,
   PREVIEW_EMBED_PARAM,
   PREVIEW_QUERY_PARAM,
@@ -20,6 +21,7 @@ import {
 import { and, desc, eq, isNull } from 'drizzle-orm'
 import type { Context, Hono } from 'hono'
 import { insufficientScope } from '../auth/index.ts'
+import { parseTokenScopes } from '../auth/token-check.ts'
 import { isRole, mayAssign, ROLES, type Role } from '../auth/roles.ts'
 import { languageOf, sendInvitation } from '../identity/invitation-mail.ts'
 import { anonymizePerson, formerPeople } from '../identity/anonymize.ts'
@@ -129,26 +131,6 @@ interface AuditNote {
 
 function refused(message: string, fix: string, status: 400 | 403 | 404 | 409 = 400): Response {
   return json({ code: REFUSAL_CODES[status], message, fix }, status)
-}
-
-function boundScopes(bounds: string): string | null {
-  try {
-    const scopes: unknown = Reflect.get(Object(JSON.parse(bounds)), 'scopes')
-    return Array.isArray(scopes) ? JSON.stringify(scopes) : null
-  } catch {
-    return null
-  }
-}
-
-function parseScopes(json: string): Scope[] {
-  try {
-    const value: unknown = JSON.parse(json)
-    return Array.isArray(value)
-      ? value.filter((scope): scope is Scope => typeof scope === 'string' && isScope(scope))
-      : []
-  } catch {
-    return []
-  }
 }
 
 function invitationDays(value: unknown, fallback: number): number | null {
@@ -554,8 +536,12 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
         .orderBy(desc(tokens.createdAt), desc(tokens.id))
       return json({
         tokens: rows.map(({ bounds, ...row }) => {
-          const scopes = bounds === null ? row.scopes : boundScopes(bounds)
-          return { ...row, scopes: parseScopes(scopes ?? '[]'), refused: scopes === null }
+          const bounded = bounds === null ? null : parseTokenBounds(bounds, row.kind)
+          return {
+            ...row,
+            scopes: parseTokenScopes(bounds === null ? row.scopes : (bounded?.scopes ?? [])),
+            refused: bounds !== null && bounded === null,
+          }
         }),
       })
     }),

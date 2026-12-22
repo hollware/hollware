@@ -1,6 +1,7 @@
 import {
   AGENT_SCOPE_CEILING,
   hashPersonalToken,
+  parseTokenBounds,
   PERSONAL_TOKEN_TTL_DAYS,
   type Scope,
 } from '@hollware/core'
@@ -364,7 +365,7 @@ async function listTokenRows(argv: readonly string[], io: Io): Promise<number> {
         statusOf(row, now),
         text(row.expires_at, 'never'),
         text(row.last_used_at, 'never'),
-        scopesOf(typeof row.bounds === 'string' ? boundScopes(row.bounds) : row.scopes),
+        scopesOf(typeof row.bounds === 'string' ? boundScopes(row) : row.scopes),
         ...(anyBounds ? [storedBounds(row.bounds)] : []),
       ]),
     ),
@@ -448,7 +449,7 @@ function text(value: unknown, otherwise = ''): string {
 
 function statusOf(row: Row, now: Date): 'revoked' | 'refused' | 'expired' | 'active' {
   if (typeof row.revoked_at === 'string') return 'revoked'
-  if (typeof row.bounds === 'string' && boundScopes(row.bounds) === undefined) return 'refused'
+  if (typeof row.bounds === 'string' && boundScopes(row) === undefined) return 'refused'
   if (typeof row.expires_at === 'string' && Date.parse(row.expires_at) <= now.getTime()) {
     return 'expired'
   }
@@ -469,13 +470,10 @@ function scopesOf(value: unknown): string {
   return printable(value)
 }
 
-function boundScopes(value: string): unknown {
-  try {
-    const scopes: unknown = Reflect.get(Object(JSON.parse(value)), 'scopes')
-    return Array.isArray(scopes) ? JSON.stringify(scopes) : undefined
-  } catch {
-    return undefined
-  }
+function boundScopes(row: Row): string | undefined {
+  const bounded =
+    typeof row.bounds === 'string' ? parseTokenBounds(row.bounds, String(row.kind)) : null
+  return bounded === null ? undefined : JSON.stringify(bounded.scopes)
 }
 
 function boundsOf(bounds: {

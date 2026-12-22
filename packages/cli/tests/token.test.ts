@@ -576,7 +576,7 @@ describe('hollware token create', () => {
 })
 
 const LIST_SQL =
-  "SELECT tokens.id AS id, tokens.label AS label, tokens.scopes AS scopes, tokens.expires_at AS expires_at, tokens.revoked_at AS revoked_at, tokens.last_used_at AS last_used_at, tokens.created_at AS created_at, tokens.bounds AS bounds, users.name AS user_name, users.kind AS user_kind FROM tokens JOIN users ON users.id = tokens.user_id WHERE tokens.site_id = 'blog' ORDER BY tokens.created_at, tokens.id;"
+  "SELECT tokens.id AS id, tokens.kind AS kind, tokens.label AS label, tokens.scopes AS scopes, tokens.expires_at AS expires_at, tokens.revoked_at AS revoked_at, tokens.last_used_at AS last_used_at, tokens.created_at AS created_at, tokens.bounds AS bounds, users.name AS user_name, users.kind AS user_kind FROM tokens JOIN users ON users.id = tokens.user_id WHERE tokens.site_id = 'blog' ORDER BY tokens.created_at, tokens.id;"
 
 describe('hollware token list', () => {
   it('shows the tokens of the site as a table, whose each is, and never a hash', async () => {
@@ -694,6 +694,59 @@ describe('hollware token list', () => {
       .slice(1)
       .map((line) => line.split(/\s{2,}/)[3])
     expect(statuses).toEqual(['expired', 'active'])
+  })
+
+  it.each([
+    ['bounds that are not JSON', 'blog'],
+    ['bounds that bound nothing', '{"collections":null,"scopes":["content:read"]}'],
+    ['an empty list of collections', '{"collections":[],"scopes":["content:read"]}'],
+    ['an empty list of paths', '{"paths":[],"scopes":["content:read"]}'],
+    ['a collection that is not text', '{"collections":["blog",1],"scopes":["content:read"]}'],
+    ['paths that are not a list', '{"paths":"guides","scopes":["content:read"]}'],
+    ['a ChangeSet that is not text', '{"changeset":1,"scopes":["content:read"]}'],
+    ['no scopes, as 2.5.0 stored them', '{"collections":["blog"],"paths":null,"changeset":null}'],
+    ['scopes that are not a list', '{"collections":["blog"],"scopes":"content:read"}'],
+  ])('says refused, with no scopes, of a token with %s', async (_, bounds) => {
+    const row = {
+      id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+      kind: 'personal',
+      label: 'ci',
+      scopes: '["content:read"]',
+      expires_at: null,
+      revoked_at: null,
+      last_used_at: null,
+      user_name: 'Sergio',
+      user_kind: 'person',
+    }
+    const wrangler = fakeWrangler(
+      d1([{ id: 'blog' }], [{ bounded: 1 }]),
+      d1([
+        { ...row, bounds },
+        {
+          ...row,
+          id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
+          bounds: '{"collections":["blog"],"scopes":["content:write"]}',
+        },
+        {
+          ...row,
+          id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VY',
+          kind: 'read',
+          bounds: '{"collections":["blog"],"scopes":["content:read"]}',
+        },
+      ]),
+    )
+    const project = setup(wrangler)
+
+    const { out } = await project.run(['token', 'list'])
+    const [header = '', ...lines] = out[0]?.split('\n') ?? []
+    const column = (name: string, line: string) =>
+      line.slice(header.indexOf(name)).split(/\s{2,}/)[0]
+
+    expect(lines.map((line) => [column('STATUS', line), column('SCOPES', line)])).toEqual([
+      ['refused', ''],
+      ['active', 'content:write'],
+      ['refused', ''],
+    ])
   })
 
   it.each([

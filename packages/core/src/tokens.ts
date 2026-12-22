@@ -86,3 +86,36 @@ export function isPreviewTicket(value: string): boolean {
 export function hashPersonalToken(token: string): Promise<string> {
   return sha256Hex(token)
 }
+
+/** What a bounded token's `bounds` column holds, read as Hollware checks it. */
+export interface StoredTokenBounds {
+  readonly bounds: {
+    readonly collections: readonly string[] | null
+    readonly paths: readonly string[] | null
+    readonly changeset: string | null
+  }
+  readonly scopes: readonly unknown[]
+}
+
+const listed = (value: unknown): value is string[] | null =>
+  value === null ||
+  (Array.isArray(value) && value.length > 0 && value.every((one) => typeof one === 'string'))
+
+/**
+ * The bounds and scopes of a bounded token from its `bounds` column and its `kind`, or `null` when
+ * Hollware refuses the token for them: a read token, bounds not JSON, a list empty or not of
+ * strings, a ChangeSet not a string, no bound at all, or no list of scopes.
+ */
+export function parseTokenBounds(json: string, kind: string): StoredTokenBounds | null {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(json)
+  } catch {
+    return null
+  }
+  const { collections = null, paths = null, changeset = null, scopes } = Object(parsed)
+  if (!listed(collections) || !listed(paths) || !Array.isArray(scopes)) return null
+  if (changeset !== null && typeof changeset !== 'string') return null
+  if (kind === 'read' || (collections === null && paths === null && changeset === null)) return null
+  return { bounds: { collections, paths, changeset }, scopes }
+}

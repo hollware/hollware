@@ -170,31 +170,62 @@ describe("the admin's own routes", () => {
     )
   })
 
-  it('list as refused a bounded token whose bounds hold no scopes, as 2.5.0 stored them', async () => {
+  it.each([
+    ['bounds that are not JSON', 'blog'],
+    ['bounds that bound nothing', '{"collections":null,"scopes":["content:read"]}'],
+    ['an empty list of collections', '{"collections":[],"scopes":["content:read"]}'],
+    ['an empty list of paths', '{"paths":[],"scopes":["content:read"]}'],
+    ['a collection that is not text', '{"collections":["blog",1],"scopes":["content:read"]}'],
+    ['paths that are not a list', '{"paths":"guides","scopes":["content:read"]}'],
+    ['a ChangeSet that is not text', '{"changeset":1,"scopes":["content:read"]}'],
+    ['no scopes, as 2.5.0 stored them', '{"collections":["blog"],"paths":null,"changeset":null}'],
+    ['scopes that are not a list', '{"collections":["blog"],"scopes":"content:read"}'],
+  ])('list as refused, with no scopes, a token with %s', async (_, bounds) => {
     const worker = boot()
     const owner = await adminPerson(worker, 'owner')
-    const bounded = await seedToken(env.DB, SITE_KEY, {
-      userId: owner.userId,
-      bounds: '{"collections":["blog"],"paths":null,"changeset":null}',
-    })
+    const refused = await seedToken(env.DB, SITE_KEY, { userId: owner.userId })
     await env.DB.prepare(
-      `UPDATE tokens SET scopes = '["content:read","content:write"]', bounds = '{"collections":["blog"],"paths":null,"changeset":null}' WHERE id = ?1`,
+      `UPDATE tokens SET scopes = '["content:read","content:write"]', bounds = ?2 WHERE id = ?1`,
     )
-      .bind(bounded.tokenId)
+      .bind(refused.tokenId, bounds)
       .run()
-    const plain = await seedToken(env.DB, SITE_KEY, { userId: owner.userId })
 
     const listed = await (
       await call(worker, owner.access, '/v1/admin/tokens')
     ).json<{ tokens: Record<string, unknown>[] }>()
 
-    expect(listed.tokens.find((token) => token['id'] === bounded.tokenId)).toMatchObject({
+    expect(listed.tokens.find((token) => token['id'] === refused.tokenId)).toMatchObject({
       scopes: [],
       refused: true,
     })
-    expect(listed.tokens.find((token) => token['id'] === plain.tokenId)).toMatchObject({
+  })
+
+  it('list as refused a read token with bounds, and a bounded token by the scopes of its bounds', async () => {
+    const worker = boot()
+    const owner = await adminPerson(worker, 'owner')
+    const read = await seedToken(env.DB, SITE_KEY, {
+      userId: owner.userId,
+      read: true,
+      bounds: '{"paths":["guides"]}',
+    })
+    const bounded = await seedToken(env.DB, SITE_KEY, {
+      userId: owner.userId,
+      scopes: ['content:read', 'content:write'],
+      bounds: '{"collections":["blog"]}',
+    })
+    const plain = await seedToken(env.DB, SITE_KEY, { userId: owner.userId })
+
+    const listed = await (
+      await call(worker, owner.access, '/v1/admin/tokens')
+    ).json<{ tokens: Record<string, unknown>[] }>()
+    const of = (id: string) => listed.tokens.find((token) => token['id'] === id)
+
+    expect(of(read.tokenId)).toMatchObject({ scopes: [], refused: true })
+    expect(of(bounded.tokenId)).toMatchObject({
+      scopes: ['content:read', 'content:write'],
       refused: false,
     })
+    expect(of(plain.tokenId)).toMatchObject({ refused: false })
   })
 
   it('make a personal token that expires after 90 days when no days are given, one that never does when asked, a read token that never expires, and one with its days', async () => {

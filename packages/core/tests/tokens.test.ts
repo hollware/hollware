@@ -8,6 +8,7 @@ import {
   isPersonalToken,
   isPreviewTicket,
   isReadToken,
+  parseTokenBounds,
   PERSONAL_TOKEN_PREFIX,
   PERSONAL_TOKEN_TTL_DAYS,
   PREVIEW_TICKET_PREFIX,
@@ -99,5 +100,45 @@ describe('preview tickets', () => {
         `hw_pvt_${'0'.repeat(51)}i`,
       ].map(isPreviewTicket),
     ).toEqual([true, true, false, false, false])
+  })
+})
+
+describe('the stored bounds of a token', () => {
+  it('reads the bounds and scopes Hollware checks a bounded token with', () => {
+    expect(
+      parseTokenBounds(
+        '{"collections":["blog"],"paths":["guides/setup"],"changeset":"chs_01JAB3XQ8ZK4M6N2P5R7S9T0VW","scopes":["content:read","nope"]}',
+        'personal',
+      ),
+    ).toEqual({
+      bounds: {
+        collections: ['blog'],
+        paths: ['guides/setup'],
+        changeset: 'chs_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+      },
+      scopes: ['content:read', 'nope'],
+    })
+    expect(parseTokenBounds('{"paths":["guides"],"scopes":[]}', 'personal')).toEqual({
+      bounds: { collections: null, paths: ['guides'], changeset: null },
+      scopes: [],
+    })
+  })
+
+  it.each([
+    ['bounds that are not JSON', 'blog'],
+    ['bounds that bound nothing', '{"collections":null,"scopes":["content:read"]}'],
+    ['an empty list of collections', '{"collections":[],"scopes":["content:read"]}'],
+    ['an empty list of paths', '{"paths":[],"scopes":["content:read"]}'],
+    ['a collection that is not text', '{"collections":["blog",1],"scopes":["content:read"]}'],
+    ['paths that are not a list', '{"paths":"guides","scopes":["content:read"]}'],
+    ['a ChangeSet that is not text', '{"changeset":1,"scopes":["content:read"]}'],
+    ['no scopes, as 2.5.0 stored them', '{"collections":["blog"],"paths":null,"changeset":null}'],
+    ['scopes that are not a list', '{"collections":["blog"],"scopes":"content:read"}'],
+  ])('refuses %s', (_, bounds) => {
+    expect(parseTokenBounds(bounds, 'personal')).toBe(null)
+  })
+
+  it('refuses any bounds on a read token', () => {
+    expect(parseTokenBounds('{"paths":["guides"],"scopes":["content:read"]}', 'read')).toBe(null)
   })
 })

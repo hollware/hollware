@@ -52,8 +52,8 @@ function unrouted(name: string, given: unknown) {
   const { entry, entries = [], related = [], references = {} } = answer
   for (const one of [entry, ...entries, ...related, ...Object.values<object>(references).flat()])
     if (Object(one).path) one.path = null
-  for (const { entry, passage } of name === 'search' ? answer.results : []) {
-    if (entry.path) entry.path = null
+  for (const { entry, passage } of name === 'search' ? (answer.results ?? []) : []) {
+    if (entry?.path) entry.path = null
     if (passage) passage.url = null
   }
   return answer

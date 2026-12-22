@@ -23,8 +23,8 @@ export const SCOPES = [
 
 export type Scope = (typeof SCOPES)[number]
 
-/** Whether a string is one of the scopes. */
-export function isScope(value: string): value is Scope {
+/** Whether a value is one of the scopes. */
+export function isScope(value: unknown): value is Scope {
   return SCOPES.some((scope) => scope === value)
 }
 

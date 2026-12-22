@@ -1996,7 +1996,7 @@ export const es: Messages = {
     revoked: 'revocado',
     refused: 'rechazado',
     refusedNote:
-      'Hollware rechaza este token: la versión 2.5.0 lo creó sin sus permisos. Revócalo y crea uno nuevo.',
+      'Hollware rechaza este token: los límites que guarda están incompletos. Revócalo y crea uno nuevo.',
     revoke: 'Revocar',
     columns: {
       label: 'Etiqueta',

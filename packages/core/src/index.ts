@@ -338,8 +338,10 @@ export {
   isPersonalToken,
   isPreviewTicket,
   isReadToken,
+  parseTokenBounds,
   PERSONAL_TOKEN_TTL_DAYS,
   PREVIEW_TICKET_PREFIX,
+  type StoredTokenBounds,
 } from './tokens.ts'
 export {
   EVENT_ID_HEADER,

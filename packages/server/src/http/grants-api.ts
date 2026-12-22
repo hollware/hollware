@@ -128,9 +128,7 @@ export async function issueGrant(
   if (
     !Array.isArray(asked) ||
     asked.length === 0 ||
-    !asked.every(
-      (scope) => typeof scope === 'string' && isScope(scope) && GRANT_SCOPES.includes(scope),
-    )
+    !asked.every((scope) => isScope(scope) && GRANT_SCOPES.includes(scope))
   ) {
     return invalid(
       `A grant holds scopes among ${GRANT_SCOPES.join(', ')}.`,

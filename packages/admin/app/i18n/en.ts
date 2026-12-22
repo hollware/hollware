@@ -1951,7 +1951,7 @@ export const en = {
     revoked: 'revoked',
     refused: 'refused',
     refusedNote:
-      'Hollware refuses this token: 2.5.0 made it without its scopes. Revoke it and make a new one.',
+      'Hollware refuses this token: its stored bounds are incomplete. Revoke it and make a new one.',
     revoke: 'Revoke',
     columns: {
       label: 'Label',

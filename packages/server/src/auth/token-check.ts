@@ -20,15 +20,15 @@ export interface TokenCheckOptions {
   readonly contentOf: (site: string) => D1Like
 }
 
-export function parseTokenScopes(json: string): Scope[] {
+export function parseTokenScopes(json: string | readonly unknown[]): Scope[] {
   let parsed: unknown
   try {
-    parsed = JSON.parse(json)
+    parsed = typeof json === 'string' ? JSON.parse(json) : json
   } catch {
     return []
   }
   if (!Array.isArray(parsed)) return []
-  return parsed.filter((value): value is Scope => typeof value === 'string' && isScope(value))
+  return parsed.filter(isScope)
 }
 
 export function hasExpired(expiresAt: string | null, now: Date): boolean {
