@@ -9,6 +9,7 @@ import { lazyChunks as workerLazyChunks, previewChunks, readChunks } from '../sr
 
 interface Spec {
   readonly entry?: boolean
+  readonly external?: boolean
   readonly bytes?: number
   readonly imports?: readonly string[]
   readonly lazy?: readonly string[]
@@ -20,7 +21,7 @@ function graphOf(specs: Readonly<Record<string, Spec>>): ChunkGraph {
     modules.set(id, {
       id,
       isEntry: spec.entry === true,
-      code: 'x'.repeat(spec.bytes ?? 10),
+      code: spec.external === true ? null : 'x'.repeat(spec.bytes ?? 10),
       importedIds: spec.imports ?? [],
       dynamicallyImportedIds: spec.lazy ?? [],
       importers: Object.keys(specs).filter((other) => specs[other]?.imports?.includes(id)),
@@ -28,6 +29,10 @@ function graphOf(specs: Readonly<Record<string, Spec>>): ChunkGraph {
     })
   }
   return { getModuleInfo: (id) => modules.get(id) ?? null }
+}
+
+function freshEachCall(graph: ChunkGraph): () => ChunkGraph {
+  return () => ({ getModuleInfo: (id) => graph.getModuleInfo(id) })
 }
 
 function chunksOf(names: ReadonlyMap<string, string>): string[][] {
@@ -229,14 +234,90 @@ describe('lazyChunks', () => {
     ])
   })
 
-  it('starts over for another build', () => {
+  it('names the same chunks when rolldown hands it another context object on each call', () => {
+    const graph = graphOf(WIDE)
+    const shared = plan((group) => ids.map((id) => group.name(id, graph)))
+    const context = freshEachCall(graph)
+    expect(plan((group) => ids.map((id) => group.name(id, context())))).toEqual(shared)
+    expect(shared).toEqual([
+      null,
+      null,
+      'lazy-0',
+      'lazy-0',
+      'lazy-2',
+      'lazy-2',
+      'lazy-1',
+      'lazy-0',
+      null,
+      null,
+    ])
+  })
+
+  it('gives two graphs that do not reach each other distinct names, whatever the context objects', () => {
+    const two: Record<string, Spec> = {
+      main: { entry: true, lazy: ['a'] },
+      a: { bytes: 5_000 },
+      other: { entry: true, lazy: ['b'] },
+      b: { bytes: 5_000 },
+    }
+    const context = freshEachCall(graphOf(two))
+    const group = lazyChunks(options(1_000))
+    expect(['b', 'a', 'b', 'a'].map((id) => group.name(id, context()))).toEqual([
+      'lazy-0',
+      'lazy-1',
+      'lazy-0',
+      'lazy-1',
+    ])
+  })
+
+  it('plans a changed graph anew under names the earlier plan did not use, and keeps the plan of an unchanged one', () => {
     const group = lazyChunks(options(0))
-    const graph = graphOf(SITE)
-    expect(group.name('main', graph)).toBe(null)
-    expect(group.name('a', graph)).not.toBe(group.name('b', graph))
-    const other: Record<string, Spec> = { main: { entry: true, lazy: ['c'] }, c: {} }
-    expect(group.name('a', graphOf(other))).toBe(null)
-    expect(group.name('c', graphOf(other))).toBe('lazy-0')
+    expect(['main', 'a', 'b', 'shared'].map((id) => group.name(id, graphOf(SITE)))).toEqual([
+      null,
+      'lazy-0',
+      'lazy-1',
+      'lazy-2',
+    ])
+    expect(group.name('b', graphOf(SITE))).toBe('lazy-1')
+    const changed: Record<string, Spec> = { ...SITE, b: { imports: ['shared'], bytes: 20 } }
+    expect(['a', 'b', 'shared'].map((id) => group.name(id, graphOf(changed)))).toEqual([
+      'lazy-3',
+      'lazy-4',
+      'lazy-5',
+    ])
+  })
+
+  it('plans anew a graph that differs only in an entry, a static import, a dynamic import or which of the two an import is', () => {
+    const changes: Record<string, Spec>[] = [
+      { shared: { entry: true } },
+      { b: { imports: ['shared', 'boot'] } },
+      { b: { imports: ['shared'], lazy: ['a'] } },
+      { a: { imports: ['shared'], lazy: ['boot'] } },
+    ]
+    for (const change of changes) {
+      const group = lazyChunks(options(0))
+      expect(group.name('a', graphOf(SITE))).toBe('lazy-0')
+      expect(group.name('a', graphOf({ ...SITE, ...change }))).toBe('lazy-3')
+    }
+  })
+
+  it('leaves out the external modules rolldown never bundles, so they neither join two graphs nor make a chunk', () => {
+    const joined: Record<string, Spec> = {
+      main: { entry: true, lazy: ['a'] },
+      a: { imports: ['cloudflare:workers'] },
+      other: { entry: true, lazy: ['b'] },
+      b: { imports: ['cloudflare:workers'] },
+      'cloudflare:workers': { external: true },
+    }
+    const graph = graphOf(joined)
+    const group = lazyChunks(options(1_000))
+    expect(['a', 'b', 'cloudflare:workers'].map((id) => group.name(id, graph))).toEqual([
+      'lazy-0',
+      'lazy-1',
+      null,
+    ])
+    const names = planLazyChunks(['a'], graph, options(0))
+    expect([...names]).toEqual([['a', 'lazy-0']])
   })
 })
 
