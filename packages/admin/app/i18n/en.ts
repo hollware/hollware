@@ -1949,6 +1949,9 @@ export const en = {
     filter: 'Filter by label, person or scope',
     empty: 'No tokens yet.',
     revoked: 'revoked',
+    refused: 'refused',
+    refusedNote:
+      'Hollware refuses this token: 2.5.0 made it without its scopes. Revoke it and make a new one.',
     revoke: 'Revoke',
     columns: {
       label: 'Label',

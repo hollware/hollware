@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { chooseScope, grantedBy, scopeGroups, scopesFor, tokenRequest } from '../app/lib/tokens.ts'
+import {
+  chooseScope,
+  grantedBy,
+  scopeGroups,
+  scopesFor,
+  tokenRequest,
+  tokenState,
+} from '../app/lib/tokens.ts'
 
 const PERSONAL = {
   label: 'Agent',
@@ -171,5 +178,14 @@ describe('the end of a token', () => {
     })
     expect(tokenRequest({ ...PERSONAL, until: '2027-06-30', never: true }).expiresInDays).toBeNull()
     expect(tokenRequest({ ...PERSONAL, until: '30/06/2027' })).not.toHaveProperty('expiresAt')
+  })
+})
+
+describe('the state of a token in the list', () => {
+  it('shows as refused a token the server refuses, until it is revoked', () => {
+    expect(tokenState({ revokedAt: null, refused: true })).toBe('refused')
+    expect(tokenState({ revokedAt: '2026-12-01T00:00:00.000Z', refused: true })).toBe('revoked')
+    expect(tokenState({ revokedAt: null, refused: false })).toBe('live')
+    expect(tokenState({ revokedAt: null })).toBe('live')
   })
 })

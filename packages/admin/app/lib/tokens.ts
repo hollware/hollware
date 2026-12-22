@@ -69,6 +69,13 @@ export function grantedBy(chosen: readonly string[]): readonly string[] {
   return withImplied(chosen.filter(isScope))
 }
 
+export function tokenState(token: {
+  readonly revokedAt: string | null
+  readonly refused?: boolean
+}): 'revoked' | 'refused' | 'live' {
+  return token.revokedAt !== null ? 'revoked' : token.refused === true ? 'refused' : 'live'
+}
+
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
 export function tokenRequest(form: TokenForm): TokenRequest {

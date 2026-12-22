@@ -2,13 +2,19 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
-import { OPERATIONS } from '@hollware/core'
 import { describe, expect, it } from 'vite-plus/test'
 
 import { d1, d1Failed, fakeWrangler, type FakeWrangler } from './support/fake-wrangler.ts'
 import { run } from './support/io.ts'
 import { tempDirs, WRANGLER_JSONC } from './support/project.ts'
-import { missingScopes, scopesOfToken } from './support/server-2.4.1.ts'
+import {
+  missingScopes,
+  OPERATIONS_2_4_1,
+  PINNED_FROM,
+  RESOURCE_SCOPES_2_4_1,
+  scopesOfToken,
+  TOKEN_ROUTES_2_4_1,
+} from './support/server-2.4.1.ts'
 
 const temp = tempDirs()
 
@@ -195,31 +201,47 @@ describe('hollware token create', () => {
     expect(wrangler.calls).toEqual([])
   })
 
-  it.each<[string[], string, string[]]>([
-    [[], 'content:read content:write', ['create_draft', 'get_entry', 'search']],
-    [['--collections', 'blog'], '', []],
-    [['--paths', 'handbook', '--scopes', 'entries:write'], '', []],
-  ])(
-    'stores a token with the flags %j so that a Worker of 2.4.1, which reads no bounds, grants it %j',
-    async (flags, granted, reaches) => {
-      const wrangler = fakeWrangler(...createAnswers())
-      const project = setup(wrangler)
+  const underWorker241 = async (flags: readonly string[]) => {
+    const wrangler = fakeWrangler(...createAnswers())
+    const project = setup(wrangler)
+    const { code } = await project.run(['token', 'create', '--label', 'ci', ...flags])
+    const db = migrated()
+    db.exec(String(wrangler.calls[1]?.args[6]))
+    const scopes = scopesOfToken(db, HASH) ?? []
+    return {
+      code,
+      scopes,
+      operations: Object.entries(OPERATIONS_2_4_1)
+        .filter(([, required]) => missingScopes(scopes, required).length === 0)
+        .map(([name]) => name),
+      routes: TOKEN_ROUTES_2_4_1.filter(
+        ([, , resource]) => missingScopes(scopes, RESOURCE_SCOPES_2_4_1[resource]).length === 0,
+      ).map(([method, path]) => `${method} ${path}`),
+    }
+  }
 
-      const { code } = await project.run(['token', 'create', '--label', 'ci', ...flags])
-      const db = migrated()
-      db.exec(String(wrangler.calls[1]?.args[6]))
-      const scopes = scopesOfToken(db, HASH) ?? []
-      const allowed = OPERATIONS.filter(
-        (operation) => missingScopes(scopes, operation.scopes).length === 0,
-      ).map((operation) => operation.name)
-
-      expect(code).toBe(0)
-      expect(
-        scopes.filter((scope) => scope === 'content:read' || scope === 'content:write').join(' '),
-      ).toBe(granted)
-      expect(allowed.filter((name) => reaches.includes(name) || granted === '')).toEqual(reaches)
+  it.each([[['--collections', 'blog']], [['--paths', 'handbook', '--scopes', 'entries:write']]])(
+    `stores a token with the flags %j that a Worker of 2.4.1, which reads no bounds, refuses every operation and route, as pinned from ${PINNED_FROM}`,
+    async (flags) => {
+      expect(await underWorker241(flags)).toEqual({
+        code: 0,
+        scopes: [],
+        operations: [],
+        routes: [],
+      })
     },
   )
+
+  it('stores a token without bounds that a Worker of 2.4.1 serves its operations and every route of a token', async () => {
+    const served = await underWorker241([])
+
+    expect(served.code).toBe(0)
+    expect(served.operations).toEqual(
+      expect.arrayContaining(['create_draft', 'get_entry', 'search', 'update_draft']),
+    )
+    expect(served.operations).not.toContain('create_site')
+    expect(served.routes).toHaveLength(55)
+  })
 
   it('makes a token bounded to collections, paths of slugs and a ChangeSet, and stores its bounds', async () => {
     const wrangler = fakeWrangler(...createAnswers())

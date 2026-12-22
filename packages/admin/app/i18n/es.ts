@@ -1994,6 +1994,9 @@ export const es: Messages = {
     filter: 'Filtrar por etiqueta, persona o permiso',
     empty: 'Todavía no hay tokens.',
     revoked: 'revocado',
+    refused: 'rechazado',
+    refusedNote:
+      'Hollware rechaza este token: la versión 2.5.0 lo creó sin sus permisos. Revócalo y crea uno nuevo.',
     revoke: 'Revocar',
     columns: {
       label: 'Etiqueta',

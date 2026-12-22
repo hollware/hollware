@@ -380,6 +380,42 @@ describe('the answers a bounded token reads', () => {
     })
   })
 
+  it('keep a field named passage or path of the content as it is written', async () => {
+    const frontmatter = {
+      passage: { heading: 'Kept', url: 'https://example.com/kept/' },
+      path: '/kept/',
+      see: { ...entry('guides', 'handbook/b'), path: '/guides/handbook/b/' },
+    }
+    const routed = {
+      ...entry('guides', 'handbook/a'),
+      path: '/guides/handbook/a/',
+      frontmatter,
+    }
+    const hidden = { ...routed, path: null }
+    const read = (name: string, answer: object) =>
+      admit(name, { collection: 'guides' }, context, BOUNDS, async () => structuredClone(answer))
+
+    const found = await read('search', {
+      outcome: 'ok',
+      results: [{ entry: routed, passage: { heading: 'A', text: 'Plan.', url: null } }],
+    })
+    const got = await read('get_entry', {
+      outcome: 'found',
+      entry: { ...routed, verdict: { ok: true, errors: [], warnings: [] }, lastPublication: null },
+      document: { passage: { url: 'https://example.com/doc/' }, path: '/doc/' },
+    })
+
+    expect(found).toEqual({
+      outcome: 'ok',
+      results: [{ entry: hidden, passage: { heading: 'A', text: 'Plan.', url: null } }],
+    })
+    expect(got).toEqual({
+      outcome: 'found',
+      entry: { ...hidden, verdict: { ok: true, errors: [], warnings: [] }, lastPublication: null },
+      document: { passage: { url: 'https://example.com/doc/' }, path: '/doc/' },
+    })
+  })
+
   it('hand list_entries only the cursors they sealed and seal every cursor they answer', async () => {
     const asked: unknown[] = []
     const list = (input: object, given: OperationContext = context) =>

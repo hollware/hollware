@@ -131,11 +131,12 @@ function refused(message: string, fix: string, status: 400 | 403 | 404 | 409 = 4
   return json({ code: REFUSAL_CODES[status], message, fix }, status)
 }
 
-function boundScopes(bounds: string): string {
+function boundScopes(bounds: string): string | null {
   try {
-    return JSON.stringify(Reflect.get(Object(JSON.parse(bounds)), 'scopes') ?? [])
+    const scopes: unknown = Reflect.get(Object(JSON.parse(bounds)), 'scopes')
+    return Array.isArray(scopes) ? JSON.stringify(scopes) : null
   } catch {
-    return '[]'
+    return null
   }
 }
 
@@ -552,10 +553,10 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
         .where(eq(tokens.siteId, person.site))
         .orderBy(desc(tokens.createdAt), desc(tokens.id))
       return json({
-        tokens: rows.map(({ bounds, ...row }) => ({
-          ...row,
-          scopes: parseScopes(bounds === null ? row.scopes : boundScopes(bounds)),
-        })),
+        tokens: rows.map(({ bounds, ...row }) => {
+          const scopes = bounds === null ? row.scopes : boundScopes(bounds)
+          return { ...row, scopes: parseScopes(scopes ?? '[]'), refused: scopes === null }
+        }),
       })
     }),
   )
