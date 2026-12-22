@@ -3,7 +3,7 @@ import { env } from 'cloudflare:workers'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { seedToken } from '../auth/support.ts'
-import { routed } from '../support/store.ts'
+import { routed, siteSql } from '../support/store.ts'
 import { boot, NOW, PUBLIC_URL, restoreLogs, SITE_KEY } from './support.ts'
 
 const db = routed(env.DB, SITE_KEY)
@@ -59,6 +59,65 @@ async function uploads(site: string): Promise<number> {
     .first<{ n: number }>()
   return row?.n ?? 0
 }
+
+describe('PUT /v1/assets while a site and its store do not match', () => {
+  it('answers what to do, records the refusal and cancels the file it does not read', async () => {
+    const writer = await seedToken(db, SITE_KEY, { expiresAt: LATER })
+    const worker = boot({ bindings: { MEDIA: env.MEDIA } })
+    await worker.ready()
+    const store = siteSql(SITE_KEY)
+    const held = await store
+      .prepare('SELECT created_at FROM sites WHERE id = ?1')
+      .bind(SITE_KEY)
+      .first<{ created_at: string }>()
+    const restore = store
+      .prepare('UPDATE sites SET created_at = ?1 WHERE id = ?2')
+      .bind(held?.created_at, SITE_KEY)
+    await store
+      .prepare('UPDATE sites SET created_at = ?1 WHERE id = ?2')
+      .bind('2000-01-01T00:00:00.000Z', SITE_KEY)
+      .run()
+    const cancelled: string[] = []
+    const file = new ReadableStream<Uint8Array>({
+      pull: (controller) => {
+        controller.enqueue(new Uint8Array(4))
+      },
+      cancel: () => {
+        cancelled.push('file')
+      },
+    })
+    try {
+      const response = await worker.sendRequest(
+        new Request(new URL('/v1/assets?filename=a.png&alt=A', PUBLIC_URL), {
+          method: 'PUT',
+          body: file,
+          headers: { 'content-length': '4' },
+        }),
+        { token: writer.token },
+      )
+      const recorded = await env.DB.prepare(
+        "SELECT action, outcome, error_code FROM audit_log WHERE site_id = ?1 AND error_code = 'unavailable'",
+      )
+        .bind(SITE_KEY)
+        .all()
+
+      expect([response.status, await response.json()]).toEqual([
+        503,
+        {
+          code: 'unavailable',
+          message: 'The site and its content do not match.',
+          fix: 'Restore the matching site and content together.',
+        },
+      ])
+      expect([recorded.results, cancelled]).toEqual([
+        [{ action: 'upload_asset', outcome: 'failed', error_code: 'unavailable' }],
+        ['file'],
+      ])
+    } finally {
+      await restore.run()
+    }
+  })
+})
 
 describe('an upload in parts', () => {
   it('streams each part to R2, and the asset it completes is the whole file', async () => {

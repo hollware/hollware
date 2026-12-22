@@ -88,17 +88,22 @@ export function installAssetUpload(app: Hono<GatewayEnv>, options: AssetUploadOp
         await audited(null, { errorCode: 'insufficient_scope' })
         return insufficientScope(uploadAssetSpec.scopes, options.metadataUrl(c))
       }
-      const context: OperationContext = {
-        ...(await options.context(c, site, requestId)),
-        principal,
-        view: 'head',
-        client: CLIENT,
-        requestId,
-      }
       try {
+        const context: OperationContext = {
+          ...(await options.context(c, site, requestId)),
+          principal,
+          view: 'head',
+          client: CLIENT,
+          requestId,
+        }
         return await proceed({ site, context, audited })
       } catch (error) {
+        const body = c.req.raw.body
+        if (body !== null && !body.locked) await body.cancel()
         await audited(null, { errorCode: error instanceof HollwareError ? error.code : 'internal' })
+        if (error instanceof HollwareError && error.code === 'unavailable') {
+          return problem(503, error.code, error.message, error.fix)
+        }
         options.log({
           kind: 'request_error',
           requestId,

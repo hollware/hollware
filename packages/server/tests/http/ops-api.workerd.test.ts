@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { seedToken } from '../auth/support.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { CANNED, INPUTS } from '../mcp/support.ts'
-import { routed } from '../support/store.ts'
+import { routed, siteSql } from '../support/store.ts'
 import { boot, onlyCall, restoreLogs, SITE_KEY, wire } from './support.ts'
 
 afterEach(() => {
@@ -149,6 +149,50 @@ describe('POST /v1/ops/{name}', () => {
       status,
       code,
     ])
+  })
+
+  it('answers 503 with a retry, and records the refusal, while the site and its store do not match', async () => {
+    const seeded = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
+    const worker = boot()
+    await worker.ready()
+    const store = siteSql(SITE_KEY)
+    const held = await store
+      .prepare('SELECT created_at FROM sites WHERE id = ?1')
+      .bind(SITE_KEY)
+      .first<{ created_at: string }>()
+    const restore = store
+      .prepare('UPDATE sites SET created_at = ?1 WHERE id = ?2')
+      .bind(held?.created_at, SITE_KEY)
+    await store
+      .prepare('UPDATE sites SET created_at = ?1 WHERE id = ?2')
+      .bind('2000-01-01T00:00:00.000Z', SITE_KEY)
+      .run()
+    try {
+      const response = await post(worker, 'publish', INPUTS.publish, seeded.token)
+      const recorded = await env.DB.prepare(
+        "SELECT action, outcome, error_code FROM audit_log WHERE site_id = ?1 AND error_code = 'unavailable'",
+      )
+        .bind(SITE_KEY)
+        .all()
+
+      expect([response.status, response.headers.get('retry-after'), await response.json()]).toEqual(
+        [
+          503,
+          '60',
+          {
+            code: 'unavailable',
+            message: 'The site and its content do not match.',
+            fix: 'Restore the matching site and content together.',
+          },
+        ],
+      )
+      expect([recorded.results, worker.seen]).toEqual([
+        [{ action: 'publish', outcome: 'failed', error_code: 'unavailable' }],
+        [],
+      ])
+    } finally {
+      await restore.run()
+    }
   })
 
   it('answers a retry with the key of a change from its receipt, and 409 conflict when the input is another', async () => {
