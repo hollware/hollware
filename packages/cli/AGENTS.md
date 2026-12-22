@@ -11,9 +11,10 @@
   with the command on stderr and return 1. Let bugs escape except in import and export,
   which use withoutToken while holding credentials.
 
-- `hollware/vite` is the Vite plugin `hollwareChunks()`: one plan per environment, reset at each
-  `buildStart`, never keyed by rolldown's context objects, and module keys from the root Vite
-  resolved. See `tests/vite.test.ts`.
+- `hollware/vite` is the Vite plugin `hollwareChunks()`: by default only the Cloudflare plugin's
+  Worker (refuse several, `environments` names them), one output, one plan per environment, reset at
+  each `buildStart`, never keyed by rolldown's context objects, and module keys from the real path of
+  the Vite root. See `tests/vite.test.ts`.
 
 ## Database and deployment
 

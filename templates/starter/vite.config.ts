@@ -8,6 +8,7 @@ const LOCAL_URL = 'http://localhost:5199'
 const LOCAL_SECRET = 'hollware-local-development-only-not-a-secret'
 
 export default defineConfig(({ command }) => ({
+  root: import.meta.dirname,
   plugins: [
     cloudflare({
       config:

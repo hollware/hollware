@@ -5,6 +5,7 @@ import { hollwareChunks } from 'hollware/vite'
 import { defineConfig } from 'vite-plus'
 
 export default defineConfig({
+  root: import.meta.dirname,
   plugins: [cloudflare(), hollwareChunks()],
   publicDir: adminAssets(),
   resolve: {

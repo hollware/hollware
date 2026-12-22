@@ -26,6 +26,8 @@ const wrangler = (alias = ALIAS) =>
 const check = (input: { playground: TextFile; starter: TextFile; conformance?: TextFile }) =>
   checkWorkerBuild({ conformance: wrangler(), ...input })
 
+const ROOT = '  root: import.meta.dirname,\n'
+
 const IMPORT = "import { hollwareChunks } from 'hollware/vite'\n"
 const PLUGINS = '  plugins: [cloudflare(), hollwareChunks()],\n'
 
@@ -38,7 +40,7 @@ const config = (
 ) =>
   file(
     path,
-    `${imports}export default defineConfig({\n${plugins}${resolve}  build: {\n${build}\n  },\n})\n`,
+    `${imports}export default defineConfig({\n${ROOT}${plugins}${resolve}  build: {\n${build}\n  },\n})\n`,
   )
 
 const STARTUP = String.raw`    minify: true,
@@ -295,6 +297,30 @@ describe('worker build', () => {
             conformance: wrangler(alias),
           }).map(({ rule, file }) => [rule, file]),
         ).toEqual([['worker-build/conformance-as-deployed', 'w/wrangler.jsonc']])
+      }
+    })
+
+    it('reports a project whose Vite root is not its own directory', () => {
+      for (const root of [
+        '',
+        "  root: '.',\n",
+        '  root: process.cwd(),\n',
+        '  root: import.meta.dirname + "/src",\n',
+      ]) {
+        const elsewhere = (path: string) =>
+          file(path, config(path, STARTUP).text.replace(ROOT, root))
+        expect(
+          check({
+            playground: elsewhere('p/vite.config.ts'),
+            starter: config('s/vite.config.ts', STARTUP),
+          }).map(({ rule, file }) => [rule, file]),
+        ).toEqual([['worker-build/project-root', 'p/vite.config.ts']])
+        expect(
+          check({
+            playground: config('p/vite.config.ts', STARTUP),
+            starter: elsewhere('s/vite.config.ts'),
+          }).map(({ rule, file }) => [rule, file]),
+        ).toEqual([['worker-build/project-root', 's/vite.config.ts']])
       }
     })
 

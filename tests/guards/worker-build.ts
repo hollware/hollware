@@ -12,6 +12,7 @@ import type { TextFile, Violation } from './types.ts'
 const STARTUP_GROUP = { name: 'startup', tags: ['$initial'] }
 const CHUNKS_PLUGIN = 'hollwareChunks'
 const CHUNK_NAMES = '[hash].js'
+const PROJECT_ROOT = 'import.meta.dirname'
 const ONE_JSON_SCHEMA =
   "{alias:{'@modelcontextprotocol/server/_shims':fileURLToPath(import.meta.resolve('@hollware/server/mcp-shims'))}}"
 
@@ -100,6 +101,15 @@ export function checkWorkerBuild(input: {
       file: starter.path,
       message: `Give the starter the \`build\`, the \`resolve\` and the \`hollwareChunks()\` plugin of ${playground.path}: budgets.json measures the playground, and a project deploys what the starter builds.`,
     })
+  }
+  for (const project of [playground, starter]) {
+    if (compact(defaultConfigSource(project.path, project.text, 'root')) !== PROJECT_ROOT) {
+      violations.push({
+        rule: 'worker-build/project-root',
+        file: project.path,
+        message: `Give the Worker \`root: ${PROJECT_ROOT}\`: hollwareChunks() names the lazy chunks by the path of each module from the Vite root, which is otherwise the directory Vite runs in, so a build run from another directory, as with \`vp build -c <project>/vite.config.ts\`, would name them otherwise.`,
+      })
+    }
   }
   const wrangler = parseJsonc(conformance.text)
   if (!isDeepStrictEqual(wrangler.ok ? recordAt(wrangler.value, 'alias') : undefined, SHIMS)) {

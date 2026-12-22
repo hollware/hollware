@@ -1,4 +1,17 @@
-import { describe, expect, it } from 'vite-plus/test'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { build } from 'vite-plus'
+import { afterAll, describe, expect, it } from 'vite-plus/test'
 import {
   chunkPlanner,
   stableKey,
@@ -592,68 +605,168 @@ function installed(
   return { groups: records, lazy }
 }
 
-const start = (plugin: HollwareChunksPlugin, name: string, root: string) =>
+const BASE = realpathSync(mkdtempSync(join(tmpdir(), 'hollware-chunks-')))
+
+afterAll(() => {
+  rmSync(BASE, { recursive: true, force: true })
+})
+
+const at = (path: string): string => `${BASE}${path}`
+
+const start = (plugin: HollwareChunksPlugin, name: string, root: string) => {
+  mkdirSync(root, { recursive: true })
   plugin.buildStart.call({ environment: { name, config: { root } } })
+}
+
+const WORKER: Parameters<HollwareChunksPlugin['config']['handler']>[0]['environments'] = {
+  worker: { build: { rolldownOptions: { input: { index: 'virtual:cloudflare/worker-entry' } } } },
+}
 
 describe('hollwareChunks of hollware/vite', () => {
-  it('appends the read, preview and lazy groups to each server environment, and only to those', () => {
+  it('appends the read, preview and lazy groups to the Worker of the Cloudflare plugin, and to no other environment by default', () => {
     const plugin = hollwareChunks()
-    expect([plugin.name, plugin.apply]).toEqual(['hollware:chunks', 'build'])
+    expect([plugin.name, plugin.apply, plugin.config.order]).toEqual([
+      'hollware:chunks',
+      'build',
+      'post',
+    ])
+    plugin.config.handler({ environments: { ...WORKER, ssr: {}, client: {} } })
     const { groups } = installed(plugin, 'worker', {
       build: { rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'startup' }] } } } },
     })
     expect(groups.map((group) => group.name)).toEqual(['read', 'preview', expect.any(Function)])
-    expect(installed(plugin, 'ssr', { consumer: 'server' }).groups).toHaveLength(3)
     for (const [name, config] of [
+      ['ssr', { consumer: 'server' as const }],
       ['client', {}],
       ['worker', { consumer: 'client' as const }],
       ['worker', { build: { rolldownOptions: { output: { codeSplitting: false } } } }],
     ] as const) {
       expect(plugin.configEnvironment(name, config)).toBe(undefined)
     }
+    const plain = hollwareChunks()
+    plain.config.handler({ environments: { ssr: {} } })
+    expect(plain.configEnvironment('ssr', {})).toBe(undefined)
+    expect(plain.configEnvironment('worker', {})).toBe(undefined)
   })
 
-  it('refuses an environment that already names a read, preview or lazy group', () => {
+  it('refuses to choose among several Workers, and groups exactly the environments it is given', () => {
+    const workers = {
+      ...WORKER,
+      auxiliary: {
+        build: { rolldownOptions: { input: { index: 'virtual:cloudflare/worker-entry' } } },
+      },
+    }
+    expect(() => hollwareChunks().config.handler({ environments: workers })).toThrow(
+      "hollwareChunks() groups one Worker by default, and this build has worker, auxiliary: name the Hollware Worker's environment with hollwareChunks({ environments: ['<name>'] }).",
+    )
+    const plugin = hollwareChunks({ environments: ['auxiliary', 'ssr'] })
+    plugin.config.handler({ environments: { ...workers, ssr: {} } })
+    expect(plugin.configEnvironment('worker', {})).toBe(undefined)
+    expect(installed(plugin, 'auxiliary').groups).toHaveLength(3)
+    expect(installed(plugin, 'ssr').groups).toHaveLength(3)
+    plugin.configResolved({ environments: { client: {}, ssr: {}, worker: {}, auxiliary: {} } })
+    expect(() =>
+      plugin.configResolved({ environments: { client: {}, ssr: {}, worker: {} } }),
+    ).toThrow(
+      'hollwareChunks() was given the environments auxiliary, which this build does not have: name environments of client, ssr, worker.',
+    )
+  })
+
+  it('refuses an environment that already names a read, preview or lazy group, or has several outputs', () => {
     for (const name of ['read', 'preview', 'lazy']) {
       expect(() =>
-        hollwareChunks().configEnvironment('worker', {
+        hollwareChunks({ environments: ['worker'] }).configEnvironment('worker', {
           build: { rolldownOptions: { output: { codeSplitting: { groups: [{ name }] } } } },
         }),
       ).toThrow(
         `hollwareChunks() adds the group ${name} of the environment worker itself: remove it from build.rolldownOptions.output.codeSplitting.groups.`,
       )
     }
+    expect(() =>
+      hollwareChunks({ environments: ['worker'] }).configEnvironment('worker', {
+        build: { rolldownOptions: { output: [{ format: 'es' }, { format: 'cjs' }] } },
+      }),
+    ).toThrow(
+      'hollwareChunks() groups the chunks of a single output, and the environment worker has 2 in build.rolldownOptions.output: give it one output object.',
+    )
   })
 
   it('starts each build of an environment with no plan, keyed from the root Vite resolved', () => {
-    const plugin = hollwareChunks({ mergeBytes: 0 })
+    const plugin = hollwareChunks({ mergeBytes: 0, environments: ['worker', 'one', 'two'] })
     const { lazy } = installed(plugin, 'worker')
-    const first: Record<string, Spec> = { '/repo/main.ts': { entry: true, lazy: ['/repo/s.ts'] } }
-    first['/repo/s.ts'] = {}
+    const first: Record<string, Spec> = {
+      [at('/repo/main.ts')]: { entry: true, lazy: [at('/repo/s.ts')] },
+    }
+    first[at('/repo/s.ts')] = {}
     const second: Record<string, Spec> = {
-      '/repo/main.ts': { entry: true, lazy: ['/repo/s.ts', '/repo/n.ts'] },
-      '/repo/s.ts': { imports: ['/repo/n.ts'] },
-      '/repo/n.ts': { imports: ['/repo/s.ts'] },
+      [at('/repo/main.ts')]: { entry: true, lazy: [at('/repo/s.ts'), at('/repo/n.ts')] },
+      [at('/repo/s.ts')]: { imports: [at('/repo/n.ts')] },
+      [at('/repo/n.ts')]: { imports: [at('/repo/s.ts')] },
     }
     let current = graphOf(first)
     const reused: ChunkGraph = { getModuleInfo: (id) => current.getModuleInfo(id) }
-    expect(() => lazy.name('/repo/s.ts', reused)).toThrow('before the build started')
-    start(plugin, 'worker', '/repo')
-    const once = lazy.name('/repo/s.ts', reused)
+    expect(() => lazy.name(at('/repo/s.ts'), reused)).toThrow('before the build started')
+    start(plugin, 'worker', at('/repo'))
+    const once = lazy.name(at('/repo/s.ts'), reused)
     current = graphOf(second)
-    start(plugin, 'worker', '/repo')
-    expect([lazy.name('/repo/s.ts', reused), lazy.name('/repo/n.ts', reused)]).toEqual([
+    start(plugin, 'worker', at('/repo'))
+    expect([lazy.name(at('/repo/s.ts'), reused), lazy.name(at('/repo/n.ts'), reused)]).toEqual([
       NAME.rebuilt,
       NAME.rebuilt,
     ])
     expect(once).toBe(NAME.built)
-    start(plugin, 'worker', '/elsewhere/repo')
-    expect(lazy.name('/repo/s.ts', reused)).toBe(NAME.moved)
-    expect(installed(plugin, 'worker').lazy.name('/repo/n.ts', reused)).toBe(NAME.moved)
+    start(plugin, 'worker', at('/elsewhere/repo'))
+    expect(lazy.name(at('/repo/s.ts'), reused)).toBe(NAME.moved)
+    expect(installed(plugin, 'worker').lazy.name(at('/repo/n.ts'), reused)).toBe(NAME.moved)
+  })
+
+  it('keys modules from the real path of the root, so a root reached through a symbolic link names chunks alike', () => {
+    const real = at('/real/site')
+    mkdirSync(real, { recursive: true })
+    symlinkSync(real, at('/link'))
+    const site: Record<string, Spec> = {
+      [`${real}/main.ts`]: { entry: true, lazy: [`${real}/a.ts`, `${real}/b.ts`] },
+      [`${real}/a.ts`]: {},
+      [`${real}/b.ts`]: {},
+    }
+    const names = (root: string) => {
+      const plugin = hollwareChunks({ mergeBytes: 0, environments: ['worker'] })
+      const { lazy } = installed(plugin, 'worker')
+      start(plugin, 'worker', root)
+      const graph = graphOf(site)
+      return [`${real}/a.ts`, `${real}/b.ts`].map((id) => lazy.name(id, graph))
+    }
+    expect(names(at('/link'))).toEqual(names(real))
+    expect(names(real)).toEqual(['lazy-0-90881fc49f3d6b90', 'lazy-1-90881fc49f3d6b90'])
+  })
+
+  it('builds the same files from a project reached through a symbolic link, run from another directory', async () => {
+    const project = at('/project')
+    mkdirSync(project, { recursive: true })
+    symlinkSync(project, at('/linked'))
+    const plugin = fileURLToPath(new URL('../src/vite.ts', import.meta.url))
+    writeFileSync(
+      join(project, 'vite.config.ts'),
+      `import { hollwareChunks } from ${JSON.stringify(plugin)}\nexport default {\n  root: import.meta.dirname,\n  logLevel: 'silent',\n  plugins: [hollwareChunks({ environments: ['ssr'], mergeBytes: 0 })],\n  build: { ssr: 'main.ts', outDir: 'dist', emptyOutDir: true, rolldownOptions: { output: { chunkFileNames: '[name].js' } } },\n}\n`,
+    )
+    writeFileSync(
+      join(project, 'main.ts'),
+      "export const load = () => [import('./a.ts'), import('./b.ts')]\n",
+    )
+    writeFileSync(join(project, 'a.ts'), "export const a = 'a'\n")
+    writeFileSync(join(project, 'b.ts'), "export const b = 'b'\n")
+    const files = async (directory: string) => {
+      await build({ configFile: join(directory, 'vite.config.ts') })
+      return readdirSync(join(project, 'dist')).sort()
+    }
+    expect(process.cwd()).not.toBe(project)
+    const direct = await files(project)
+    expect(await files(at('/linked'))).toEqual(direct)
+    expect(direct).toEqual(['lazy-0-90881fc49f3d6b90.js', 'lazy-1-90881fc49f3d6b90.js', 'main.mjs'])
   })
 
   it('plans two environments apart, each from its own build', () => {
-    const plugin = hollwareChunks({ mergeBytes: 0 })
+    const plugin = hollwareChunks({ mergeBytes: 0, environments: ['worker', 'one', 'two'] })
     const browser = installed(plugin, 'one').lazy
     const server = installed(plugin, 'two').lazy
     const client: Record<string, Spec> = {
@@ -667,8 +780,8 @@ describe('hollwareChunks of hollware/vite', () => {
       common: { imports: ['x'] },
       x: {},
     }
-    start(plugin, 'one', '/repo')
-    start(plugin, 'two', '/repo')
+    start(plugin, 'one', at('/repo'))
+    start(plugin, 'two', at('/repo'))
     const graphs = { one: graphOf(client), two: graphOf(worker) }
     const named = { one: new Map<string, string>(), two: new Map<string, string>() }
     for (const [environment, id] of [
@@ -684,12 +797,12 @@ describe('hollwareChunks of hollware/vite', () => {
     }
     expect(chunksOf(named.one)).toEqual([['common'], ['x'], ['y']])
     expect(chunksOf(named.two)).toEqual([['common', 'x']])
-    start(plugin, 'one', '/repo')
+    start(plugin, 'one', at('/repo'))
     expect(server.name('x', graphs.two)).toBe(named.two.get('x'))
   })
 
   it('leaves to the read and preview groups exactly what they take', () => {
-    const plugin = hollwareChunks({ mergeBytes: 0 })
+    const plugin = hollwareChunks({ mergeBytes: 0, environments: ['worker', 'one', 'two'] })
     const { groups, lazy } = installed(plugin, 'worker')
     const [read, preview] = groups
     const take = (test: unknown, id: string) =>
@@ -705,7 +818,7 @@ describe('hollwareChunks of hollware/vite', () => {
     expect(ids.map((id) => take(preview?.test, id))).toEqual([false, false, false, true, false])
     const site: Record<string, Spec> = { main: { entry: true, lazy: ids } }
     for (const id of ids) site[id] = {}
-    start(plugin, 'worker', '/repo')
+    start(plugin, 'worker', at('/repo'))
     const graph = graphOf(site)
     expect(ids.map((id) => lazy.name(id, graph) === null)).toEqual(
       ids.map((id) => take(read?.test, id) || take(preview?.test, id)),
@@ -722,9 +835,9 @@ describe('hollwareChunks of hollware/vite', () => {
         '/src/ops/search.ts': {},
         '/src/ops/candidate.ts': {},
       }
-      const plugin = hollwareChunks(options)
+      const plugin = hollwareChunks({ ...options, environments: ['worker'] })
       const { lazy } = installed(plugin, 'worker')
-      start(plugin, 'worker', '/repo')
+      start(plugin, 'worker', at('/repo'))
       const graph = graphOf(site)
       return Object.keys(site).map((id) => lazy.name(id, graph))
     }
