@@ -1,6 +1,14 @@
 # create-hollware
 
+## 2.5.1
+
+Upgrading from 2.4.1, the last published release: 2.5.1 also ships everything in the 2.5.0 section of this package's CHANGELOG.md, which was never published on its own (signing out everywhere from the admin, bounded tokens, and the `hollware/vite` plugin).
+
+No changes in this release.
+
 ## 2.5.0
+
+Not published to npm; its changes ship in 2.5.1.
 
 No changes in this release.
 
