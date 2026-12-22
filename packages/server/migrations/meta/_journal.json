@@ -512,6 +512,27 @@
       "when": 1797656537944,
       "tag": "0072_grant_cleanups_rejoin",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "6",
+      "when": 1797816281215,
+      "tag": "0073_admin_sign_out",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "6",
+      "when": 1797820535970,
+      "tag": "0074_pending_admin_origins",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "6",
+      "when": 1797902936845,
+      "tag": "0075_token_bounds",
+      "breakpoints": true
     }
   ]
 }

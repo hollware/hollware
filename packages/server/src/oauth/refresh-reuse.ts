@@ -89,6 +89,6 @@ export function spentAnswer(): Response {
 
 export function closedAnswer(): Response {
   return revoked(
-    'The sign-in that connected this app was closed when the person proved their address. Connect the app again.',
+    'The sign-in that connected this app was closed when the person proved their address or signed out everywhere. Connect the app again.',
   )
 }

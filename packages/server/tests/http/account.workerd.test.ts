@@ -1,9 +1,15 @@
-import { defineConfig, FORMER_PERSON } from '@hollware/core'
+import { defineConfig, FORMER_PERSON, HollwareError } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vitest'
 
 import { connect } from '../../src/db/d1.ts'
-import { addPasskey, createSession } from '../../src/identity/store.ts'
+import {
+  addPasskey,
+  createSession,
+  findSession,
+  signOutEverywhere,
+} from '../../src/identity/store.ts'
+import { adminClientIds, isPending, rememberClients } from '../../src/oauth/admin.ts'
 import { stepGrantCleanups } from '../../src/oauth/grants.ts'
 import { createOAuth } from '../../src/oauth/server.ts'
 import { siteDb } from '../../src/site/content.ts'
@@ -34,19 +40,17 @@ async function pkce() {
 
 const SIGNED_IN = new Date(Date.parse(NOW) - 60_000)
 
-async function sessionOf(userId: string): Promise<string> {
+async function sessionOf(userId: string, at = SIGNED_IN): Promise<string> {
   const session = await createSession(connect(env.DB), {
     userId,
-    now: SIGNED_IN,
+    now: at,
     hours: 12,
     method: 'passkey',
   })
   return `hollware_session=${session.secret}`
 }
 
-async function person(worker: Booted) {
-  const { userId } = await seedToken(env.DB, SITE_KEY, { role: 'owner' })
-  const cookie = await sessionOf(userId)
+async function signInAdmin(worker: Booted, cookie: string) {
   const admin = await (
     await worker.send('/admin/config.json')
   ).json<{ clientId: string; redirectUri: string; resource: string; scope: string }>()
@@ -75,8 +79,17 @@ async function person(worker: Booted) {
       resource: admin.resource,
     }).toString(),
   })
-  const access = (await tokens.json<{ access_token: string }>()).access_token
-  return { userId, cookie, access, adminClient: admin.clientId }
+  const { access_token: access, refresh_token: refresh } = await tokens.json<{
+    access_token: string
+    refresh_token: string
+  }>()
+  return { access, refresh, adminClient: admin.clientId, resource: admin.resource }
+}
+
+async function person(worker: Booted) {
+  const { userId } = await seedToken(env.DB, SITE_KEY, { role: 'owner' })
+  const cookie = await sessionOf(userId)
+  return { userId, cookie, ...(await signInAdmin(worker, cookie)) }
 }
 
 async function connectApp(worker: Booted, cookie: string, name: string) {
@@ -139,18 +152,31 @@ async function mcpStatus(worker: Booted, token: string): Promise<number> {
     .status
 }
 
-async function refreshStatus(worker: Booted, clientId: string, refresh: string): Promise<number> {
-  const response = await worker.send('/oauth/token', {
+async function refreshStatus(
+  worker: Booted,
+  clientId: string,
+  refresh: string,
+  resource = MCP,
+): Promise<number> {
+  return (await refreshWith(worker, clientId, refresh, resource)).status
+}
+
+async function refreshWith(
+  worker: Booted,
+  clientId: string,
+  refresh: string,
+  resource = MCP,
+): Promise<Response> {
+  return await worker.send('/oauth/token', {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       grant_type: 'refresh_token',
       refresh_token: refresh,
       client_id: clientId,
-      resource: MCP,
+      resource,
     }).toString(),
   })
-  return response.status
 }
 
 async function passkey(userId: string, label: string, createdAt: string): Promise<string> {
@@ -222,7 +248,7 @@ async function auditOf(userId: string, action: string) {
 
 const pending = async () =>
   (await env.DB.prepare(
-    `SELECT (SELECT count(*) FROM grant_cleanups)
+    `SELECT (SELECT count(*) FROM grant_cleanups) + (SELECT count(*) FROM admin_sign_outs)
       + (SELECT count(*) FROM grant_drains WHERE pass <> 2 OR cursor IS NOT NULL) AS n`,
   ).first<number>('n')) ?? -1
 
@@ -240,6 +266,19 @@ const fresh = async () => {
   await drain()
   await env.DB.prepare('DELETE FROM grant_drains').run()
 }
+
+const unreadable = (kv: KVNamespace): KVNamespace =>
+  new Proxy(kv, {
+    get(target, name) {
+      if (name === 'get')
+        return (key: string, ...args: unknown[]) =>
+          key.startsWith('hollware:admin-client:')
+            ? Promise.reject(new Error('KV unavailable'))
+            : Reflect.apply(target.get.bind(target), target, [key, ...args])
+      const value: unknown = Reflect.get(target, name)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
 
 const listed = () =>
   env.DB.prepare('INSERT OR IGNORE INTO sites (id, created_at, updated_at) VALUES (?1, ?2, ?2)')
@@ -535,7 +574,7 @@ describe('the apps a person connected', () => {
       {
         error: 'invalid_grant',
         error_description:
-          'The sign-in that connected this app was closed when the person proved their address. Connect the app again.',
+          'The sign-in that connected this app was closed when the person proved their address or signed out everywhere. Connect the app again.',
       },
     ])
   })
@@ -595,27 +634,792 @@ describe("a person's sessions", () => {
     const elsewhere = await sessionOf(me.userId)
     const app = await connectApp(worker, me.cookie, 'Writing agent')
     const other = await person(worker)
+    const grants = async () =>
+      (await env.OAUTH_KV.list({ prefix: `grant:${me.userId}:` })).keys.length
 
     const answer = await call(worker, me.access, '/v1/admin/account/sessions/end', {})
+    const refused = [
+      (await call(worker, me.access, '/v1/admin/account')).status,
+      await refreshStatus(worker, me.adminClient, me.refresh, me.resource),
+    ]
+    const again = await signInAdmin(worker, await sessionOf(me.userId, new Date(NOW)))
+    await env.OAUTH_KV.put(
+      `grant:${me.userId}:!old`,
+      JSON.stringify({
+        id: '!old',
+        userId: me.userId,
+        clientId: 'a-client-no-admin-registered',
+        scope: [],
+        createdAt: 1,
+        metadata: { site: SITE_KEY, signedInAt: SIGNED_IN.toISOString(), admin: true },
+      }),
+    )
+    const held = await grants()
+    const listed = await (
+      await call(worker, again.access, '/v1/admin/account')
+    ).json<{ apps: { admin: boolean }[] }>()
+    const old = await call(worker, again.access, '/v1/admin/account/apps/revoke', {
+      grantId: '!old',
+    })
+    const reached = (await call(worker, again.access, '/v1/admin/account')).status
+    await drain()
+    const survived = [
+      await grants(),
+      (await call(worker, again.access, '/v1/admin/account')).status,
+    ]
+    worker.clock.set(LATER)
+    const twice = await call(worker, again.access, '/v1/admin/account/sessions/end', {})
+    await drain()
 
     expect(answer.status).toBe(200)
-    expect(await answer.json()).toEqual({ outcome: 'ended', sessions: 2, adminGrants: 1 })
+    expect(await answer.json()).toEqual({ outcome: 'ended', sessions: 2 })
     expect(await sessionCount(me.userId)).toBe(0)
     expect(await authorizeWith(worker, me.adminClient, elsewhere)).toBe('/signin')
     expect(await authorizeWith(worker, me.adminClient, me.cookie)).toBe('/signin')
-    expect((await call(worker, me.access, '/v1/admin/account')).status).toBe(401)
+    expect(refused).toEqual([401, 400])
+    expect(listed.apps.filter((one) => one.admin)).toHaveLength(1)
+    expect(listed.apps).toHaveLength(2)
+    expect([old.status, reached, twice.status]).toEqual([404, 200, 200])
+    expect([held, survived, await grants()]).toEqual([3, [2, 200], 1])
+    expect((await call(worker, again.access, '/v1/admin/account')).status).toBe(401)
     expect(await mcpStatus(worker, app.access)).toBe(200)
+    expect(await refreshStatus(worker, app.clientId, app.refresh)).toBe(200)
     expect(await sessionCount(other.userId)).toBe(1)
+    expect((await call(worker, other.access, '/v1/admin/account')).status).toBe(200)
     expect(await authorizeWith(worker, other.adminClient, other.cookie)).toBe('/admin/callback')
   })
 
+  it('refuses a registered client issued without a sign-in method before cleanup runs', async () => {
+    const worker = boot({ config: WITH_REGISTRATION })
+    const me = await person(worker)
+    const prior = await connectApp(worker, me.cookie, 'Previous registration')
+    await env.DB.prepare(
+      "INSERT INTO _hollware_meta (key,value) VALUES ('hollware:admin-client:https://prior.example/callback',?1)",
+    )
+      .bind(prior.clientId)
+      .run()
+    expect(await mcpStatus(worker, prior.access)).toBe(200)
+    await call(worker, me.access, '/v1/admin/account/sessions/end', {})
+    expect(await mcpStatus(worker, prior.access)).toBe(401)
+  })
+
+  it('refuses a client D1 already registers as the admin while KV cannot import pending origins', async () => {
+    const worker = boot({ config: WITH_REGISTRATION })
+    const me = await person(worker)
+    const prior = await connectApp(worker, me.cookie, 'Recorded registration')
+    await env.DB.prepare(
+      "INSERT INTO _hollware_meta (key,value) VALUES ('hollware:admin-client:https://recorded.example/callback',?1)",
+    )
+      .bind(prior.clientId)
+      .run()
+    Reflect.set(worker.env, 'HOLLWARE_PREVIOUS_ADMIN_ORIGINS', 'https://old.example')
+    Reflect.set(worker.env, 'OAUTH_KV', unreadable(env.OAUTH_KV))
+    await call(worker, me.access, '/v1/admin/account/sessions/end', {})
+
+    expect([
+      await mcpStatus(worker, prior.access),
+      await refreshStatus(worker, prior.clientId, prior.refresh),
+    ]).toEqual([401, 400])
+    Reflect.set(worker.env, 'OAUTH_KV', env.OAUTH_KV)
+    await drain()
+  })
+
+  it("treats as the admin's a grant of the admin written before grants were marked: listed, refused at renewal and ended when the person signs out everywhere", async () => {
+    await fresh()
+    const worker = boot()
+    const me = await person(worker)
+    const marks: unknown[] = []
+    for (const { name } of (await env.OAUTH_KV.list({ prefix: `grant:${me.userId}:` })).keys) {
+      const held = await env.OAUTH_KV.get<{ metadata: Record<string, unknown> }>(name, 'json')
+      if (held === null) continue
+      const { admin: marked, ...metadata } = held.metadata
+      marks.push(marked)
+      await env.OAUTH_KV.put(name, JSON.stringify({ ...held, metadata }))
+    }
+
+    const { apps } = await (
+      await call(worker, me.access, '/v1/admin/account')
+    ).json<{ apps: { admin: boolean }[] }>()
+    await call(worker, me.access, '/v1/admin/account/sessions/end', {})
+    const renewed = await refreshStatus(worker, me.adminClient, me.refresh, me.resource)
+    await drain()
+
+    expect([marks, apps.map((app) => app.admin), renewed]).toEqual([[true], [true], 400])
+    expect((await env.OAUTH_KV.list({ prefix: `grant:${me.userId}:` })).keys).toEqual([])
+  })
+
   it.each([
-    ['closed ones', undefined, 'admin'],
-    ['of other apps', SIGNED_IN.toISOString(), 'another'],
+    [147, 200],
+    [148, 150],
   ])(
-    'finds the open grant of the admin behind a thousand %s, to end and to refuse',
-    async (_, signedInAt, client) => {
+    'runs the sign-out page only if it fits after draining %i tokens',
+    async (tokens, operations) => {
+      await fresh()
       const worker = boot()
+      const me = await person(worker)
+      await Promise.all(
+        Array.from({ length: 60 }, (_, at) => {
+          const id = `!${String(at).padStart(4, '0')}`
+          return env.OAUTH_KV.put(
+            `grant:${me.userId}:${id}`,
+            JSON.stringify({
+              id,
+              userId: me.userId,
+              clientId: me.adminClient,
+              scope: [],
+              createdAt: 1,
+              metadata: { site: SITE_KEY, signedInAt: SIGNED_IN.toISOString(), admin: true },
+            }),
+          )
+        }),
+      )
+      await call(worker, me.access, '/v1/admin/account/sessions/end', {})
+      await env.DB.prepare(
+        "INSERT INTO grant_drains (id, site_id, name, pass, created_at, updated_at) VALUES ('anm_full', ?1, 'grant:usr_full:app', 0, ?2, ?2)",
+      )
+        .bind(SITE_KEY, NOW)
+        .run()
+      await Promise.all(
+        Array.from({ length: tokens }, (_, at) =>
+          env.OAUTH_KV.put(`token:usr_full:app:${String(at).padStart(4, '0')}`, '{}'),
+        ),
+      )
+      const counter = counting()
+
+      await stepGrantCleanups(counter.db, counter.kv, NOW)
+
+      expect(counter.spent.kv).toBe(operations)
+    },
+  )
+
+  it('keeps each origin a sign-out everywhere has left to import once, when another sign-out arrives during the import', async () => {
+    const worker = boot()
+    const me = await person(worker)
+    const both = 'https://a.example https://b.example'
+    const out = () =>
+      signOutEverywhere(connect(env.DB), {
+        origins: both,
+        userId: me.userId,
+        site: SITE_KEY,
+        at: NOW,
+      })
+    await out()
+    await env.DB.prepare("UPDATE admin_sign_outs SET origins='https://b.example' WHERE user_id=?1")
+      .bind(me.userId)
+      .run()
+    await out()
+
+    expect(
+      await env.DB.prepare('SELECT origins FROM admin_sign_outs WHERE user_id=?1')
+        .bind(me.userId)
+        .first('origins'),
+    ).toBe(both)
+    await drain()
+  })
+
+  it('keeps the later of two sign-outs everywhere that finish in the other order, and the sessions opened since the later', async () => {
+    const worker = boot()
+    const me = await person(worker)
+    const out = (at: string) =>
+      signOutEverywhere(connect(env.DB), { userId: me.userId, site: SITE_KEY, at })
+
+    await env.DB.prepare('UPDATE users SET updated_at = ?1 WHERE id = ?2')
+      .bind(NOW, me.userId)
+      .run()
+    await out(NOW)
+    await out(LATER)
+    await sessionOf(me.userId, new Date(LATER))
+    await sessionOf(me.userId, new Date(minutes(6)))
+    const ended = await out(NOW)
+
+    expect([
+      ended,
+      await env.DB.prepare(
+        `SELECT u.admin_sign_ins_since AS since, s.closed_before AS closed, u.updated_at AS person, s.updated_at AS job,s.created_at AS queued,
+            (SELECT count(*) FROM sessions WHERE user_id = u.id) AS sessions
+          FROM users AS u JOIN admin_sign_outs AS s ON s.user_id = u.id WHERE u.id = ?1`,
+      )
+        .bind(me.userId)
+        .first(),
+    ]).toEqual([
+      0,
+      { since: LATER, closed: LATER, person: LATER, job: LATER, queued: LATER, sessions: 2 },
+    ])
+  })
+
+  it('counts only the sessions a sign-out everywhere ended, not one an earlier sign-out closed or one that expired', async () => {
+    const worker = boot()
+    const me = await person(worker)
+    const out = (at: string) =>
+      signOutEverywhere(connect(env.DB), { userId: me.userId, site: SITE_KEY, at })
+    await out(LATER)
+    await createSession(connect(env.DB), {
+      userId: me.userId,
+      now: new Date(NOW),
+      hours: 24,
+      method: 'passkey',
+    })
+    await sessionOf(me.userId, new Date('2026-10-13T12:06:00.000Z'))
+    await sessionOf(me.userId, new Date('2026-10-14T00:30:00.000Z'))
+
+    const ended = await out('2026-10-14T01:00:00.000Z')
+
+    expect(ended).toBe(1)
+  })
+
+  it('returns the same D1 registration to concurrent first callers', async () => {
+    const worker = boot()
+    const key = 'hollware:admin-client:' + PUBLIC_URL + '/admin/callback'
+    await env.DB.prepare('DELETE FROM _hollware_meta WHERE key = ?1').bind(key).run()
+    const reads = await Promise.all(
+      Array.from(
+        { length: 4 },
+        async () =>
+          (await (await worker.send('/admin/config.json')).json<{ clientId: string }>()).clientId,
+      ),
+    )
+    const held = await env.DB.prepare('SELECT value FROM _hollware_meta WHERE key = ?1')
+      .bind(key)
+      .first<string>('value')
+    expect(held).toEqual(expect.any(String))
+    expect(new Set(reads)).toEqual(new Set([held]))
+  })
+
+  it('imports the previous callback once and keeps its registration in D1 when KV no longer returns it', async () => {
+    const worker = boot()
+    const key = 'hollware:admin-client:' + PUBLIC_URL + '/admin/callback'
+    const registered = async () =>
+      (await (await worker.send('/admin/config.json')).json<{ clientId: string }>()).clientId
+    const original = await registered()
+    const other = 'hollware:admin-client:' + PUBLIC_URL + '/callback'
+    await env.OAUTH_KV.put(other, 'root-client')
+    await env.OAUTH_KV.put(key, original)
+    await env.DB.prepare('DELETE FROM _hollware_meta WHERE key = ?1').bind(key).run()
+    const adopted = await registered()
+    await env.OAUTH_KV.delete(key)
+    await env.OAUTH_KV.delete(other)
+    const ids = await adminClientIds(env.DB)
+    expect(ids.has('root-client')).toBe(true)
+    const kept = ids.has(original)
+    expect([adopted, kept, await registered()]).toEqual([original, true, original])
+  })
+
+  it('adopts both former callbacks and a late registration without replacing the active client', async () => {
+    const worker = boot()
+    const me = await person(worker)
+    const older = 'hollware:admin-client:https://former.example'
+    const first = older + '/admin/callback'
+    const second = older + '/callback'
+    const current = 'hollware:admin-client:' + PUBLIC_URL + '/admin/callback'
+    Reflect.set(
+      worker.env,
+      'HOLLWARE_PREVIOUS_ADMIN_ORIGINS',
+      'former.example https://former.example/',
+    )
+    await env.OAUTH_KV.put(first, 'previous-admin')
+    const config = async () =>
+      (await (await worker.send('/admin/config.json')).json<{ clientId: string }>()).clientId
+    expect(await config()).toBe(me.adminClient)
+    await env.OAUTH_KV.delete(first)
+    await env.OAUTH_KV.put(second, 'previous-root')
+    expect(await config()).toBe(me.adminClient)
+    expect((await adminClientIds(env.DB)).has('previous-root')).toBe(false)
+    await env.OAUTH_KV.put(current, 'previous-current')
+    const ended = await call(worker, me.access, '/v1/admin/account/sessions/end', {})
+    await env.OAUTH_KV.delete(current)
+    await env.OAUTH_KV.delete(second)
+    const clients = await adminClientIds(env.DB)
+    expect([
+      ended.status,
+      await config(),
+      ...['previous-admin', 'previous-root', 'previous-current'].map((id) => clients.has(id)),
+    ]).toEqual([200, me.adminClient, true, true, true])
+  })
+
+  it('keeps sign-in and the sign-out cutoff available while legacy KV registrations are unavailable', async () => {
+    const worker = boot({ config: WITH_REGISTRATION })
+    const me = await person(worker)
+    const app = await connectApp(worker, me.cookie, 'Earlier app')
+    await fresh()
+    Reflect.set(worker.env, 'HOLLWARE_PREVIOUS_ADMIN_ORIGINS', 'https://old.example')
+    Reflect.set(worker.env, 'OAUTH_KV', unreadable(env.OAUTH_KV))
+    const config = await worker.send('/admin/config.json')
+    const ended = await call(worker, me.access, '/v1/admin/account/sessions/end', {})
+    const cutoff = await env.DB.prepare(
+      'SELECT admin_sign_ins_since AS cutoff FROM users WHERE id=?1',
+    )
+      .bind(me.userId)
+      .first<string>('cutoff')
+    expect([
+      config.status,
+      config.headers.get('X-Hollware-Admin-Migration'),
+      ended.status,
+      cutoff,
+    ]).toEqual([200, 'retry', 200, NOW])
+    const current = await connectApp(
+      worker,
+      await sessionOf(me.userId, new Date(NOW)),
+      'Current app',
+    )
+    expect(await mcpStatus(worker, current.access)).toBe(200)
+    expect(await refreshStatus(worker, current.clientId, current.refresh)).toBe(200)
+    const denied = await callRaw(
+      worker.endpoint(app.access),
+      'modern',
+      'list_entries',
+      INPUTS.list_entries,
+    )
+    expect([denied.status, denied.headers.get('retry-after')]).toEqual([503, '60'])
+    const held = await refreshWith(worker, app.clientId, app.refresh)
+    expect([held.status, held.headers.get('retry-after'), await held.json()]).toEqual([
+      503,
+      '60',
+      {
+        error: 'temporarily_unavailable',
+        error_description: 'Admin registration pending. Retry in a minute.',
+      },
+    ])
+    const pending = () =>
+      env.DB.prepare('SELECT origins,pass FROM admin_sign_outs WHERE user_id=?1')
+        .bind(me.userId)
+        .first()
+    await expect(stepGrantCleanups(env.DB, worker.env.OAUTH_KV, NOW)).rejects.toThrow(
+      'Admin registration pending.',
+    )
+    expect(await pending()).toEqual({ origins: PUBLIC_URL + ' https://old.example', pass: 0 })
+    const key = 'hollware:admin-client:https://old.example/callback'
+    await env.OAUTH_KV.put(key, 'returned-client')
+    const counter = counting()
+    await stepGrantCleanups(counter.db, counter.kv, NOW)
+    expect([counter.spent.kv, await pending()]).toEqual([
+      2,
+      { origins: 'https://old.example', pass: 0 },
+    ])
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
+    expect(await pending()).toEqual({ origins: null, pass: 0 })
+    await env.OAUTH_KV.delete(key)
+    expect(await mcpStatus(worker, app.access)).toBe(200)
+    expect(await refreshStatus(worker, app.clientId, app.refresh)).toBe(200)
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
+    expect([await pending(), (await adminClientIds(env.DB)).has('returned-client')]).toEqual([
+      { origins: null, pass: 1 },
+      true,
+    ])
+  })
+
+  it('lets a cleanup queued behind an admin sign-out run while KV cannot import its origins', async () => {
+    await drain()
+    const { userId } = await seedToken(env.DB, SITE_KEY, { role: 'owner' })
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO admin_sign_outs (id,user_id,site_id,closed_before,origins,created_at,updated_at) VALUES ('anm_kv_out',?1,?2,?3,'https://old.example',?3,?3)",
+      ).bind(userId, SITE_KEY, '2000-01-01T00:00:00.000Z'),
+      env.DB.prepare(
+        "INSERT INTO grant_cleanups (id,site_id,user_id,everywhere,created_at,updated_at) VALUES ('anm_behind',?1,'usr_behind',1,?2,?2)",
+      ).bind(SITE_KEY, '2000-01-02T00:00:00.000Z'),
+    ])
+    const kv = unreadable(env.OAUTH_KV)
+    const step = () =>
+      stepGrantCleanups(env.DB, kv, NOW).then(
+        () => 'ran',
+        (error: unknown) => String(error),
+      )
+
+    expect([await step(), await step()]).toEqual([
+      'HollwareError: Admin registration pending.',
+      'ran',
+    ])
+    expect(
+      await env.DB.prepare(
+        "SELECT (SELECT created_at FROM admin_sign_outs WHERE id='anm_kv_out') AS queued, (SELECT pass FROM grant_cleanups WHERE id='anm_behind') AS pass",
+      ).first(),
+    ).toEqual({ queued: NOW, pass: 1 })
+    await drain()
+  })
+
+  it('imports former origins again until each one has a registration', async () => {
+    const worker = boot()
+    await person(worker)
+    Reflect.set(worker.env, 'HOLLWARE_PREVIOUS_ADMIN_ORIGINS', 'https://late.example')
+    const key = 'hollware:admin-client:https://late.example/admin/callback'
+    const migration = async () =>
+      (await worker.send('/admin/config.json')).headers.get('X-Hollware-Admin-Migration')
+    const empty = await migration()
+    await env.OAUTH_KV.put(key, 'late-admin')
+    const found = await migration()
+    await env.OAUTH_KV.delete(key)
+
+    expect([empty, found, (await adminClientIds(env.DB)).has('late-admin')]).toEqual([
+      'retry',
+      null,
+      true,
+    ])
+  })
+
+  it('counts a former origin whose admin registration only D1 holds as imported', async () => {
+    const worker = boot()
+    await person(worker)
+    await env.DB.prepare(
+      "INSERT INTO _hollware_meta (key,value) VALUES ('hollware:admin-client:https://d1-only.example/admin/callback','d1-only-admin')",
+    ).run()
+    Reflect.set(worker.env, 'HOLLWARE_PREVIOUS_ADMIN_ORIGINS', 'https://d1-only.example')
+
+    expect(
+      (await worker.send('/admin/config.json')).headers.get('X-Hollware-Admin-Migration'),
+    ).toBe(null)
+  })
+
+  it('lists an unmarked admin grant signed in again after a sign-out everywhere while KV cannot import pending origins', async () => {
+    const worker = boot()
+    const me = await person(worker)
+    Reflect.set(worker.env, 'HOLLWARE_PREVIOUS_ADMIN_ORIGINS', 'https://old.example')
+    Reflect.set(worker.env, 'OAUTH_KV', unreadable(env.OAUTH_KV))
+    await call(worker, me.access, '/v1/admin/account/sessions/end', {})
+    const again = await signInAdmin(worker, await sessionOf(me.userId, new Date(LATER)))
+    for (const { name } of (await env.OAUTH_KV.list({ prefix: `grant:${me.userId}:` })).keys) {
+      const held = await env.OAUTH_KV.get<{ metadata: Record<string, unknown> }>(name, 'json')
+      if (held === null) continue
+      const { admin: _, ...metadata } = held.metadata
+      await env.OAUTH_KV.put(name, JSON.stringify({ ...held, metadata }))
+    }
+    const page = await call(worker, again.access, '/v1/admin/account')
+    const status = page.status
+    const { apps } = await page.json<{ apps?: { admin: boolean }[] }>()
+    Reflect.set(worker.env, 'OAUTH_KV', env.OAUTH_KV)
+    await drain()
+
+    expect([status, apps?.map((app) => app.admin)]).toEqual([200, [true]])
+  })
+
+  it('lists the apps connected before and after a sign-out everywhere while KV cannot import pending origins, marks the earlier one unclassified and revokes only the later one', async () => {
+    const worker = boot({ config: WITH_REGISTRATION })
+    const me = await person(worker)
+    const before = await connectApp(worker, me.cookie, 'Before the cutoff')
+    Reflect.set(worker.env, 'HOLLWARE_PREVIOUS_ADMIN_ORIGINS', 'https://old.example')
+    Reflect.set(worker.env, 'OAUTH_KV', unreadable(env.OAUTH_KV))
+    await call(worker, me.access, '/v1/admin/account/sessions/end', {})
+    const cookie = await sessionOf(me.userId, new Date(LATER))
+    const again = await signInAdmin(worker, cookie)
+    const after = await connectApp(worker, cookie, 'After the cutoff')
+    const page = await call(worker, again.access, '/v1/admin/account')
+    const status = page.status
+    const { apps } = await page.json<{
+      apps?: { grantId: string; clientId: string; admin: boolean | null }[]
+    }>()
+    const listed = (clientId: string) => apps?.find((app) => app.clientId === clientId)
+    const revoke = (clientId: string) =>
+      call(worker, again.access, '/v1/admin/account/apps/revoke', {
+        grantId: listed(clientId)?.grantId,
+      })
+    const held = await revoke(before.clientId)
+    const revoked = await revoke(after.clientId)
+    const answer = await revoked.json()
+    const left = await mcpStatus(worker, after.access)
+    Reflect.set(worker.env, 'OAUTH_KV', env.OAUTH_KV)
+    await drain()
+
+    expect([
+      status,
+      apps?.length,
+      listed(before.clientId)?.admin,
+      listed(after.clientId)?.admin,
+      held.status,
+      revoked.status,
+      answer,
+      left,
+    ]).toEqual([
+      200,
+      3,
+      null,
+      false,
+      503,
+      200,
+      { outcome: 'revoked', grantId: listed(after.clientId)?.grantId },
+      401,
+    ])
+  })
+
+  it('marks unclassified, not as an app, a closed grant of an admin client only KV registers while KV cannot import its origin, and leaves it out once KV can', async () => {
+    await fresh()
+    const worker = boot()
+    const me = await person(worker)
+    await env.OAUTH_KV.put('hollware:admin-client:https://old.example/callback', 'kv-only-admin')
+    const name = 'grant:' + me.userId + ':kv-only'
+    await env.OAUTH_KV.put(
+      name,
+      JSON.stringify({
+        id: 'kv-only',
+        clientId: 'kv-only-admin',
+        userId: me.userId,
+        scope: [],
+        createdAt: 1,
+        metadata: { site: SITE_KEY, signedInAt: SIGNED_IN.toISOString() },
+      }),
+    )
+    Reflect.set(worker.env, 'HOLLWARE_PREVIOUS_ADMIN_ORIGINS', 'https://old.example')
+    Reflect.set(worker.env, 'OAUTH_KV', unreadable(env.OAUTH_KV))
+    await call(worker, me.access, '/v1/admin/account/sessions/end', {})
+    const again = await signInAdmin(worker, await sessionOf(me.userId, new Date(LATER)))
+    const listed = async () =>
+      (
+        await (
+          await call(worker, again.access, '/v1/admin/account')
+        ).json<{ apps: { grantId: string; admin: boolean | null }[] }>()
+      ).apps.find(({ grantId }) => grantId === 'kv-only')?.admin
+    const unknown = await listed()
+    Reflect.set(worker.env, 'OAUTH_KV', env.OAUTH_KV)
+    const known = await listed()
+    await env.OAUTH_KV.delete('hollware:admin-client:https://old.example/callback')
+    await drain()
+
+    expect([unknown, known]).toEqual([null, undefined])
+  })
+
+  it('imports pending origins once a request and reads the admin registrations of D1 once before and once after', async () => {
+    const worker = boot({ config: WITH_REGISTRATION })
+    const me = await person(worker)
+    for (const name of ['One', 'Two', 'Three']) await connectApp(worker, me.cookie, name)
+    Reflect.set(worker.env, 'HOLLWARE_PREVIOUS_ADMIN_ORIGINS', 'https://old.example')
+    Reflect.set(worker.env, 'OAUTH_KV', unreadable(env.OAUTH_KV))
+    await call(worker, me.access, '/v1/admin/account/sessions/end', {})
+    const again = await signInAdmin(worker, await sessionOf(me.userId, new Date(LATER)))
+    const asked: string[] = []
+    Reflect.set(
+      worker.env,
+      'OAUTH_KV',
+      new Proxy(env.OAUTH_KV, {
+        get(target, name) {
+          if (name === 'get')
+            return (key: string, ...args: unknown[]) => {
+              if (key.startsWith('hollware:admin-client:')) asked.push(key)
+              return Reflect.apply(target.get.bind(target), target, [key, ...args])
+            }
+          const value: unknown = Reflect.get(target, name)
+          return typeof value === 'function' ? value.bind(target) : value
+        },
+      }),
+    )
+    let read = 0
+    Reflect.set(
+      worker.env,
+      'DB',
+      new Proxy(env.DB, {
+        get(target, name) {
+          if (name === 'prepare')
+            return (sql: string) => {
+              if (sql.startsWith('SELECT value FROM _hollware_meta WHERE key GLOB')) read++
+              return target.prepare(sql)
+            }
+          const value: unknown = Reflect.get(target, name)
+          return typeof value === 'function' ? value.bind(target) : value
+        },
+      }),
+    )
+    const page = await call(worker, again.access, '/v1/admin/account')
+    const { apps } = await page.json<{ apps: { admin: boolean }[] }>()
+    Reflect.set(worker.env, 'OAUTH_KV', env.OAUTH_KV)
+    Reflect.set(worker.env, 'DB', env.DB)
+    await drain()
+
+    expect([
+      page.status,
+      apps.length,
+      apps.filter(({ admin }) => admin).length,
+      asked.length,
+      read,
+    ]).toEqual([200, 4, 1, 4, 2])
+  })
+
+  it('throws a new pending error each time KV cannot import an origin', async () => {
+    const kv = unreadable(env.OAUTH_KV)
+    const [first, second] = await Promise.all(
+      [1, 2].map((n) =>
+        rememberClients(env.DB, kv, `https://pending-${n}.example`).then(
+          () => null,
+          (error: unknown) => error,
+        ),
+      ),
+    )
+
+    expect([
+      first === second,
+      first instanceof HollwareError && first.code,
+      second instanceof HollwareError && second.code,
+      isPending(first),
+      isPending(new Error('D1 unavailable')),
+    ]).toEqual([false, 'unavailable', 'unavailable', true, false])
+  })
+
+  it('keeps the place of an admin sign-out whose import outlived the run', async () => {
+    await drain()
+    const { userId } = await seedToken(env.DB, SITE_KEY, { role: 'owner' })
+    await env.DB.prepare(
+      "INSERT INTO admin_sign_outs (id,user_id,site_id,closed_before,origins,created_at,updated_at) VALUES ('anm_outlived',?1,?2,?3,'https://outlived.example',?3,?3)",
+    )
+      .bind(userId, SITE_KEY, '2000-01-01T00:00:00.000Z')
+      .run()
+    const key = 'hollware:admin-client:https://outlived.example/callback'
+    await env.OAUTH_KV.put(key, 'outlived-admin')
+    let late = false
+    const kv = new Proxy(env.OAUTH_KV, {
+      get(target, name) {
+        if (name === 'get')
+          return (asked: string, ...args: unknown[]) => {
+            late ||= asked === key
+            return Reflect.apply(target.get.bind(target), target, [asked, ...args])
+          }
+        const value: unknown = Reflect.get(target, name)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    await stepGrantCleanups(env.DB, kv, NOW, () => (late ? LATER : NOW))
+    await env.OAUTH_KV.delete(key)
+
+    expect(
+      await env.DB.prepare("SELECT created_at FROM admin_sign_outs WHERE id='anm_outlived'").first(
+        'created_at',
+      ),
+    ).toBe('2000-01-01T00:00:00.000Z')
+    await drain()
+  })
+
+  it('finds an unmarked grant of an older D1 registration even when KV lists no callbacks', async () => {
+    await fresh()
+    const worker = boot()
+    const me = await person(worker)
+    await env.DB.prepare(
+      "INSERT INTO _hollware_meta (key,value) VALUES ('hollware:admin-client:https://old.example/callback','old-client')",
+    ).run()
+    const name = 'grant:' + me.userId + ':older'
+    await env.OAUTH_KV.put(
+      name,
+      JSON.stringify({
+        id: 'older',
+        clientId: 'old-client',
+        userId: me.userId,
+        scope: [],
+        createdAt: 1,
+        metadata: { site: SITE_KEY, signedInAt: SIGNED_IN.toISOString() },
+      }),
+    )
+    const { apps } = await (
+      await call(worker, me.access, '/v1/admin/account')
+    ).json<{ apps: { grantId: string; admin: boolean }[] }>()
+    expect(apps.find(({ grantId }) => grantId === 'older')?.admin).toBe(true)
+    await call(worker, me.access, '/v1/admin/account/sessions/end', {})
+    await drain()
+    expect(await env.OAUTH_KV.get(name)).toBeNull()
+  })
+
+  it('lists and refuses to revoke the apps of the admin without reading its registrations, when every one is marked as the admin', async () => {
+    const db = new Proxy(env.DB, {
+      get(target, name) {
+        if (name === 'prepare')
+          return (sql: string) => {
+            if (sql.includes('_hollware_meta WHERE key GLOB'))
+              throw new Error('Unexpected registration lookup')
+            return target.prepare(sql)
+          }
+        const value: unknown = Reflect.get(target, name)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    const worker = boot({ bindings: { DB: db } })
+    const me = await person(worker)
+
+    const listed = await call(worker, me.access, '/v1/admin/account')
+    const { apps } = await listed.json<{ apps: { grantId: string; admin: boolean }[] }>()
+    const revoked = await call(worker, me.access, '/v1/admin/account/apps/revoke', {
+      grantId: apps[0]?.grantId,
+    })
+
+    expect([listed.status, apps.map(({ admin }) => admin), revoked.status]).toEqual([
+      200,
+      [true],
+      409,
+    ])
+  })
+
+  it('lists an app behind a thousand apps of the admin a sign-out everywhere closed', async () => {
+    await drain()
+    const worker = boot()
+    const me = await person(worker)
+    await env.DB.prepare('UPDATE users SET admin_sign_ins_since = ?2 WHERE id = ?1')
+      .bind(me.userId, '2026-06-01T00:00:00.000Z')
+      .run()
+    const write = (id: string, clientId: string, metadata: Record<string, unknown>) =>
+      env.OAUTH_KV.put(
+        `grant:${me.userId}:${id}`,
+        JSON.stringify({ id, userId: me.userId, clientId, scope: [], createdAt: 1, metadata }),
+      )
+    const before = { site: SITE_KEY, signedInAt: '2026-01-01T00:00:00.000Z' }
+    await Promise.all([
+      ...Array.from({ length: 1000 }, (_, at) =>
+        write(`!${String(at).padStart(4, '0')}`, me.adminClient, { ...before, admin: true }),
+      ),
+      write('~third', 'third-party', before),
+    ])
+
+    const listed = await call(worker, me.access, '/v1/admin/account')
+    const { apps } = await listed.json<{ apps: { clientId: string }[] }>()
+    await drain()
+
+    expect(apps.map(({ clientId }) => clientId)).toEqual([me.adminClient, 'third-party'])
+  })
+
+  it('takes no browser session opened before a sign-out everywhere, though it was written after it', async () => {
+    const worker = boot()
+    const me = await person(worker)
+    await signOutEverywhere(connect(env.DB), { userId: me.userId, site: SITE_KEY, at: LATER })
+    const open = (at: string) =>
+      createSession(connect(env.DB), {
+        userId: me.userId,
+        now: new Date(at),
+        hours: 12,
+        method: 'passkey',
+      })
+    const before = await open(NOW)
+    const since = await open(LATER)
+    const found = async (secret: string) =>
+      (await findSession(connect(env.DB), secret, new Date(minutes(10))))?.userId ?? null
+
+    expect([await found(before.secret), await found(since.secret)]).toEqual([null, me.userId])
+  })
+
+  it('ends the admin sign-ins opened between two sign-outs everywhere the cron had not reached', async () => {
+    await fresh()
+    const worker = boot()
+    const me = await person(worker)
+
+    await call(worker, me.access, '/v1/admin/account/sessions/end', {})
+    const between = await signInAdmin(worker, await sessionOf(me.userId, new Date(NOW)))
+    worker.clock.set(LATER)
+    await call(worker, between.access, '/v1/admin/account/sessions/end', {})
+    await drain()
+
+    expect((await env.OAUTH_KV.list({ prefix: `grant:${me.userId}:` })).keys).toEqual([])
+  })
+
+  it.each([
+    ['closed ones of the admin', undefined, 'admin', 0],
+    ['open ones of the admin', SIGNED_IN.toISOString(), 'admin', 0],
+    ['of other apps', SIGNED_IN.toISOString(), 'another', 1000],
+  ])(
+    'ends the grant of the admin behind a thousand %s in a few KV operations, then the cron ends those of the admin',
+    async (_, signedInAt, client, kept) => {
+      await drain()
+      let operations = 0
+      const kv = new Proxy(env.OAUTH_KV, {
+        get: (target, name) => {
+          const value: unknown = Reflect.get(target, name)
+          if (typeof value !== 'function') return value
+          return (...args: unknown[]) => {
+            operations += 1
+            return Reflect.apply(value, target, args)
+          }
+        },
+      })
+      const worker = boot({ bindings: { OAUTH_KV: kv } })
       const me = await person(worker)
       await env.DB.prepare('UPDATE users SET sign_ins_since = ?2 WHERE id = ?1')
         .bind(me.userId, SIGNED_IN.toISOString())
@@ -634,19 +1438,38 @@ describe("a person's sessions", () => {
               clientId,
               scope: [],
               createdAt: 1,
-              metadata: { site: SITE_KEY, signedInAt },
+              metadata: {
+                site: SITE_KEY,
+                signedInAt,
+                ...(client === 'admin' ? { admin: true } : {}),
+              },
             }),
           )
         }),
       )
+      const counter = counting()
 
       const revoked = await call(worker, me.access, '/v1/admin/account/apps/revoke', {
         grantId: mine,
       })
+      operations = 0
       const answer = await call(worker, me.access, '/v1/admin/account/sessions/end', {})
+      const spent = operations
+      const refused = (await call(worker, me.access, '/v1/admin/account')).status
+      const steps = await counter.steps(400)
 
       expect(revoked.status).toBe(409)
-      expect(await answer.json()).toEqual({ outcome: 'ended', sessions: 1, adminGrants: 1 })
+      expect(await answer.json()).toEqual({ outcome: 'ended', sessions: 1 })
+      expect([spent <= 4, refused]).toEqual([true, 401])
+      expect(Math.max(...steps.map(([used]) => used ?? 0))).toBeLessThanOrEqual(200)
+      expect(Math.max(...steps.map(([, queries]) => queries ?? 0))).toBeLessThanOrEqual(9)
+      const rest = await env.OAUTH_KV.list({ prefix: `grant:${me.userId}:` })
+      expect([
+        rest.keys.length,
+        rest.list_complete,
+        rest.keys.some(({ name }) => name.endsWith(`:${mine ?? ''}`)),
+        await pending(),
+      ]).toEqual([kept, true, false, 0])
     },
   )
 

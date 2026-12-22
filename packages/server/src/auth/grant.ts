@@ -7,7 +7,12 @@ import {
 } from '@hollware/core'
 import type { GrantBudget, GrantRecord } from '../ports.ts'
 import { effectiveScopes, isRole, ROLE_SCOPES } from './roles.ts'
-import { hasExpired, parseTokenScopes, type TokenCheck, type TokenCheckOptions } from './token.ts'
+import {
+  hasExpired,
+  parseTokenScopes,
+  type TokenCheck,
+  type TokenCheckOptions,
+} from './token-check.ts'
 
 const LOOKUP = `SELECT g.id AS grant_id, g.site_id AS site_id, g.user_id AS user_id, g.agent AS agent,
     g.review_id AS review_id, g.scopes AS scopes, g.expires_at AS expires_at,

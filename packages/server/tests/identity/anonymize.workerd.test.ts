@@ -61,6 +61,7 @@ const TRACES = {
 const KEPT = {
   'members.user_id': 'a member is refused before anything is erased',
   'grant_cleanups.user_id': 'the apps the person connected, until they are disconnected',
+  'admin_sign_outs.user_id': 'the admin sign-ins the person closed, until they are disconnected',
   'grants.agent_user_id': 'the account of an agent, which is no person',
 }
 

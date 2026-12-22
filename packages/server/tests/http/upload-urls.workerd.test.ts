@@ -1,10 +1,12 @@
 import { env } from 'cloudflare:workers'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { seedToken } from '../auth/support.ts'
 import { routed } from '../support/store.ts'
 import { boot, type Booted, restoreLogs, SITE_KEY } from './support.ts'
+
+const handlers = allHandlers()
 
 const db = routed(env.DB, SITE_KEY)
 

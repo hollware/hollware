@@ -934,6 +934,7 @@
       "Structure": "type",
       "StructureActor": "type",
       "StructureStore": "type",
+      "Transient": "value",
       "TranslationSource": "type",
       "TranslationState": "type",
       "TreeNode": "type",
@@ -1023,6 +1024,11 @@
       "RunWrangler": "type",
       "WranglerResult": "type",
       "main": "value"
+    },
+    "./vite": {
+      "HollwareChunksOptions": "type",
+      "HollwareChunksPlugin": "type",
+      "hollwareChunks": "value"
     }
   }
 }

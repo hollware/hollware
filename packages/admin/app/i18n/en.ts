@@ -1709,6 +1709,9 @@ export const en = {
     noApps: 'No apps connected.',
     thisAdmin: 'this admin',
     thisAdminNote: 'Sign out to end it',
+    unclassified: 'not classified yet',
+    unclassifiedNote:
+      'Hollware cannot tell yet whether this is the admin. Try again in a few minutes.',
     revoke: (name: string) => `Revoke ${name}`,
     revokeTitle: (name: string) => `Revoke ${name}?`,
     revokeBody:
@@ -1721,7 +1724,7 @@ export const en = {
     endAll: 'Sign out everywhere',
     endAllTitle: 'Sign out everywhere?',
     endAllBody:
-      'Every browser, this one included, signs in with a passkey again. The apps you connected keep their access.',
+      'You’ll need to sign in again on every browser, including this one. Publications, unpublishing and activations you scheduled in the admin won’t run. Connected apps keep their access.',
     notEnded: 'Not signed out',
     columns: {
       label: 'Label',

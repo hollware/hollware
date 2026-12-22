@@ -2,7 +2,8 @@ import { generatePersonalToken, generateReadToken } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vitest'
 
-import { checkPersonalToken, recordTokenUse, type TokenCheck } from '../../src/auth/token.ts'
+import type { TokenCheck } from '../../src/auth/token-check.ts'
+import { checkPersonalToken, recordTokenUse } from '../../src/auth/token.ts'
 import { newSite, readUse, seedToken } from './support.ts'
 
 const NOW = new Date('2026-10-12T18:30:00.000Z')
@@ -402,6 +403,57 @@ describe('recordTokenUse', () => {
     expect(await readUse(env.DB, seeded.tokenId)).toEqual({
       last_used_at: '2026-10-12T19:30:00.001Z',
       updated_at: '2026-10-12T19:30:00.001Z',
+    })
+  })
+})
+
+describe('checkPersonalToken: a bounded token', () => {
+  it('carries its bounds and keeps of its scopes only reading and writing entries and ChangeSets', async () => {
+    const site = newSite()
+    const seeded = await seedToken(env.DB, site, {
+      bounds: '{"collections":["blog"],"paths":null,"changeset":null}',
+    })
+
+    const check = await checkPersonalToken(env.DB, seeded.token, at(site))
+
+    expect(check).toEqual({
+      ok: true,
+      principal: {
+        kind: 'token',
+        userId: seeded.userId,
+        tokenId: seeded.tokenId,
+        site,
+        scopes: ['content:read', 'content:write', 'entries:write', 'changesets:write'],
+        bounds: { collections: ['blog'], paths: null, changeset: null },
+      },
+      touch: expect.any(Promise),
+    })
+    await settle(check)
+  })
+
+  it.each([
+    ['bounds that are not JSON', 'blog'],
+    ['bounds that bound nothing', '{}'],
+    ['an empty list of collections', '{"collections":[]}'],
+    ['a path that is not text', '{"paths":[1]}'],
+    ['a ChangeSet that is not text', '{"changeset":1}'],
+  ])('refuses a token with %s as revoked', async (_, bounds) => {
+    const site = newSite()
+    const seeded = await seedToken(env.DB, site, { bounds })
+
+    expect(await checkPersonalToken(env.DB, seeded.token, at(site))).toEqual({
+      ok: false,
+      reason: 'revoked',
+    })
+  })
+
+  it('refuses a read token with bounds as revoked', async () => {
+    const site = newSite()
+    const seeded = await seedToken(env.DB, site, { read: true, bounds: '{"paths":["guides"]}' })
+
+    expect(await checkPersonalToken(env.DB, seeded.token, at(site))).toEqual({
+      ok: false,
+      reason: 'revoked',
     })
   })
 })

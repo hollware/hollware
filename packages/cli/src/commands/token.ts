@@ -5,7 +5,7 @@ import {
   type Scope,
 } from '@hollware/core'
 import { parseFlags } from '../args.ts'
-import { chooseTarget, query, resolveDatabase, type Row } from '../d1.ts'
+import { chooseTarget, migrateCommand, query, resolveDatabase, type Row } from '../d1.ts'
 import { inDays, newId, newPersonalToken, newReadToken } from '../entropy.ts'
 import { CliError, UsageError } from '../errors.ts'
 import { printable, table } from '../format.ts'
@@ -15,6 +15,7 @@ import {
   agentMemberQuery,
   insertToken,
   listTokens,
+  parseBounds,
   parseExpiresAt,
   parseExpiresInDays,
   parseLabel,
@@ -24,7 +25,7 @@ import {
   parseUserId,
   revokeToken,
   sitesAndOwnerQuery,
-  sitesQuery,
+  tokenSitesQuery,
 } from '../sql.ts'
 import { deliverToken, tokenFileOf } from '../token-output.ts'
 
@@ -49,6 +50,7 @@ export const TOKEN_USAGE = [
 
 export const TOKEN_CREATE_USAGE = [
   'Usage: hollware token create --label <text> [--scopes <list> | --read] [--member <usr_…>]',
+  '                             [--collections <list>] [--paths <list>] [--changeset <chs_…>]',
   '                             [--expires-in-days <n> | --expires-at <date> | --no-expiry]',
   '                             [--token-file <path> [--force]] [--json]',
   '                             [--site <key>] [--local | --remote] [--database <name>]',
@@ -58,11 +60,18 @@ export const TOKEN_CREATE_USAGE = [
   'API (GET /v1/...) and nothing else, so a site may use it at build time or in the browser.',
   "With --member, the token is an agent member's: what it writes is the agent's, and it holds an",
   "author's scopes at most, so it asks for review instead of publishing.",
+  'With --collections, --paths or --changeset, a bounded token: it reads and writes the entries',
+  'within its bounds over MCP or /v1/ops, through a few operations, and asks for review to publish.',
   '',
   'Options:',
   '  --label <text>          What the token is for, 1 to 64 characters (required)',
   '  --read                  A read token: content:read, published content, the read API only',
   '  --member <usr_…>        A token of this agent member of the site ("hollware agent list" shows them)',
+  '  --collections <list>    Bounded to these collections, comma-separated, such as guides,blog',
+  '  --paths <list>          Bounded to the entries at these paths of slugs and under them, such as',
+  '                          handbook,docs/setup',
+  '  --changeset <chs_…>     Bounded to writing in this ChangeSet; without it, it writes drafts and in',
+  '                          the ChangeSets it opens',
   '  --scopes <list>         Comma-separated: content:read, content:write, content:publish, schema:admin,',
   '                          site:owner, review:read, review:comment; or one primitive: entries:write,',
   '                          changesets:write, menus:manage, layouts:manage, media:write,',
@@ -75,8 +84,8 @@ export const TOKEN_CREATE_USAGE = [
   '                          token; it refuses a file that exists, unless --force',
   '  --force                 Replace the file of --token-file',
   '  --json                  One JSON object on stdout and nothing else: site, tokenId, kind, member',
-  '                          (null: the owner), label, scopes, token or tokenFile, expiresAt (null:',
-  '                          never), mcpUrl, readApiUrl (a URL that is not known is null)',
+  '                          (null: the owner), label, scopes, bounds (null: none), token or tokenFile,',
+  '                          expiresAt (null: never), mcpUrl, readApiUrl (a URL that is not known is null)',
   ...WHERE_FLAGS,
 ].join('\n')
 
@@ -99,6 +108,13 @@ export const TOKEN_REVOKE_USAGE = [
 ].join('\n')
 
 export const DEFAULT_SCOPES: readonly Scope[] = ['content:read', 'content:write']
+
+const BOUNDED_SCOPES: readonly Scope[] = [
+  'content:read',
+  'content:write',
+  'entries:write',
+  'changesets:write',
+]
 
 export async function token(argv: readonly string[], io: Io): Promise<number> {
   const [subcommand, ...rest] = argv
@@ -138,6 +154,9 @@ async function createToken(argv: readonly string[], io: Io): Promise<number> {
       scopes: { type: 'string' },
       read: { type: 'boolean' },
       member: { type: 'string' },
+      collections: { type: 'string' },
+      paths: { type: 'string' },
+      changeset: { type: 'string' },
       'expires-in-days': { type: 'string' },
       'expires-at': { type: 'string' },
       'no-expiry': { type: 'boolean' },
@@ -167,6 +186,20 @@ async function createToken(argv: readonly string[], io: Io): Promise<number> {
       ? DEFAULT_SCOPES
       : parseScopes(values.scopes)
   const member = values.member === undefined ? undefined : parseUserId(values.member)
+  const bounds = parseBounds(values)
+  if (bounds !== null) {
+    if (read) {
+      throw new UsageError(
+        '--read cannot be bounded: a read token reads what the site publishes, all of it.',
+      )
+    }
+    const beyond = scopes.filter((scope) => !BOUNDED_SCOPES.includes(scope))
+    if (beyond.length > 0) {
+      throw new UsageError(
+        `a bounded token never holds ${beyond.join(', ')}: choose among ${BOUNDED_SCOPES.join(', ')}. It writes drafts within its bounds and asks for review.`,
+      )
+    }
+  }
   if (member !== undefined) {
     if (read) {
       throw new UsageError(
@@ -225,6 +258,7 @@ async function createToken(argv: readonly string[], io: Io): Promise<number> {
     target,
     insertToken({
       ...(read ? { kind: 'read' as const } : {}),
+      ...(bounds === null ? {} : { bounds }),
       id,
       site,
       userId: member ?? ownerId,
@@ -236,8 +270,13 @@ async function createToken(argv: readonly string[], io: Io): Promise<number> {
     }),
   )
   const delivered = deliverToken(tokenFile, secret)
+  const url = publicUrlOf(io.cwd, undefined)
+  const changesetCheck =
+    bounds === null || bounds.changeset === null
+      ? null
+      : `Hollware checks the ChangeSet ${bounds.changeset} when the token is first used: unless the site "${site}" holds it open, every call is refused. Check it with "hollware changeset get ${bounds.changeset} --url ${url ?? '<hollware url>'} --token-file ${'tokenFile' in delivered ? delivered.tokenFile : '<file>'}", or get_changeset over MCP.`
+  if (changesetCheck !== null) io.err(changesetCheck)
   if (values.json === true) {
-    const url = publicUrlOf(io.cwd, undefined)
     io.out(
       JSON.stringify({
         site,
@@ -246,6 +285,8 @@ async function createToken(argv: readonly string[], io: Io): Promise<number> {
         member: member ?? null,
         label,
         scopes,
+        bounds,
+        changesetCheck,
         ...delivered,
         expiresAt,
         mcpUrl: url === undefined ? null : `${url}/mcp`,
@@ -260,6 +301,7 @@ async function createToken(argv: readonly string[], io: Io): Promise<number> {
       '',
       `Label    ${label}`,
       `Scopes   ${scopes.join(' ')}`,
+      ...(bounds === null ? [] : [`Bounds   ${boundsOf(bounds)}`]),
       expiresAt === null
         ? 'Expires  never (revoke it with hollware token revoke)'
         : `Expires  ${expiresAt}${inWords(now, expiresAt)}`,
@@ -288,17 +330,33 @@ async function listTokenRows(argv: readonly string[], io: Io): Promise<number> {
   const target = chooseTarget(values)
   const database = resolveDatabase(io.cwd, values.database)
 
-  const [siteRows = []] = await query(io.wrangler, database, target, sitesQuery())
+  const [siteRows = [], columns = []] = await query(
+    io.wrangler,
+    database,
+    target,
+    tokenSitesQuery(),
+  )
   const site = chooseSite(siteRows, siteFlag)
-  const [rows = []] = await query(io.wrangler, database, target, listTokens(site))
+  const bounded = columns[0]?.bounded === 1
+  const [rows = []] = await query(io.wrangler, database, target, listTokens(site, bounded))
   if (rows.length === 0) {
     io.out(`The site "${site}" has no tokens.`)
     return 0
   }
   const now = io.now()
+  const anyBounds = rows.some((row) => typeof row.bounds === 'string')
   io.out(
     table(
-      ['ID', 'LABEL', 'WHOSE', 'STATUS', 'EXPIRES', 'LAST USED', 'SCOPES'],
+      [
+        'ID',
+        'LABEL',
+        'WHOSE',
+        'STATUS',
+        'EXPIRES',
+        'LAST USED',
+        'SCOPES',
+        ...(anyBounds ? ['BOUNDS'] : []),
+      ],
       rows.map((row) => [
         text(row.id),
         text(row.label),
@@ -307,9 +365,15 @@ async function listTokenRows(argv: readonly string[], io: Io): Promise<number> {
         text(row.expires_at, 'never'),
         text(row.last_used_at, 'never'),
         scopesOf(row.scopes),
+        ...(anyBounds ? [storedBounds(row.bounds)] : []),
       ]),
     ),
   )
+  if (!bounded) {
+    io.err(
+      `This database has no bounds of tokens yet. Run "${migrateCommand(target, database)}" to apply the migrations of this release.`,
+    )
+  }
   return 0
 }
 
@@ -402,6 +466,41 @@ function scopesOf(value: unknown): string {
     }
   } catch {}
   return printable(value)
+}
+
+function boundsOf(bounds: {
+  readonly collections: readonly string[] | null
+  readonly paths: readonly string[] | null
+  readonly changeset: string | null
+}): string {
+  return [
+    bounds.collections === null ? null : `collections ${bounds.collections.join(',')}`,
+    bounds.paths === null ? null : `paths ${bounds.paths.join(',')}`,
+    bounds.changeset === null ? null : `ChangeSet ${bounds.changeset}`,
+  ]
+    .filter((part) => part !== null)
+    .join('; ')
+}
+
+function storedBounds(value: unknown): string {
+  if (typeof value !== 'string') return 'none'
+  try {
+    const parsed: unknown = JSON.parse(value)
+    const list = (key: string) => {
+      const items: unknown = Reflect.get(Object(parsed), key)
+      return Array.isArray(items) ? items.filter((one) => typeof one === 'string') : null
+    }
+    const changeset: unknown = Reflect.get(Object(parsed), 'changeset')
+    return printable(
+      boundsOf({
+        collections: list('collections'),
+        paths: list('paths'),
+        changeset: typeof changeset === 'string' ? changeset : null,
+      }),
+    )
+  } catch {
+    return printable(value)
+  }
 }
 
 function inWords(now: Date, expiresAt: string): string {

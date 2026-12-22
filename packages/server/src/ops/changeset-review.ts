@@ -3,13 +3,15 @@ import type { ProductionBase, StoredChangesetReview } from '../ports.ts'
 import { actorOf, personInTheLoop } from './actor.ts'
 import { assessCandidate, candidateOf, staleGoverned } from './candidate.ts'
 import { itemsAnswer } from './changeset-items.ts'
-import { generationOf, reviewedOf } from './changesets.ts'
+import { generationOf } from './generation.ts'
+import { reviewedOf } from './changesets.ts'
 import { notOpen } from './changeset-open.ts'
 import { brokenMenuLinks } from './menus.ts'
 import type { OperationContext } from './types.ts'
 import type { HeldDefinition } from '../ports.ts'
 import { refusalVerdict } from './answers.ts'
 import { brokenBlocks } from './block-types.ts'
+import { Transient } from '../ports.ts'
 
 export async function brokenLayoutsOf(
   context: OperationContext,
@@ -136,7 +138,7 @@ export async function requestChangesetReview(given: OperationContext, id: string
     items: generation.items.map(reviewedOf),
   })
   if (asked.review === null) {
-    throw new HollwareError(
+    throw new Transient(
       'unavailable',
       `The ChangeSet ${id} changed while its review was asked.`,
       'Read it with get_changeset and ask again.',

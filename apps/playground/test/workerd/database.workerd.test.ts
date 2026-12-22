@@ -11,6 +11,7 @@ it('has the tables of the @hollware/server migrations, and no others', async () 
 
   expect(results.map((row) => row.name)).toEqual([
     '_hollware_meta',
+    'admin_sign_outs',
     'agent_grants',
     'anonymizations',
     'audit_log',

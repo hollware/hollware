@@ -12,13 +12,15 @@ import {
   type OAuthResourceAuth,
 } from '@cloudflare/workers-oauth-provider'
 import { effectiveScopes } from '../auth/roles.ts'
-import { checkPersonalToken, type TokenRejection } from '../auth/token.ts'
+import { checkPersonalToken } from '../auth/token.ts'
+import type { TokenRejection } from '../auth/token-check.ts'
 import type { RequestPrincipal } from '../auth/types.ts'
 import type { OAuthErrorLog } from '../http/types.ts'
 import type { HollwareEnv } from '../index.ts'
 import type { Clock } from '../ports.ts'
 import { siteDb } from '../site/content.ts'
-import { openSince } from './grants.ts'
+import { isAdminClient } from './admin.ts'
+import { closes, memberOf } from './grants.ts'
 
 const ACCESS_TOKEN_TTL_SECONDS = 60 * 60
 const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60
@@ -71,16 +73,6 @@ export interface OAuth {
     ctx: ExecutionContext,
     pending: Pending,
   ) => Promise<Response>
-}
-
-function memberOf(db: D1Database, site: string, userId: string) {
-  return db
-    .prepare(
-      `SELECT m.role, u.sign_ins_since AS since FROM members AS m JOIN users AS u ON u.id = m.user_id
-        WHERE m.site_id = ?1 AND m.user_id = ?2`,
-    )
-    .bind(site, userId)
-    .first<{ role: string; since: string | null }>()
 }
 
 function isGrantProps(value: unknown): value is Omit<GrantProps, 'signedInAt'> {
@@ -166,7 +158,11 @@ function build(issuer: string, options: OAuthOptions): OAuth {
     if (!options.sites.has(site)) return refuse('other_site')
     const member = await memberOf(env.DB, site, granted.props.userId)
     if (member === null) return refuse('no_user')
-    if (!openSince(granted.props, member.since)) return refuse('unknown')
+    const props = granted.props
+    const admin = async () =>
+      typeof props.signIn === 'string' ||
+      isAdminClient(env.DB, env.OAUTH_KV, props.userId, granted.clientId)
+    if (await closes(props, member, admin)) return refuse('unknown')
     const principal: RequestPrincipal = {
       kind: 'oauth',
       userId: granted.props.userId,

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { connect } from '../../src/db/d1.ts'
 import { createSession } from '../../src/identity/store.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { seedToken } from '../auth/support.ts'
 import { callRaw, INPUTS } from '../mcp/support.ts'
 import {
@@ -19,6 +19,8 @@ import {
   SITE_KEY,
   type Booted,
 } from '../http/support.ts'
+
+const handlers = allHandlers()
 
 afterEach(() => {
   restoreLogs()

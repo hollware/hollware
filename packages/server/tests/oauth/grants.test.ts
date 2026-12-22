@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { dropClosed, everyGrant, grantsOf } from '../../src/oauth/grants.ts'
+import { closes, dropClosed, everyGrant, grantsOf, openSince } from '../../src/oauth/grants.ts'
 
 const BEFORE = '2026-10-18T10:00:00.000Z'
 const CLOSED = '2026-10-18T10:00:00.001Z'
@@ -74,9 +74,29 @@ describe('grantsOf', () => {
   it('lists the open grants that closed ones come before, up to a thousand', async () => {
     const { helpers, pages } = holding([...repeated(1250, BEFORE), ...repeated(1201, CLOSED)])
 
-    const open = await grantsOf(helpers, 'usr_a', CLOSED)
+    const open = await grantsOf(helpers, 'usr_a', ({ metadata }) => openSince(metadata, CLOSED))
 
     expect([open.length, open[0]?.id, pages.at(-1)]).toEqual([1000, 'grant-1250', 2200])
-    expect((await grantsOf(helpers, 'usr_a', null)).at(-1)?.id).toBe('grant-999')
+    expect((await grantsOf(helpers, 'usr_a', () => true)).at(-1)?.id).toBe('grant-999')
+  })
+})
+
+describe('closes', () => {
+  it('closes the admin from the later of a proof of the address and a signing out, other apps from the proof, and asks whether it is the admin only when that decides', async () => {
+    const asked: string[] = []
+    const held = (at: string) => ({ signedInAt: at })
+    const admin = (answer: boolean, label: string) => () => {
+      asked.push(label)
+      return answer
+    }
+    expect([
+      await closes(held(BEFORE), { since: null, adminSince: null }, admin(true, 'none')),
+      await closes(held(BEFORE), { since: null, adminSince: CLOSED }, admin(true, 'admin')),
+      await closes(held(BEFORE), { since: null, adminSince: CLOSED }, admin(false, 'app')),
+      await closes(held(BEFORE), { since: CLOSED, adminSince: BEFORE }, admin(true, 'proof')),
+      await closes(held(CLOSED), { since: BEFORE, adminSince: CLOSED }, admin(true, 'since')),
+      await closes(held(BEFORE), { since: BEFORE, adminSince: null }, admin(true, 'kept')),
+    ]).toEqual([false, true, false, true, false, false])
+    expect(asked).toEqual(['admin', 'app'])
   })
 })

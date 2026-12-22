@@ -10,6 +10,7 @@ import { statusOfRefusal, uploadStream } from '../ops/assets.ts'
 import type { OperationContext } from '../ops/types.ts'
 import { abortUpload, finishUpload, startUpload, uploadPart } from '../ops/uploads.ts'
 import type { OpsApiOptions } from './ops-api.ts'
+import { retryAfter } from './error-statuses.ts'
 import type { GatewayEnv } from './types.ts'
 
 export type AssetUploadOptions = Omit<OpsApiOptions, 'handlers'>
@@ -105,7 +106,7 @@ export function installAssetUpload(app: Hono<GatewayEnv>, options: AssetUploadOp
         }
         if (error instanceof HollwareError && error.code === 'unavailable') {
           const { code, message, fix } = error
-          return json({ code, message, fix }, 503, { 'retry-after': '60' })
+          return json({ code, message, fix }, 503, retryAfter(error))
         }
         options.log({
           kind: 'request_error',

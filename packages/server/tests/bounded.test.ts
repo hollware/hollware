@@ -1,0 +1,488 @@
+import { BUILT_IN_CONTRACT_IDS, CATALOG, HollwareError, OPERATION_NAMES } from '@hollware/core'
+import { describe, expect, it } from 'vite-plus/test'
+
+import { BOUNDED_OPERATIONS } from '../src/boundary.ts'
+import { admit, ENTRY_CONTRACTS, pathIn, scrub } from '../src/bounded.ts'
+import type { OperationContext } from '../src/ops/types.ts'
+import type { ContentStore } from '../src/ports.ts'
+import { CLOCK, SITE, STORE, tokenPrincipal } from './mcp/support.ts'
+
+const NAMES: readonly string[] = OPERATION_NAMES
+
+const ALLOWED = [
+  'abandon_changeset',
+  'create_changeset',
+  'create_draft',
+  'delete_section',
+  'describe_site',
+  'get_changeset',
+  'get_entry',
+  'insert_section',
+  'list_entries',
+  'move_entry',
+  'move_section',
+  'port_change',
+  'request_review',
+  'resolve_item',
+  'search',
+  'update_draft',
+  'update_fields',
+  'update_section',
+  'validate',
+]
+
+const DENIED = [
+  'activate_changeset',
+  'approve_review',
+  'cancel_operation',
+  'comment_review',
+  'compare_content_versions',
+  'compare_translation',
+  'complete_upload',
+  'connect_analytics',
+  'content_stats',
+  'create_content_version',
+  'create_site',
+  'delete_block_type',
+  'delete_content_version',
+  'delete_entry',
+  'delete_menu',
+  'delete_recipe',
+  'delete_site',
+  'disconnect_analytics',
+  'enable_content_versions',
+  'get_analytics',
+  'get_asset',
+  'get_block_type',
+  'get_menu',
+  'get_operation',
+  'get_recipe',
+  'get_release',
+  'get_review',
+  'get_revision',
+  'get_structure',
+  'get_translations',
+  'list_asset_usages',
+  'list_assets',
+  'list_backups',
+  'list_changesets',
+  'list_evidence',
+  'list_grants',
+  'list_operations',
+  'list_redirects',
+  'list_releases',
+  'list_reviews',
+  'list_revisions',
+  'make_webhook_secret',
+  'migrate_blocks',
+  'preview_changeset',
+  'preview_entry',
+  'publish',
+  'rebase_changeset',
+  'record_evidence',
+  'reject_review',
+  'request_changes',
+  'request_upload',
+  'restore_content_version',
+  'restore_entry',
+  'restore_revision',
+  'restore_site',
+  'revoke_grant',
+  'rollback_release',
+  'schedule_unpublish',
+  'set_block_type',
+  'set_collection',
+  'set_content_version_alias',
+  'set_layout',
+  'set_menu',
+  'set_recipe',
+  'unpublish',
+  'update_asset',
+  'update_content_version',
+  'update_site',
+  'upload_asset',
+]
+
+const READING = [
+  'entry-parent',
+  'internal-links-resolve',
+  'reference',
+  'translation-pair',
+  'unique-slug',
+  'unique-translation',
+]
+
+const SELF = [
+  'asset-exists',
+  'banned-words',
+  'comark-parse',
+  'components',
+  'disallowed-attribute',
+  'field-length',
+  'field-pattern',
+  'frontmatter-syntax',
+  'images-have-alt',
+  'layout-exists',
+  'raw-html',
+  'required-to-publish',
+  'reserved-slugs',
+  'schema',
+  'size-limit',
+  'unknown-component',
+  'unsafe-url',
+]
+
+const BOUNDS = { collections: ['guides'], paths: ['handbook'], changeset: null }
+
+const entry = (collection: string, slugPath: string) => ({
+  id: 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+  collection,
+  slugPath,
+})
+
+describe('the operations of a bounded token', () => {
+  it('allows the operations pinned here and denies every other one by name', () => {
+    expect([...BOUNDED_OPERATIONS].toSorted()).toEqual(ALLOWED)
+    expect(NAMES.filter((name) => ALLOWED.includes(name) === DENIED.includes(name))).toEqual([])
+    expect(DENIED.filter((name) => !NAMES.includes(name))).toEqual([])
+  })
+})
+
+describe('the findings a bounded token reads in a stored verdict', () => {
+  it('leave out every rule that reads other entries, each rule classified here', () => {
+    const names = [...new Set([...CATALOG.map((rule) => rule.name), ...BUILT_IN_CONTRACT_IDS])]
+
+    expect([...ENTRY_CONTRACTS].toSorted()).toEqual(READING)
+    expect(names.filter((name) => READING.includes(name) === SELF.includes(name))).toEqual([])
+    expect([...READING, ...SELF].filter((name) => !names.includes(name))).toEqual([])
+  })
+})
+
+describe('the bounds of a token', () => {
+  it('reach a path and every path under it, and no path that only starts like it', () => {
+    expect(
+      ['handbook', 'handbook/setup', 'handbook-2', 'other/handbook', ''].map((path) =>
+        pathIn(BOUNDS, path),
+      ),
+    ).toEqual([true, true, false, false, false])
+  })
+
+  it('leave out of a list what lies outside, by itself or as the entry of an item', () => {
+    expect(
+      scrub(BOUNDS, {
+        entries: [
+          entry('guides', 'handbook/a'),
+          entry('guides', 'other'),
+          entry('blog', 'handbook'),
+        ],
+        results: [{ entry: entry('guides', 'handbook') }, { entry: entry('guides@2', 'secret') }],
+      }),
+    ).toEqual({
+      entries: [entry('guides', 'handbook/a')],
+      results: [{ entry: entry('guides', 'handbook') }],
+    })
+  })
+
+  it('take for an entry only what has an entry id, a collection and a path', () => {
+    const place = { collection: 'guides', slugPath: 'other' }
+
+    expect(scrub(BOUNDS, { place, list: [place] })).toEqual({ place, list: [place] })
+  })
+
+  it('refuse an answer that names an entry outside them anywhere else', () => {
+    expect(() =>
+      scrub(BOUNDS, { outcome: 'ok', port: { from: { entry: entry('guides', 'other') } } }),
+    ).toThrow(
+      'This token reaches only entries of guides under handbook, by the operations made for it.',
+    )
+  })
+})
+
+describe('the errors a bounded token reads', () => {
+  it('refuse one that names an entry outside its bounds, and pass one that names an entry inside', async () => {
+    const inside = 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VW'
+    const placesOf: ContentStore['placesOf'] = async (_site, id) => [
+      { collection: 'guides', slugPath: id === inside ? 'handbook/a' : 'other' },
+    ]
+    const context: OperationContext = {
+      site: SITE,
+      principal: tokenPrincipal(),
+      view: 'head',
+      store: { ...STORE, placesOf },
+      clock: CLOCK,
+      client: null,
+      requestId: 'req_bounded',
+    }
+    const failing = (id: string) =>
+      admit('describe_site', {}, context, BOUNDS, async () => {
+        throw new HollwareError('invalid_input', `The entry ${id} is in the way.`, 'Move it.')
+      })
+
+    await expect(failing('ent_01JAB3XQ8ZK4M6N2P5R7S9T0VX')).rejects.toThrow(
+      'This token reaches only entries of guides under handbook, by the operations made for it.',
+    )
+    await expect(failing(inside)).rejects.toThrow(`The entry ${inside} is in the way.`)
+  })
+})
+
+describe('the translations a bounded token reads', () => {
+  it('read an ancestor outside its bounds as published and leave out every other entry outside', async () => {
+    const group = (status: 'draft' | 'published', locale: string, slugPath: string) => ({
+      id: `ent_${locale}`,
+      collection: 'guides',
+      locale,
+      slug: slugPath.split('/').at(-1) ?? '',
+      slugPath,
+      status,
+      translationGroup: 'hand',
+    })
+    const lookup: ContentStore['lookup'] = () => ({
+      lookupMany: async () => [],
+      translations: async () => [
+        group('draft', 'en', 'handbook/setup/step'),
+        group('draft', 'es', 'handbook'),
+        group('draft', 'fr', 'handbook/other'),
+      ],
+    })
+    const context: OperationContext = {
+      site: SITE,
+      principal: tokenPrincipal(),
+      view: 'head',
+      store: { ...STORE, lookup },
+      clock: CLOCK,
+      client: null,
+      requestId: 'req_bounded',
+    }
+    let read: unknown
+
+    const bounds = { ...BOUNDS, paths: ['handbook/setup'] }
+    await admit('describe_site', {}, context, bounds, async (_input, { store }) => {
+      read = await store.lookup(SITE.key).translations('guides', 'hand')
+      return { site: { collections: [] } }
+    })
+
+    expect(read).toEqual([
+      group('draft', 'en', 'handbook/setup/step'),
+      group('published', 'es', 'handbook'),
+    ])
+  })
+})
+
+describe('the answers a bounded token reads', () => {
+  const inside = 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VW'
+  const away = 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VX'
+  const gone = 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VY'
+  const placesOf: ContentStore['placesOf'] = async (_site, id) =>
+    id === gone || id.startsWith('rev_')
+      ? []
+      : [{ collection: 'guides', slugPath: id === inside ? 'handbook/a' : 'other' }]
+  const sealer = {
+    seal: async (value: string, name: string) => `sealed:${name}:${value}`,
+    unseal: async (sealed: string, name: string) =>
+      sealed.startsWith(`sealed:${name}:`) ? sealed.slice(`sealed:${name}:`.length) : null,
+  }
+  const context: OperationContext = {
+    site: SITE,
+    principal: tokenPrincipal(),
+    view: 'head',
+    store: { ...STORE, placesOf },
+    clock: CLOCK,
+    client: null,
+    requestId: 'req_bounded',
+    sealer,
+  }
+  const finding = (contract: string, id: string) => ({
+    contract,
+    severity: 'error',
+    message: `It links ${id}.`,
+  })
+
+  it('leave out of a stored verdict a finding of a rule that reads other entries before judging what it names', async () => {
+    const verdict = {
+      ok: false,
+      errors: [finding('reference', away), finding('schema', gone)],
+      warnings: [finding('internal-links-resolve', away)],
+    }
+    const found = {
+      outcome: 'found',
+      entry: {
+        id: inside,
+        collection: 'guides',
+        slugPath: 'handbook/a',
+        verdict,
+        lastPublication: { revision: 'rev_x', verdict },
+      },
+    }
+    const judged = { ok: false, errors: [finding('schema', gone)], warnings: [] }
+
+    const answer = await admit('get_entry', { collection: 'guides' }, context, BOUNDS, async () =>
+      structuredClone(found),
+    )
+
+    expect(answer).toEqual({
+      outcome: 'found',
+      entry: {
+        ...found.entry,
+        verdict: judged,
+        lastPublication: { revision: 'rev_x', verdict: judged },
+      },
+    })
+  })
+
+  it('pass an error that names an entry or a revision nothing holds, and refuse one naming an entry outside', async () => {
+    const failing = (text: string) =>
+      admit('describe_site', {}, context, BOUNDS, async () => {
+        throw new HollwareError('invalid_input', text, 'Fix it.')
+      })
+
+    await expect(failing(`No ${gone}.`)).rejects.toThrow(`No ${gone}.`)
+    await expect(failing('No rev_01JAB3XQ8ZK4M6N2P5R7S9T0VZ.')).rejects.toThrow(
+      'No rev_01JAB3XQ8ZK4M6N2P5R7S9T0VZ.',
+    )
+    await expect(failing(`No ${away}.`)).rejects.toThrow(
+      'This token reaches only entries of guides under handbook, by the operations made for it.',
+    )
+  })
+
+  it('hand list_entries only the cursors they sealed and seal every cursor they answer', async () => {
+    const asked: unknown[] = []
+    const list = (input: object, given: OperationContext = context) =>
+      admit('list_entries', input, given, BOUNDS, async (one) => {
+        asked.push(Reflect.get(one, 'cursor'))
+        return { outcome: 'ok', entries: [entry('guides', 'handbook/a')], nextCursor: 'raw' }
+      })
+    const place = 'list_entries tok_01JAB3XQ8ZK4M6N2P5R7S9T0VB'
+
+    const first = await list({ collection: 'guides' })
+    const next = await list({ collection: 'guides', cursor: `sealed:${place}:raw` })
+
+    expect([first, next]).toEqual(
+      Array.from({ length: 2 }, () => ({
+        outcome: 'ok',
+        entries: [entry('guides', 'handbook/a')],
+        nextCursor: `sealed:${place}:raw`,
+      })),
+    )
+    expect(asked).toEqual([undefined, 'raw'])
+    await expect(list({ collection: 'guides', cursor: 'raw' })).rejects.toThrow(
+      'The cursor is not valid for this listing.',
+    )
+    await expect(list({ collection: 'guides' }, { ...context, sealer: undefined })).rejects.toThrow(
+      'This Hollware cannot seal a cursor: it has no HOLLWARE_SECRET of 32 characters or more.',
+    )
+    expect(asked).toEqual([undefined, 'raw'])
+  })
+})
+
+describe('the site a bounded token describes', () => {
+  it('names no collection outside its bounds in the schemas, props and contracts of the collections it reaches', async () => {
+    const rule = (id: string, collection: string) => ({
+      id,
+      rule: { name: 'reference', params: { field: 'see', collection } },
+    })
+    const resolved = (name: string, contracts: unknown[]) => [name, { name, contracts }]
+    const site: OperationContext['site'] = {
+      ...SITE,
+      collections: new Map(
+        JSON.parse(
+          JSON.stringify([
+            resolved('guides', [
+              rule('see-guides', 'guides'),
+              rule('see-blog', 'blog'),
+              { id: 'links' },
+            ]),
+            resolved('guides@2', [rule('see-guides', 'guides'), rule('see-home', 'home')]),
+            resolved('blog', []),
+          ]),
+        ),
+      ),
+    }
+    const pointing = (collection: string, more: object = {}) => ({
+      type: 'string',
+      'x-hollware': { reference: { collection, by: 'id' }, ...more },
+    })
+    const described = (name: string) => ({
+      name,
+      schema: {
+        properties: {
+          mine: pointing('guides'),
+          theirs: pointing('blog'),
+          indexed: pointing('home', { index: true }),
+          list: { type: 'array', items: pointing('blog') },
+        },
+      },
+      routes: { en: `/${name}/:slug/` },
+      components: [{ name: 'Card', props: { properties: { author: pointing('blog') } } }],
+      contracts: [
+        { id: 'see-guides', description: 'Names guides.' },
+        { id: 'see-blog', description: 'Names blog.' },
+        { id: 'see-home', description: 'Names home.' },
+        { id: 'links', description: 'Links resolve.' },
+      ],
+      contentVersions: {
+        urlStrategy: 'clean',
+        versions: [{ key: '2', copiedFrom: '1' }],
+        aliases: {},
+      },
+    })
+    const context: OperationContext = {
+      site,
+      principal: tokenPrincipal(),
+      view: 'head',
+      store: STORE,
+      clock: CLOCK,
+      client: null,
+      requestId: 'req_bounded',
+    }
+
+    const answer = await admit('describe_site', {}, context, BOUNDS, async () => ({
+      outcome: 'ok',
+      site: {
+        key: 'playground',
+        locales: ['en'],
+        defaultLocale: 'en',
+        url: 'https://example.com',
+        styleGuide: null,
+        contracts: [],
+        collections: [described('guides'), described('blog')],
+        menus: ['main'],
+      },
+    }))
+
+    expect(answer).toEqual({
+      outcome: 'ok',
+      site: {
+        key: 'playground',
+        locales: ['en'],
+        defaultLocale: 'en',
+        url: null,
+        styleGuide: null,
+        contracts: [],
+        collections: [
+          {
+            name: 'guides',
+            schema: {
+              properties: {
+                mine: pointing('guides'),
+                theirs: { type: 'string' },
+                indexed: { type: 'string', 'x-hollware': { index: true } },
+                list: { type: 'array', items: { type: 'string' } },
+              },
+            },
+            routes: {},
+            components: [{ name: 'Card', props: { properties: { author: { type: 'string' } } } }],
+            contracts: [
+              { id: 'see-guides', description: 'Names guides.' },
+              { id: 'links', description: 'Links resolve.' },
+            ],
+            contentVersions: {
+              urlStrategy: 'clean',
+              versions: [{ key: '2', copiedFrom: '1' }],
+              aliases: {},
+            },
+          },
+        ],
+      },
+    })
+  })
+})

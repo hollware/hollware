@@ -104,7 +104,7 @@ describe('PUT /v1/assets while a site and its store do not match', () => {
       expect([response.status, response.headers.get('retry-after'), await response.json()]).toEqual(
         [
           503,
-          '60',
+          null,
           {
             code: 'unavailable',
             message: 'The site and its content do not match.',

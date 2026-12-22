@@ -2,12 +2,14 @@ import { OPERATIONS } from '@hollware/core'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import * as z from 'zod'
 
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
 import { siteSql } from '../support/store.ts'
 import { setUp } from './definition-world.ts'
 import { warmUpComark } from './support.ts'
+
+const handlers = allHandlers()
 
 vi.setConfig({ testTimeout: 120_000 })
 beforeAll(warmUpComark, 120_000)

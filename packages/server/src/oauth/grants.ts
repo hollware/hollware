@@ -1,4 +1,5 @@
 import type { GrantSummary, OAuthHelpers } from '@cloudflare/workers-oauth-provider'
+import { adminClientIds, isAdminClient, isPending, rememberClients } from './admin.ts'
 
 type Grants = Pick<OAuthHelpers, 'listUserGrants' | 'revokeGrant'>
 
@@ -15,16 +16,14 @@ const CLEANUP_OPERATIONS = 200
 const CLEANUP_DRAINS = 3
 
 export function openSince(held: unknown, since: string | null): boolean {
-  if (since === null) return true
-  const at: unknown =
-    typeof held === 'object' && held !== null ? Reflect.get(held, 'signedInAt') : undefined
-  return typeof at === 'string' && at >= since
+  const at: unknown = Reflect.get(Object(held), 'signedInAt')
+  return since === null || (typeof at === 'string' && at >= since)
 }
 
 async function collect(
   helpers: Pick<Grants, 'listUserGrants'>,
   userId: string,
-  keep: (grant: GrantSummary) => boolean,
+  keep: (grant: GrantSummary) => boolean | Promise<boolean>,
   most: { readonly grants: number; readonly pages: number },
 ): Promise<GrantSummary[]> {
   const grants: GrantSummary[] = []
@@ -34,11 +33,14 @@ async function collect(
       limit: 100,
       ...(cursor === undefined ? {} : { cursor }),
     })
-    grants.push(...listed.items.filter(keep))
+    for (const item of listed.items) {
+      if (await keep(item)) grants.push(item)
+      if (grants.length === most.grants) return grants
+    }
     cursor = listed.cursor
     if (cursor === undefined) break
   }
-  return grants.slice(0, most.grants)
+  return grants
 }
 
 const ANY = { grants: Infinity, pages: Infinity }
@@ -46,7 +48,7 @@ const ANY = { grants: Infinity, pages: Infinity }
 export function everyGrant(
   helpers: Pick<Grants, 'listUserGrants'>,
   userId: string,
-  keep: (grant: GrantSummary) => boolean,
+  keep: (grant: GrantSummary) => boolean | Promise<boolean>,
 ): Promise<GrantSummary[]> {
   return collect(helpers, userId, keep, ANY)
 }
@@ -54,24 +56,59 @@ export function everyGrant(
 export function grantsOf(
   helpers: Pick<Grants, 'listUserGrants'>,
   userId: string,
-  since: string | null,
+  keep: (grant: GrantSummary) => boolean | Promise<boolean>,
 ): Promise<GrantSummary[]> {
-  return collect(helpers, userId, ({ metadata }) => openSince(metadata, since), {
-    ...ANY,
-    grants: LISTED,
-  })
+  return collect(helpers, userId, keep, { ...ANY, grants: LISTED })
+}
+
+export interface SignIns {
+  readonly since: string | null
+  readonly adminSince: string | null
+}
+
+export function memberOf(db: D1Database, site: string, userId: string) {
+  return db
+    .prepare(
+      `SELECT m.role, u.sign_ins_since AS since, u.admin_sign_ins_since AS adminSince
+        FROM members AS m JOIN users AS u ON u.id = m.user_id
+        WHERE m.site_id = ?1 AND m.user_id = ?2`,
+    )
+    .bind(site, userId)
+    .first<{ role: string; since: string | null; adminSince: string | null }>()
+}
+
+export async function closes(
+  held: unknown,
+  signIns: SignIns,
+  admin: () => boolean | Promise<boolean>,
+): Promise<boolean> {
+  return (
+    !openSince(held, signIns.since) || (!openSince(held, signIns.adminSince) && (await admin()))
+  )
+}
+
+export function markedAdmin(grant: { readonly metadata?: unknown }): boolean {
+  return Reflect.get(Object(grant.metadata), 'admin') === true
 }
 
 export async function closedGrant(
+  db: D1Database,
   kv: KVNamespace,
   grant: { readonly userId: string; readonly grantId: string },
-  since: string | null,
+  signIns: SignIns,
 ): Promise<boolean> {
-  const held = await kv.get<{ metadata?: unknown }>(
+  const held = await kv.get<{ clientId?: unknown; metadata?: unknown }>(
     `grant:${grant.userId}:${grant.grantId}`,
     'json',
   )
-  return held !== null && !openSince(held.metadata, since)
+  return (
+    held !== null &&
+    closes(
+      held.metadata,
+      signIns,
+      async () => markedAdmin(held) || isAdminClient(db, kv, grant.userId, held.clientId),
+    )
+  )
 }
 
 export async function dropClosed(helpers: Grants, userId: string, since: string): Promise<void> {
@@ -83,8 +120,7 @@ export async function dropClosed(helpers: Grants, userId: string, since: string)
 }
 
 export function siteOf(metadata: unknown): string | null {
-  if (typeof metadata !== 'object' || metadata === null) return null
-  const site: unknown = Reflect.get(metadata, 'site')
+  const site: unknown = Reflect.get(Object(metadata), 'site')
   return typeof site === 'string' ? site : null
 }
 
@@ -102,6 +138,29 @@ const OUTLIVED = new Error('The run outlived its hold on the grant cleanups')
 
 const leased = (at: number) =>
   `EXISTS (SELECT 1 FROM _hollware_meta WHERE key = 'grant_cleanups' AND value = ?${String(at)})`
+
+interface Cleanup {
+  readonly id: string
+  readonly site_id: string
+  readonly user_id: string
+  readonly everywhere: number | null
+  readonly origins: string | null
+  readonly closed_before: string | null
+  readonly cursor: string | null
+  readonly pass: number
+}
+
+type Held = { readonly clientId?: unknown; readonly metadata?: unknown }
+
+function cleaning(cleanup: Cleanup, admins: ReadonlySet<string>): (grant: Held) => boolean {
+  const { closed_before: closedBefore } = cleanup
+  if (closedBefore === null) {
+    return ({ metadata }) => cleanup.everywhere === 1 || siteOf(metadata) === cleanup.site_id
+  }
+  return (grant) =>
+    (markedAdmin(grant) || admins.has(String(grant.clientId))) &&
+    !openSince(grant.metadata, closedBefore)
+}
 
 export async function stepGrantCleanups(
   db: D1Database,
@@ -226,31 +285,53 @@ async function step(
   }
   if (drains.length === CLEANUP_DRAINS || spent + CLEANUP_PAGE + 1 > CLEANUP_OPERATIONS) return
   const cleanup = await db
-    .prepare('SELECT * FROM grant_cleanups ORDER BY created_at, id LIMIT 1')
-    .first<{
-      id: string
-      site_id: string
-      user_id: string
-      everywhere: number
-      cursor: string | null
-      pass: number
-    }>()
+    .prepare(
+      `SELECT id, site_id, user_id, everywhere, NULL AS closed_before,NULL AS origins, cursor,
+          pass, created_at FROM grant_cleanups
+        UNION ALL
+        SELECT id, site_id, user_id, NULL, closed_before,origins, cursor, pass, created_at
+          FROM admin_sign_outs
+        ORDER BY created_at, id LIMIT 1`,
+    )
+    .first<Cleanup>()
   if (cleanup === null) return
+  if (cleanup.origins !== null) {
+    if (spent) return
+    held()
+    const [origin, ...rest] = cleanup.origins.split(/\s+/)
+    await rememberClients(db, kv, origin ?? '', held).catch(async (error: unknown) => {
+      if (isPending(error))
+        await db
+          .prepare(`UPDATE admin_sign_outs SET created_at=?1 WHERE id=?2 AND ${leased(3)}`)
+          .bind(now, cleanup.id, lease)
+          .run()
+      throw error
+    })
+    held()
+    await db
+      .prepare(`UPDATE admin_sign_outs SET origins=?1 WHERE id=?2 AND origins=?3 AND ${leased(4)}`)
+      .bind(rest.join(' ') || null, cleanup.id, cleanup.origins, lease)
+      .run()
+    return
+  }
+  const admins = cleanup.closed_before === null ? new Set<string>() : await adminClientIds(db)
   held()
   const listed = await kv.list({
     prefix: `grant:${cleanup.user_id}:`,
     limit: CLEANUP_PAGE,
     cursor: cleanup.cursor,
   })
+  const cleans = cleaning(cleanup, admins)
   const found: string[] = []
   let unread = false
   for (const { name } of listed.keys) {
     held()
-    const grant = await kv.get<{ metadata?: unknown }>(name, 'json')
+    const grant = await kv.get<Held>(name, 'json')
     if (grant === null) unread = true
-    else if (cleanup.everywhere || siteOf(grant.metadata) === cleanup.site_id) found.push(name)
+    else if (cleans(grant)) found.push(name)
   }
   held()
+  const jobs = cleanup.closed_before === null ? 'grant_cleanups' : 'admin_sign_outs'
   const cursor = unread ? cleanup.cursor : listed.list_complete ? null : listed.cursor
   const pass = !unread && listed.list_complete ? cleanup.pass + 1 : cleanup.pass
   await db.batch([
@@ -258,21 +339,20 @@ async function step(
       .prepare(
         `INSERT INTO grant_drains (id, site_id, name, pass, created_at, updated_at)
           SELECT ${FRESH_ID}, ?2, value, 0, ?4, ?4 FROM json_each(?3)
-          WHERE EXISTS (SELECT 1 FROM grant_cleanups WHERE id = ?1) AND ${leased(5)}
+          WHERE EXISTS (SELECT 1 FROM ${jobs} WHERE id = ?1) AND ${leased(5)}
           ON CONFLICT (name) DO UPDATE SET cursor = NULL, pass = 0, updated_at = excluded.updated_at`,
       )
       .bind(cleanup.id, cleanup.site_id, JSON.stringify(found), now, lease),
     pass === 2
       ? db
           .prepare(
-            `DELETE FROM grant_cleanups WHERE ${leased(4)}
-              AND EXISTS (SELECT 1 FROM grant_cleanups WHERE id = ?1)
+            `DELETE FROM ${jobs} WHERE ${leased(4)} AND EXISTS (SELECT 1 FROM ${jobs} WHERE id = ?1)
               AND (id = ?1 OR (user_id = ?2 AND ?3 = 1))`,
           )
           .bind(cleanup.id, cleanup.user_id, cleanup.everywhere, lease)
       : db
           .prepare(
-            `UPDATE grant_cleanups SET cursor = ?2, pass = ?3, updated_at = ?4
+            `UPDATE ${jobs} SET cursor = ?2, pass = ?3, updated_at = ?4
               WHERE id = ?1 AND ${leased(5)}`,
           )
           .bind(cleanup.id, cursor, pass, now, lease),

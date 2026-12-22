@@ -11,7 +11,7 @@ import type { SharedContext } from './operation-context.ts'
 import type { GatewayEnv, GatewayLogEntry } from './types.ts'
 import { cross, Refusal } from '../boundary.ts'
 import { operationLine } from '../audit/operations.ts'
-import { ERROR_STATUSES } from './error-statuses.ts'
+import { ERROR_STATUSES, retryAfter } from './error-statuses.ts'
 import { declaredRun, RUN_HEADERS } from '../ops/declared-run.ts'
 
 export interface OpsApiOptions {
@@ -84,7 +84,7 @@ export function installOpsApi(app: Hono<GatewayEnv>, options: OpsApiOptions): vo
           return json(
             { code: error.code, message: error.message, fix: error.fix },
             ERROR_STATUSES[error.code],
-            error.code === 'unavailable' ? { 'retry-after': '60' } : {},
+            retryAfter(error),
           )
         }
         options.log({

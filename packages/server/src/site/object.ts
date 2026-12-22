@@ -7,6 +7,7 @@ import { archivedRefusal, unreachableRefusal } from '../db/errors.ts'
 import { createSiteStore, type SiteContent } from '../db/store.ts'
 import type { GrantUsage } from '../db/refusals.ts'
 import type { Clock, OperationStamp } from '../ports.ts'
+import { Transient } from '../ports.ts'
 import { migrateSite } from './migrate.ts'
 import type { Reach } from './reach.ts'
 import { d1Over, executeIn, runIn, type Executed, type Statement } from './sql.ts'
@@ -28,7 +29,12 @@ export type Answer =
   | { readonly ok: true; readonly value: unknown }
   | {
       readonly ok: false
-      readonly refused: { readonly code: ErrorCode; readonly message: string; readonly fix: string }
+      readonly refused: {
+        readonly code: ErrorCode
+        readonly message: string
+        readonly fix: string
+        readonly transient?: boolean
+      }
     }
 
 const READ = /^\s*select\b/i
@@ -181,7 +187,12 @@ export class SiteStore extends DurableObject<SiteStoreEnv> {
       if (refusal === null) throw error
       return {
         ok: false,
-        refused: { code: refusal.code, message: refusal.message, fix: refusal.fix },
+        refused: {
+          code: refusal.code,
+          message: refusal.message,
+          fix: refusal.fix,
+          transient: refusal instanceof Transient,
+        },
       }
     }
   }

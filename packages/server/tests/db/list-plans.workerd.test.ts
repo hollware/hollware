@@ -374,3 +374,27 @@ it('finds the page that answers each page of a deleted version by the index of i
     'SEARCH n USING INDEX entries_slug_path (site_id=? AND collection=? AND locale=? AND slug_path=?)',
   ])
 })
+
+it('finds the places of an id from the index of each, scanning only the id and its entry', async () => {
+  const { db, prepared } = recordStatements(content)
+  await sqlStore(db).placesOf(site, 'blog_en_5_x')
+  const statement = prepared[0] ?? ''
+  const lines = await plan(
+    statement,
+    Array.from(statement.matchAll(/\?/g), () => site),
+  )
+  const entry = 'SEARCH e USING INDEX entries_id_site (id=? AND site_id=?)'
+  const open = 'SEARCH c USING COVERING INDEX changesets_list (site_id=? AND status=?)'
+  const item =
+    'SEARCH i USING INDEX changeset_items_entry (site_id=? AND changeset_id=? AND entry_id=?)'
+  expect(lines.filter((line) => /^(SEARCH|SCAN) /.test(line))).toEqual([
+    'SCAN CONSTANT ROW',
+    'SEARCH revisions USING INDEX revisions_id_site (id=? AND site_id=?)',
+    'SCAN ids',
+    entry,
+    'SCAN ids',
+    entry,
+    open,
+    item,
+  ])
+})

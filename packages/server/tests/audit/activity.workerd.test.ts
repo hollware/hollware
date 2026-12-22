@@ -240,7 +240,7 @@ describe("the admin's changes of identity", () => {
       ['invitation.revoke', 'ok', true, 'invitation', invited.id, null],
       ['member.role', 'ok', true, 'user', editor.userId, '{"role":"author"}'],
       ['member.remove', 'ok', true, 'user', editor.userId, null],
-      ['session.end_all', 'ok', true, 'user', owner.userId, '{"sessions":1,"adminGrants":1}'],
+      ['session.end_all', 'ok', true, 'user', owner.userId, '{"sessions":1}'],
     ])
   })
 

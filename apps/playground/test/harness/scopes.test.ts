@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 
-import { agentWith, migrate, seedOwnerToken } from './support.ts'
+import { agentWith, ALL_SCOPES, migrate, SITE_KEY, seedOwnerToken } from './support.ts'
 import { createPlaygroundHarness, HOLLWARE_URL, HOLLWARE_WORKER } from './workers.ts'
 
 const server = createPlaygroundHarness()
@@ -9,6 +9,7 @@ type Ops = { ops(name: string, input: unknown, options: { token: string }): Prom
 
 let older = ''
 let menus = ''
+let bounded = ''
 
 function field(value: unknown, ...path: string[]): unknown {
   return path.reduce<unknown>(
@@ -46,6 +47,7 @@ beforeAll(async () => {
   await migrate(server)
   older = await seedOwnerToken(server, ['content:read', 'content:write'])
   menus = await seedOwnerToken(server, ['menus:manage'])
+  bounded = await seedOwnerToken(server, ALL_SCOPES, SITE_KEY, '{"collections":["blog"]}')
 })
 
 afterAll(async () => {
@@ -100,5 +102,31 @@ describe('a token of menus:manage alone', () => {
     })
 
     expect([set.status, field(set.body, 'outcome')]).toEqual([200, 'recorded'])
+  })
+})
+
+describe('a token bounded to the blog', () => {
+  it('writes a draft there over MCP and is refused another collection, a publication and RPC reads of the whole site', async () => {
+    const agent = agentWith(server, bounded)
+    const created = await agent.call('create_draft', draft('bounded-over-mcp'))
+    const elsewhere = await overHttp(bounded, 'create_draft', {
+      ...draft('bounded-in-docs'),
+      collection: 'docs',
+    })
+    const publishing = await overHttp(bounded, 'publish', {
+      id: field(created.output, 'entry', 'id'),
+      version: 1,
+    })
+    const read = await server.fetch(`${HOLLWARE_URL}/v1/blog`, {
+      headers: { authorization: `Bearer ${bounded}` },
+    })
+
+    expect(created.output['outcome']).toBe('saved')
+    expect([elsewhere.status, field(elsewhere.body, 'code')]).toEqual([403, 'insufficient_scope'])
+    expect([publishing.status, field(publishing.body, 'code')]).toEqual([403, 'insufficient_scope'])
+    expect(read.status).toBe(403)
+    await expect(overRpc(bounded, 'publish', { id: 'ent_x', version: 1 })).rejects.toThrow(
+      'This token reaches only entries of blog under any path, by the operations made for it.',
+    )
   })
 })

@@ -26,6 +26,7 @@ import type { ReadHandlers } from '../ops/read-handlers.ts'
 import type { OperationContext } from '../ops/types.ts'
 import type { CandidateView, Clock } from '../ports.ts'
 import type { ReadCache } from './read-cache.ts'
+import { Transient } from '../ports.ts'
 
 export interface RpcLogEntry {
   readonly kind: 'rpc_error'
@@ -72,7 +73,7 @@ const BINDING_PRINCIPAL: Principal = Object.freeze({
 } as const)
 
 function changing(): HollwareError {
-  return new HollwareError(
+  return new Transient(
     'unavailable',
     'The site is changing its definition, and this Worker does not have the new one yet.',
     'Try again in a minute.',

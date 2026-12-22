@@ -47,7 +47,7 @@ import { invitations, members, tokens, users } from '../db/schema.ts'
 import {
   cleanName,
   createInvitation,
-  endSessions,
+  signOutEverywhere,
   markSent,
   identitiesOf,
   MAX_NAME_LENGTH,
@@ -58,10 +58,16 @@ import {
   renewInvitation,
   revokeInvitation,
   renameUser,
-  signInsSince,
+  signInsOf,
 } from '../identity/store.ts'
-import { adminClient } from '../oauth/admin.ts'
-import { everyGrant, grantsOf, openSince, siteOf } from '../oauth/grants.ts'
+import {
+  adminClient,
+  adminClientIds,
+  adminOrigins,
+  isAdminClient,
+  isPending,
+} from '../oauth/admin.ts'
+import { closes, everyGrant, grantsOf, markedAdmin, siteOf, type SignIns } from '../oauth/grants.ts'
 import {
   ACTIVITY_CSV_COLUMNS,
   ActivityInputError,
@@ -76,7 +82,7 @@ import * as agentsApi from './agents-api.ts'
 import * as delegations from './grants-api.ts'
 import { isNewer, latestRelease } from './release.ts'
 import manifest from '../../package.json' with { type: 'json' }
-import type { OAuthHelpers } from '@cloudflare/workers-oauth-provider'
+import type { GrantSummary, OAuthHelpers } from '@cloudflare/workers-oauth-provider'
 
 const INVITATION_DAYS = 7
 const INVITABLE = ['admin', 'editor', 'author', 'reviewer'] as const
@@ -1224,12 +1230,29 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
     ),
   )
 
-  const grantsApi = async (c: Context<GatewayEnv>) => {
+  const grantsApi = (c: Context<GatewayEnv>, userId: string) => {
     const oauth = options.oauth(c.env.HOLLWARE_PUBLIC_URL)
-    return {
-      helpers: oauth.authorizationServer.getOAuthApi(c.env),
-      admin: (await adminClient(oauth, c.env)).clientId,
+    const db = c.env.DB
+    let admins: Promise<Set<string>> | undefined
+    let imported: Promise<void> | undefined
+    const shown = async (grant: GrantSummary) =>
+      markedAdmin(grant) || (await (admins ??= adminClientIds(db))).has(String(grant.clientId))
+    const isAdmin = async (grant: GrantSummary) => {
+      if (await shown(grant)) return true
+      await (imported ??= isAdminClient(db, c.env.OAUTH_KV, userId, '').then(() => {
+        admins = undefined
+      }))
+      return shown(grant)
     }
+    const openFor = (signIns: SignIns, unclassified?: Set<string>) => async (grant: GrantSummary) =>
+      !(await closes(grant.metadata, signIns, () =>
+        isAdmin(grant).catch((error: unknown) => {
+          if (unclassified === undefined || !isPending(error)) throw error
+          unclassified.add(grant.id)
+          return false
+        }),
+      ))
+    return { helpers: oauth.authorizationServer.getOAuthApi(c.env), openFor, shown }
   }
 
   app.get(
@@ -1238,17 +1261,13 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
       null,
       async (c, person) => {
         const passkeys = await passkeySummaries(connect(c.env.DB), person.userId)
-        const { helpers, admin: ours } = await grantsApi(c)
-        const since = await signInsSince(connect(c.env.DB), person.userId)
-        const grants = await grantsOf(helpers, person.userId, since)
+        const { helpers, openFor, shown } = grantsApi(c, person.userId)
+        const signIns = await signInsOf(connect(c.env.DB), person.userId)
+        const unclassified = new Set<string>()
+        const grants = await grantsOf(helpers, person.userId, openFor(signIns, unclassified))
         const names = new Map<string, Promise<string>>()
-        const nameOf = (clientId: string) => {
-          const known = names.get(clientId)
-          if (known !== undefined) return known
-          const asked = clientName(helpers, clientId)
-          names.set(clientId, asked)
-          return asked
-        }
+        const nameOf = (clientId: string) =>
+          names.get(clientId) ?? names.set(clientId, clientName(helpers, clientId)).get(clientId)
         const apps = await Promise.all(
           grants.map(async (grant) => ({
             grantId: grant.id,
@@ -1257,7 +1276,7 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
             scopes: grant.scope.filter(isScope),
             site: siteOf(grant.metadata),
             createdAt: new Date(grant.createdAt * 1000).toISOString(),
-            admin: grant.clientId === ours,
+            admin: unclassified.has(grant.id) ? null : await shown(grant),
           })),
         )
         apps.sort(
@@ -1424,17 +1443,17 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
           return refused('Give the grantId of one of your apps.', 'Send { "grantId": "…" }.')
         }
         note.target = { type: 'grant', id: grantId }
-        const { helpers, admin: ours } = await grantsApi(c)
-        const since = await signInsSince(connect(c.env.DB), person.userId)
+        const { helpers, openFor, shown } = grantsApi(c, person.userId)
+        const open = openFor(await signInsOf(connect(c.env.DB), person.userId))
         const [grant] = await everyGrant(
           helpers,
           person.userId,
-          ({ id, metadata }) => id === grantId && openSince(metadata, since),
+          async (one) => one.id === grantId && (await open(one)),
         )
         if (grant === undefined) {
           return refused('You connected no such app.', 'List your apps and pick one of them.', 404)
         }
-        if (grant.clientId === ours) {
+        if (await shown(grant)) {
           return refused(
             'That is this admin: it is not revoked here.',
             'Sign out from the person menu, or sign out everywhere.',
@@ -1454,19 +1473,19 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
     admin(
       'session.end_all',
       async (c, person, note) => {
-        const db = connect(c.env.DB)
-        const ended = await endSessions(db, person.userId)
-        const { helpers, admin: ours } = await grantsApi(c)
-        const since = await signInsSince(db, person.userId)
-        const admins = await everyGrant(
-          helpers,
-          person.userId,
-          ({ clientId, metadata }) => clientId === ours && openSince(metadata, since),
-        )
-        for (const grant of admins) await helpers.revokeGrant(grant.id, person.userId)
+        const ended = await signOutEverywhere(connect(c.env.DB), {
+          origins: adminOrigins(c.env),
+          userId: person.userId,
+          site: person.site,
+          at: options.clock.now().toISOString(),
+        })
         note.target = { type: 'user', id: person.userId }
-        note.detail = { sessions: ended, adminGrants: admins.length }
-        return json({ outcome: 'ended', sessions: ended, adminGrants: admins.length })
+        const deferred = await isAdminClient(c.env.DB, c.env.OAUTH_KV, person.userId, '').then(
+          () => false,
+          () => true,
+        )
+        note.detail = { sessions: ended, ...(deferred ? { registrationDeferred: true } : {}) }
+        return json({ outcome: 'ended', sessions: ended })
       },
       { anyone: true, everySite: true },
     ),

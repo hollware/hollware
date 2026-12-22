@@ -5,11 +5,16 @@ import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test'
 import {
   checkAdmin,
   checkBudgets,
+  checkRebuild,
   checkRun,
   checkStartup,
+  whenWritten,
+  chunkCycles,
+  findWorkerDirectory,
   gzipBytes,
   measureAdmin,
   measureBuild,
+  parseArguments,
   median,
   packageOfSource,
   parseBudgets,
@@ -17,6 +22,7 @@ import {
   type Budgets,
   type Measurement,
   type ModuleSize,
+  USAGE,
 } from './check-budgets.ts'
 
 let directory: string
@@ -48,6 +54,7 @@ const BUDGETS: Budgets = {
     files: ['packages/server/src/db/writes.ts'],
     reason: 'A read never writes.',
   },
+  lazyChunks: { min: 0, max: 3, reason: 'One chunk loads every lazy module at once.' },
 }
 
 const KIB = 1024
@@ -59,8 +66,9 @@ function module(
   startup: boolean,
   packages: string[] = [],
   sources: string[] = [],
+  imports: string[] = [],
 ): ModuleSize {
-  return { file, bytes: 0, gzipBytes: 0, startup, packages, sources }
+  return { file, bytes: 0, gzipBytes: 0, startup, packages, sources, imports }
 }
 
 function measurement(
@@ -68,7 +76,7 @@ function measurement(
   totalGzipBytes: number,
   modules: ModuleSize[],
 ): Measurement {
-  return { main: 'index.js', modules, startupGzipBytes, totalGzipBytes }
+  return { main: 'index.js', modules, cycles: [], startupGzipBytes, totalGzipBytes }
 }
 
 const PLACED = [
@@ -84,10 +92,11 @@ describe('budgets.json', () => {
     )
 
     expect(budgets.main.gzipKiB).toBe(128)
-    expect(budgets.total.gzipKiB).toBe(566)
+    expect(budgets.total.gzipKiB).toBe(560)
     expect(budgets.adminEntry.gzipKiB).toBe(227)
     expect(budgets.admin.gzipKiB).toBe(1012)
     expect(budgets.startup.ms).toBe(50)
+    expect([budgets.lazyChunks.min, budgets.lazyChunks.max]).toEqual([8, 14])
     expect(budgets.lazyPackages.packages).toEqual([
       'comark',
       '@levischuck/tiny-cbor',
@@ -152,6 +161,7 @@ describe('budgets.json', () => {
       'packages/server/src/ops/translation-compare.ts',
       'packages/server/src/db/translation-states.ts',
       'packages/server/src/boundary.ts',
+      'packages/server/src/bounded.ts',
       'packages/server/src/db/refusals.ts',
       'packages/server/src/db/grants.ts',
       'packages/server/src/ops/grants.ts',
@@ -193,6 +203,7 @@ describe('budgets.json', () => {
         startup: BUDGETS.startup,
         lazyPackages: BUDGETS.lazyPackages,
         lazySources: BUDGETS.lazySources,
+        lazyChunks: BUDGETS.lazyChunks,
       },
       '"main"',
     ],
@@ -214,6 +225,27 @@ describe('budgets.json', () => {
       'a lazy source that is not a path',
       { ...BUDGETS, lazySources: { files: [''], reason: 'x' } },
       '"lazySources"',
+    ],
+    ['no lazy chunk count', { ...BUDGETS, lazyChunks: undefined }, '"lazyChunks"'],
+    [
+      'a negative lazy chunk count',
+      { ...BUDGETS, lazyChunks: { min: -1, max: 3, reason: 'x' } },
+      '"lazyChunks"',
+    ],
+    [
+      'a lazy chunk count whose most is below its least',
+      { ...BUDGETS, lazyChunks: { min: 3, max: 2, reason: 'x' } },
+      '"lazyChunks"',
+    ],
+    [
+      'a lazy chunk count that is not an integer',
+      { ...BUDGETS, lazyChunks: { min: 2.5, max: 3, reason: 'x' } },
+      '"lazyChunks"',
+    ],
+    [
+      'a lazy chunk count without its reason',
+      { ...BUDGETS, lazyChunks: { min: 2, max: 3, reason: ' ' } },
+      '"lazyChunks"',
     ],
   ])('refuses %s', (_name, json, mentions) => {
     expect(() => parseBudgets(JSON.stringify(json))).toThrow(mentions)
@@ -434,6 +466,223 @@ function buildFixture(): void {
   )
   write('node_modules/left-pad/index.js', 'module.exports = 1')
 }
+
+describe('lazy chunk count', () => {
+  const counted: Budgets = { ...BUDGETS, lazyChunks: { ...BUDGETS.lazyChunks, min: 2 } }
+  const lazy = (count: number) => [
+    module('index.js', true),
+    ...Array.from({ length: count }, (_, n) =>
+      module(`assets/${n}.js`, false, ['comark', '@comark/html'], [WRITES]),
+    ),
+  ]
+
+  it('passes a Worker with the least and the most lazy chunks of budgets.json', () => {
+    expect(checkBudgets(measurement(1, 1, lazy(2)), counted)).toEqual([])
+    expect(checkBudgets(measurement(1, 1, lazy(3)), counted)).toEqual([])
+  })
+
+  it('fails a Worker whose lazy modules sit in fewer chunks, or in more, saying why', () => {
+    expect(checkBudgets(measurement(1, 1, lazy(1)), counted)).toEqual([
+      {
+        rule: 'lazy-chunk-count',
+        message:
+          'The Worker has 1 lazy chunks, outside the 2 to 3 of lazyChunks in budgets.json. One chunk loads every lazy module at once.',
+      },
+    ])
+    expect(checkBudgets(measurement(1, 1, lazy(4)), counted).map(({ rule }) => rule)).toEqual([
+      'lazy-chunk-count',
+    ])
+  })
+})
+
+describe('checkRebuild', () => {
+  const built = (lazyChunks: number, cycles: string[][] = []): Measurement => ({
+    ...measurement(1, 1, [
+      module('index.js', true),
+      ...Array.from({ length: lazyChunks }, (_, n) => module(`${n}.js`, false)),
+    ]),
+    cycles,
+  })
+
+  const rebuild = (label: string, asked: string[][], measured: Measurement, modules = 3) => ({
+    label,
+    asked,
+    modules,
+    measurement: measured,
+  })
+  const lookups = (
+    label: string,
+    asked: number,
+    distinct: number,
+    modules: number,
+    most: number,
+    contexts: number,
+  ) =>
+    `The ${label} of the playground through one vite.config asked rolldown ${asked} times about ${distinct} of its ${modules} modules, about one module ${most} times, through ${contexts} context objects, through hollwareChunks() of hollware/vite, which looks up each module of a build once, when it plans the graph of the first module named, and answers the rest of the build from that plan: more makes a build quadratic in its modules, and none means the build never named a lazy module.`
+
+  it('passes builds through one config that look each of their modules up once, through any number of context objects, and make the same lazy chunks', () => {
+    expect(
+      checkRebuild([
+        rebuild('build', [['a', 'b'], ['c']], built(2)),
+        rebuild('watched build', [['c', 'a', 'b']], built(2)),
+        rebuild('rebuild', [['b'], []], built(2)),
+      ]),
+    ).toEqual([])
+  })
+
+  it('fails a build that looks a module up twice, even through two context objects, more often than it has modules or never, has a cycle, or makes other lazy chunks than the first', () => {
+    expect(
+      checkRebuild([
+        rebuild('build', [['a', 'b'], ['b']], built(2)),
+        rebuild('watched build', [['a', 'b', 'c']], built(2), 2),
+        rebuild('rebuild', [[]], built(3, [['x.js', 'y.js']])),
+      ]),
+    ).toEqual([
+      { rule: 'rebuild-lookups', message: lookups('build', 3, 2, 3, 2, 2) },
+      { rule: 'rebuild-lookups', message: lookups('watched build', 3, 3, 2, 1, 1) },
+      { rule: 'rebuild-lookups', message: lookups('rebuild', 0, 0, 3, 0, 1) },
+      {
+        rule: 'rebuild-cycle',
+        message:
+          'The rebuild of the playground through one vite.config has the chunks x.js, y.js, which import each other: hollwareChunks() of hollware/vite planned it with the graph of an earlier build.',
+      },
+      {
+        rule: 'rebuild-chunks',
+        message:
+          'Builds of the playground through one vite.config made 2, 2, 3 lazy chunks of one graph: hollwareChunks() of hollware/vite carried a plan from one build into the next.',
+      },
+    ])
+  })
+})
+
+describe('whenWritten', () => {
+  it('answers what was written once the build has started, and fails on a start that fails, before or after the write', async () => {
+    const failed: unknown[] = []
+    await expect(
+      whenWritten(
+        Promise.resolve('rebuild'),
+        () => Promise.resolve(),
+        (error) => failed.push(error),
+      ),
+    ).resolves.toBe('rebuild')
+    let started: () => void = () => {}
+    const late = whenWritten(
+      Promise.resolve('rebuild'),
+      () => new Promise<void>((done) => (started = done)),
+      (error) => failed.push(error),
+    )
+    await expect(Promise.race([late, Promise.resolve('starting')])).resolves.toBe('starting')
+    started()
+    await expect(late).resolves.toBe('rebuild')
+    const after = new Error('the watcher did not start')
+    await expect(
+      whenWritten(
+        Promise.resolve('rebuild'),
+        () => Promise.reject(after),
+        (error) => failed.push(error),
+      ),
+    ).rejects.toBe(after)
+    expect(failed).toEqual([after])
+  })
+})
+
+describe('parseArguments', () => {
+  it('reads --sizes-only and --help and refuses anything else', () => {
+    expect(parseArguments([])).toEqual({ sizesOnly: false })
+    expect(parseArguments(['--sizes-only'])).toEqual({ sizesOnly: true })
+    expect(parseArguments(['--sizes-only', '--help'])).toBe('help')
+    expect(parseArguments(['--size-only'])).toBe(null)
+    expect(USAGE).toContain(
+      '--sizes-only  check the sizes and the chunks of one build: no startup time, no write cost and no rebuilds',
+    )
+  })
+})
+
+describe('findWorkerDirectory', () => {
+  it('finds the one directory of a build with a wrangler.json, whatever the other directories', () => {
+    write('client/index.html', '')
+    write('client/assets/a.js', '')
+    write('hollware_playground/wrangler.json', '{}')
+    write('aaa.json', '{}')
+    expect(findWorkerDirectory(directory)).toBe(join(directory, 'hollware_playground'))
+  })
+
+  it('refuses a build with no Worker or with two', () => {
+    write('client/index.html', '')
+    expect(() => findWorkerDirectory(directory)).toThrow(
+      `expected one Worker in the build at ${directory}, found 0`,
+    )
+    write('one/wrangler.json', '{}')
+    write('two/wrangler.json', '{}')
+    expect(() => findWorkerDirectory(directory)).toThrow(
+      `expected one Worker in the build at ${directory}, found 2`,
+    )
+  })
+})
+
+describe('chunkCycles', () => {
+  it('finds no cycle where every chunk imports only chunks that do not import it back', () => {
+    expect(
+      chunkCycles([
+        module('index.js', true, [], [], ['a.js', 'b.js']),
+        module('a.js', false, [], [], ['b.js']),
+        module('b.js', false),
+      ]),
+    ).toEqual([])
+  })
+
+  it('finds each group of chunks that import each other, through any number of chunks', () => {
+    expect(
+      chunkCycles([
+        module('index.js', true, [], [], ['c.js']),
+        module('a.js', false, [], [], ['b.js']),
+        module('b.js', false, [], [], ['a.js', 'd.js']),
+        module('c.js', false, [], [], ['d.js']),
+        module('d.js', false, [], [], ['e.js']),
+        module('e.js', false, [], [], ['c.js', 'f.js']),
+        module('f.js', false),
+        module('g.js', false, [], [], ['g.js']),
+      ]),
+    ).toEqual([['a.js', 'b.js'], ['c.js', 'd.js', 'e.js'], ['g.js']])
+  })
+
+  it('fails a build whose chunks import each other, naming them', () => {
+    expect(
+      checkBudgets(
+        { ...measurement(1, 1, PLACED), cycles: [['assets/c.js', 'assets/d.js']] },
+        BUDGETS,
+      ),
+    ).toEqual([
+      {
+        rule: 'chunk-cycle',
+        message:
+          'The chunks assets/c.js, assets/d.js import each other: whichever an isolate loads first is evaluated before the others have set what it reads, and the Worker answers 500 or a handler is undefined. Group the lazy chunks with hollwareChunks() of hollware/vite, which merges none into a cycle.',
+      },
+    ])
+  })
+
+  it('reads the static imports of each chunk from the Vite manifest, not its dynamic ones', () => {
+    buildFixture()
+    expect(
+      Object.fromEntries(measureBuild(directory).modules.map((m) => [m.file, m.imports])),
+    ).toEqual({
+      'assets/lazy.js': ['assets/shared.js'],
+      'assets/leaf.js': [],
+      'assets/shared.js': ['assets/leaf.js'],
+      'index.js': ['assets/shared.js'],
+    })
+    write(
+      '.vite/manifest.json',
+      JSON.stringify({
+        main: { file: 'index.js', isEntry: true, imports: ['shared'], dynamicImports: ['lazy'] },
+        shared: { file: 'assets/shared.js', imports: ['leaf'] },
+        leaf: { file: 'assets/leaf.js', imports: ['shared'] },
+        lazy: { file: 'assets/lazy.js', imports: ['shared'] },
+      }),
+    )
+    expect(measureBuild(directory).cycles).toEqual([['assets/leaf.js', 'assets/shared.js']])
+  })
+})
 
 describe('measureBuild', () => {
   it('requires the actual readers in a release build', () => {

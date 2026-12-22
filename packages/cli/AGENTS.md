@@ -11,6 +11,14 @@
   with the command on stderr and return 1. Let bugs escape except in import and export,
   which use withoutToken while holding credentials.
 
+- `hollware/vite` is the Vite plugin `hollwareChunks()`: by default only the Cloudflare plugin's
+  Worker, found by its entry in `rolldownOptions` or `rollupOptions` once every plugin configured it
+  (refuse none or several, `environments` names them) afresh at each `config`, its output read and
+  written only in `rolldownOptions`, where Vite reads it (ignore `rollupOptions` beside it; refuse
+  any option only there unless it is the same object, as Vite 8 makes it), one plan per environment, reset at each `buildStart`, never keyed by
+  rolldown's context objects, and module keys from the root Vite resolved, never a realpath of it.
+  See `tests/vite.test.ts`.
+
 ## Database and deployment
 
 - Use `src/d1.ts` for DB in wrangler.jsonc or the explicit database. Always select local
@@ -21,7 +29,9 @@
   temporary directory with cleanup in finally. Print tokens once, store only SHA-256
   and never select the hash in listings. Init grants every scope. Token creation defaults
   to content read and write. Personal tokens default to 90 days, maximum 365 or explicit
-  no expiry. Read tokens without a duration never expire.
+  no expiry. Read tokens without a duration never expire. Bounds (`--collections`, `--paths`,
+  `--changeset`) refuse `--read` and any scope beyond reading and writing entries and ChangeSets.
+  D1 holds no ChangeSet, so `--changeset` warns that Hollware checks it on first use.
 - Fail on unfamiliar migration list output. Before pending remote upgrades require an export in .wrangler/hollware-backups or a Time Travel bookmark if full-text tables prevent export. Skip backup for a fresh database (0000_init.sql pending). Exports lock D1. See `tests/migrate.test.ts`.
 - Additive migrations run before upgrades while the previous Worker still serves.
   On first deploy migrate afterwards. Rebuild Vite projects with their

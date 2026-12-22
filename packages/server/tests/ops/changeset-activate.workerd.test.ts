@@ -545,6 +545,9 @@ describe('the activation of a ChangeSet', () => {
     await expect(world.writer.activateChangeset({ id, generation })).rejects.toMatchObject({
       code: 'insufficient_scope',
     })
+    await expect(
+      world.writer.activateChangeset({ id, generation, publishAt: '2099-01-01T00:00:00.000Z' }),
+    ).rejects.toMatchObject({ code: 'insufficient_scope' })
     expect((await world.writer.getChangeset({ id })).changeset?.status).toBe('open')
   })
 

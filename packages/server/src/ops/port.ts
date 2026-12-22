@@ -1,7 +1,7 @@
 import { HollwareError, type MergeConflict, type ResolvedSite } from '@hollware/core'
 import type { PortItem, PortSource } from '../ports.ts'
 import { entrySummary } from './answers.ts'
-import { generationOf } from './changesets.ts'
+import { generationOf } from './generation.ts'
 import { requireCollection } from './collections.ts'
 import { planPort } from './port-plan.ts'
 import { tooLarge } from './rebase.ts'

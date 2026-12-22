@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { changesetPlan } from '../../src/ops/changeset-plan.ts'
-import { generationOf } from '../../src/ops/changesets.ts'
+import { generationOf } from '../../src/ops/generation.ts'
 import type { ContentStore } from '../../src/ports.ts'
 import { newHelp } from './help.ts'
 import { agent, blogFrontmatter, warmUpComark } from './support.ts'

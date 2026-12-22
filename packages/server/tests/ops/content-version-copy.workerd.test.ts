@@ -22,7 +22,7 @@ import type { D1Like } from '../../src/db/d1.ts'
 import { structureOf } from '../../src/http/operation-context.ts'
 import { anonymizePerson } from '../../src/identity/anonymize.ts'
 import { removeMember } from '../../src/identity/people.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
 import { siteDb } from '../../src/site/content.ts'
@@ -32,6 +32,8 @@ import { createStructureStore } from '../../src/structure/store.ts'
 import { jobStep } from '../../src/site/jobs.ts'
 import { seedSite } from '../support/sites.ts'
 import { siteSql, storeOf } from '../support/store.ts'
+
+const handlers = allHandlers()
 
 const NOW = new Date('2026-12-14T12:00:00.000Z')
 

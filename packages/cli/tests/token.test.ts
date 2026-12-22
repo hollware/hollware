@@ -168,6 +168,108 @@ describe('hollware token create', () => {
     expect(wrangler.calls).toEqual([])
   })
 
+  it('makes a token bounded to collections, paths of slugs and a ChangeSet, and stores its bounds', async () => {
+    const wrangler = fakeWrangler(...createAnswers())
+    const project = setup(wrangler)
+    const changeset = 'chs_01JAB3XQ8ZK4M6N2P5R7S9T0VW'
+
+    const { code, out, err } = await project.run([
+      'token',
+      'create',
+      '--label',
+      'ci',
+      '--collections',
+      'guides, blog,guides',
+      '--paths',
+      '/handbook/,docs/setup',
+      '--changeset',
+      changeset,
+      '--json',
+    ])
+
+    const check = `Hollware checks the ChangeSet ${changeset} when the token is first used: unless the site "blog" holds it open, every call is refused. Check it with "hollware changeset get ${changeset} --url <hollware url> --token-file <file>", or get_changeset over MCP.`
+    expect([code, err]).toEqual([0, [check]])
+    expect(wrangler.calls[1]?.args[6]).toBe(
+      `INSERT INTO tokens (id, site_id, user_id, label, hash, scopes, expires_at, created_at, updated_at, bounds) VALUES ('${TOKEN_ID}', 'blog', '${OWNER_ID}', 'ci', '${HASH}', '["content:read","content:write"]', '${IN_90_DAYS}', '${NOW}', '${NOW}', '{"collections":["guides","blog"],"paths":["handbook","docs/setup"],"changeset":"${changeset}"}');`,
+    )
+    expect(JSON.parse(out[0] ?? '')).toMatchObject({
+      bounds: { collections: ['guides', 'blog'], paths: ['handbook', 'docs/setup'], changeset },
+      changesetCheck: check,
+    })
+  })
+
+  it('warns on stderr that the ChangeSet is checked on first use, naming the token file to check it with', async () => {
+    const wrangler = fakeWrangler(...createAnswers())
+    const project = setup(wrangler)
+    const changeset = 'chs_01JAB3XQ8ZK4M6N2P5R7S9T0VW'
+
+    const bounded = await project.run([
+      'token',
+      'create',
+      '--label',
+      'ci',
+      '--changeset',
+      changeset,
+      '--token-file',
+      'bounded.token',
+    ])
+    const plain = await setup(fakeWrangler(...createAnswers())).run([
+      'token',
+      'create',
+      '--label',
+      'ci',
+      '--paths',
+      'handbook',
+      '--json',
+    ])
+
+    expect([bounded.code, bounded.err]).toEqual([
+      0,
+      [
+        `Hollware checks the ChangeSet ${changeset} when the token is first used: unless the site "blog" holds it open, every call is refused. Check it with "hollware changeset get ${changeset} --url <hollware url> --token-file ${project.cwd}/bounded.token", or get_changeset over MCP.`,
+      ],
+    ])
+    expect([plain.code, plain.err, JSON.parse(plain.out[0] ?? '').changesetCheck]).toEqual([
+      0,
+      [],
+      null,
+    ])
+  })
+
+  it.each([
+    [
+      ['--paths', 'handbook,Docs'],
+      'invalid --paths: "Docs" is not one. Write them as handbook,docs/setup: the slugs of an entry, joined by /.',
+    ],
+    [
+      ['--collections', 'guides,'],
+      'invalid --collections: "" is not one. Write them as guides,blog.',
+    ],
+    [
+      ['--changeset', 'chs_1'],
+      'invalid --changeset "chs_1": give the id of a ChangeSet, such as chs_01JAB3XQ8ZK4M6N2P5R7S9T0VW ("hollware changeset list" shows them).',
+    ],
+    [
+      ['--paths', 'handbook', '--read'],
+      '--read cannot be bounded: a read token reads what the site publishes, all of it.',
+    ],
+    [
+      ['--paths', 'handbook', '--scopes', 'content:read,content:publish,menus:manage'],
+      'a bounded token never holds content:publish, menus:manage: choose among content:read, content:write, entries:write, changesets:write. It writes drafts within its bounds and asks for review.',
+    ],
+  ])('refuses the bounds %j before it calls wrangler', async (flags, message) => {
+    const wrangler = fakeWrangler(...createAnswers())
+    const project = setup(wrangler)
+
+    const { code, err } = await project.run(['token', 'create', '--label', 'ci', ...flags])
+
+    expect([code, err]).toEqual([
+      1,
+      [`hollware token create: ${message} Run "hollware token create --help" for the options.`],
+    ])
+    expect(wrangler.calls).toEqual([])
+  })
+
   it('makes a read token with --read: hw_read_, content:read and the kind read, printed once', async () => {
     const wrangler = fakeWrangler(...createAnswers())
     const project = setup(wrangler)
@@ -399,12 +501,12 @@ describe('hollware token create', () => {
 })
 
 const LIST_SQL =
-  "SELECT tokens.id AS id, tokens.label AS label, tokens.scopes AS scopes, tokens.expires_at AS expires_at, tokens.revoked_at AS revoked_at, tokens.last_used_at AS last_used_at, tokens.created_at AS created_at, users.name AS user_name, users.kind AS user_kind FROM tokens JOIN users ON users.id = tokens.user_id WHERE tokens.site_id = 'blog' ORDER BY tokens.created_at, tokens.id;"
+  "SELECT tokens.id AS id, tokens.label AS label, tokens.scopes AS scopes, tokens.expires_at AS expires_at, tokens.revoked_at AS revoked_at, tokens.last_used_at AS last_used_at, tokens.created_at AS created_at, tokens.bounds AS bounds, users.name AS user_name, users.kind AS user_kind FROM tokens JOIN users ON users.id = tokens.user_id WHERE tokens.site_id = 'blog' ORDER BY tokens.created_at, tokens.id;"
 
 describe('hollware token list', () => {
   it('shows the tokens of the site as a table, whose each is, and never a hash', async () => {
     const wrangler = fakeWrangler(
-      d1([{ id: 'blog' }]),
+      d1([{ id: 'blog' }], [{ bounded: 1 }]),
       d1([
         {
           id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
@@ -426,6 +528,7 @@ describe('hollware token list', () => {
           revoked_at: null,
           last_used_at: null,
           created_at: '2026-09-01T00:00:00.000Z',
+          bounds: '{"collections":["guides"],"paths":["handbook","docs/setup"],"changeset":null}',
           user_name: 'gateway',
           user_kind: 'agent',
           hash: 'e'.repeat(64),
@@ -456,17 +559,17 @@ describe('hollware token list', () => {
         '--local',
         '--json',
         '--command',
-        'SELECT id FROM sites ORDER BY id;',
+        "SELECT id FROM sites ORDER BY id; SELECT count(*) AS bounded FROM pragma_table_info('tokens') WHERE name = 'bounds';",
       ],
       ['d1', 'execute', 'DB', '--local', '--json', '--command', LIST_SQL],
     ])
     expect(wrangler.calls[1]?.args[6]).not.toContain('hash')
     expect(out).toEqual([
       [
-        'ID                              LABEL          WHOSE          STATUS   EXPIRES                   LAST USED                 SCOPES',
-        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  hollware init  Sergio         active   2027-01-10T12:00:00.000Z  2026-10-12T11:00:00.000Z  content:read content:write content:publish schema:admin',
-        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VX  ci             agent gateway  expired  2026-10-01T00:00:00.000Z  never                     content:read',
-        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VY  old laptop     owner          revoked  2027-01-10T12:00:00.000Z  never                     content:read content:write',
+        'ID                              LABEL          WHOSE          STATUS   EXPIRES                   LAST USED                 SCOPES                                                   BOUNDS',
+        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  hollware init  Sergio         active   2027-01-10T12:00:00.000Z  2026-10-12T11:00:00.000Z  content:read content:write content:publish schema:admin  none',
+        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VX  ci             agent gateway  expired  2026-10-01T00:00:00.000Z  never                     content:read                                             collections guides; paths handbook,docs/setup',
+        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VY  old laptop     owner          revoked  2027-01-10T12:00:00.000Z  never                     content:read content:write                               none',
       ].join('\n'),
     ])
     expect(out.join('\n')).not.toMatch(/[def]{64}/)
@@ -474,7 +577,7 @@ describe('hollware token list', () => {
 
   it('says an expiry that is now is expired, and one a moment later is not', async () => {
     const wrangler = fakeWrangler(
-      d1([{ id: 'blog' }]),
+      d1([{ id: 'blog' }], [{ bounded: 1 }]),
       d1([
         {
           id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
@@ -505,8 +608,84 @@ describe('hollware token list', () => {
     expect(statuses).toEqual(['expired', 'active'])
   })
 
+  it.each([
+    [[], 'hollware migrate --remote'],
+    [['--database', 'DB'], 'hollware migrate --remote'],
+    [['--database', 'other'], 'hollware migrate --remote --database other'],
+  ])(
+    'lists the tokens of a database without the migration of bounds, and says to migrate (%j)',
+    async (flags, command) => {
+      const wrangler = fakeWrangler(
+        d1([{ id: 'blog' }], [{ bounded: 0 }]),
+        d1([
+          {
+            id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+            label: 'ci',
+            scopes: '["content:read"]',
+            expires_at: null,
+            revoked_at: null,
+            last_used_at: null,
+            bounds: null,
+            user_name: 'Sergio',
+            user_kind: 'person',
+          },
+        ]),
+      )
+      const project = setup(wrangler)
+
+      const { code, out, err } = await project.run(['token', 'list', '--remote', ...flags])
+
+      expect(wrangler.calls[1]?.args[6]).toBe(
+        LIST_SQL.replace('tokens.bounds AS bounds', 'NULL AS bounds'),
+      )
+      expect({ code, out, err }).toEqual({
+        code: 0,
+        out: [
+          [
+            'ID                              LABEL  WHOSE   STATUS  EXPIRES  LAST USED  SCOPES',
+            'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  ci     Sergio  active  never    never      content:read',
+          ].join('\n'),
+        ],
+        err: [
+          `This database has no bounds of tokens yet. Run "${command}" to apply the migrations of this release.`,
+        ],
+      })
+    },
+  )
+
+  it('lists the tokens of a site where none has bounds without the column of bounds', async () => {
+    const wrangler = fakeWrangler(
+      d1([{ id: 'blog' }], [{ bounded: 1 }]),
+      d1([
+        {
+          id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+          label: 'ci',
+          scopes: '["content:read"]',
+          expires_at: null,
+          revoked_at: null,
+          last_used_at: null,
+          bounds: null,
+          user_name: 'Sergio',
+          user_kind: 'person',
+        },
+      ]),
+    )
+    const project = setup(wrangler)
+
+    expect(await project.run(['token', 'list'])).toEqual({
+      code: 0,
+      out: [
+        [
+          'ID                              LABEL  WHOSE   STATUS  EXPIRES  LAST USED  SCOPES',
+          'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  ci     Sergio  active  never    never      content:read',
+        ].join('\n'),
+      ],
+      err: [],
+    })
+  })
+
   it('says when the site has no tokens', async () => {
-    const wrangler = fakeWrangler(d1([{ id: 'blog' }]), d1([]))
+    const wrangler = fakeWrangler(d1([{ id: 'blog' }], [{ bounded: 1 }]), d1([]))
     const project = setup(wrangler)
 
     expect(await project.run(['token', 'list'])).toEqual({
@@ -518,7 +697,7 @@ describe('hollware token list', () => {
 
   it('shows a value from the database without its control characters', async () => {
     const wrangler = fakeWrangler(
-      d1([{ id: 'blog' }]),
+      d1([{ id: 'blog' }], [{ bounded: 1 }]),
       d1([
         {
           id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
@@ -527,6 +706,7 @@ describe('hollware token list', () => {
           expires_at: null,
           revoked_at: null,
           last_used_at: null,
+          bounds: '{"paths":["evil\\u001B[1m"]}',
         },
       ]),
     )
@@ -536,12 +716,12 @@ describe('hollware token list', () => {
 
     expect(out[0]).not.toContain('\u001B')
     expect(out[0]?.split('\n')[1]).toBe(
-      'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  evil?[2Jlabel  owner  active  never    never      not json ?[31m',
+      'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  evil?[2Jlabel  owner  active  never    never      not json ?[31m  paths evil?[1m',
     )
   })
 
   it('lists the site named', async () => {
-    const wrangler = fakeWrangler(d1([{ id: 'blog' }, { id: 'docs' }]), d1([]))
+    const wrangler = fakeWrangler(d1([{ id: 'blog' }, { id: 'docs' }], [{ bounded: 1 }]), d1([]))
     const project = setup(wrangler)
 
     const { out } = await project.run(['token', 'list', '--site', 'docs'])
@@ -657,7 +837,7 @@ describe('hollware token revoke', () => {
 describe('the token commands', () => {
   it.each([
     ['create', ['--label', 'ci'], () => createAnswers()],
-    ['list', [], () => [d1([{ id: 'blog' }]), d1([])]],
+    ['list', [], () => [d1([{ id: 'blog' }], [{ bounded: 1 }]), d1([])]],
     ['revoke', [ID], () => [d1([{ id: ID }], [{ id: ID, revoked_at: NOW }])]],
   ])(
     'pass --remote and --database to every wrangler call of %s',

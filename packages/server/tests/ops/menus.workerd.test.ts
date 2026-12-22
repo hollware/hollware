@@ -2,11 +2,13 @@ import { OPERATIONS } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { routed } from '../support/store.ts'
 import { DEFINITION, LIVE, setUp } from './definition-world.ts'
 import { agent, warmUpComark } from './support.ts'
 import type { ContentStore } from '../../src/ports.ts'
+
+const handlers = allHandlers()
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)

@@ -1,16 +1,18 @@
 import { isDeepStrictEqual } from 'node:util'
-import { defaultConfigEntry, defaultConfigSource } from '../support/ast.ts'
+import {
+  defaultConfigCalls,
+  defaultConfigEntry,
+  defaultConfigSource,
+  importBindings,
+} from '../support/ast.ts'
 import { parseJsonc } from '../support/jsonc.ts'
 import { arrayAt, recordAt, stringAt } from '../support/values.ts'
 import type { TextFile, Violation } from './types.ts'
 
 const STARTUP_GROUP = { name: 'startup', tags: ['$initial'] }
-const READ_GROUP = {
-  name: 'read',
-  test: /\/(alternates|block-reads|menu-targets|revision-reads|translation-states|cloudflare|fallbacks|indexed|layout-read|menu-read|parts|redirects|search|versions|where)(?:\.ts|-[0-9a-f]+\.mjs)$/,
-}
-const LAZY_GROUP = { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 98_304 }
+const CHUNKS_PLUGIN = 'hollwareChunks'
 const CHUNK_NAMES = '[hash].js'
+const PROJECT_ROOT = 'import.meta.dirname'
 const ONE_JSON_SCHEMA =
   "{alias:{'@modelcontextprotocol/server/_shims':fileURLToPath(import.meta.resolve('@hollware/server/mcp-shims'))}}"
 
@@ -27,6 +29,15 @@ const compact = (source: string | undefined): string | undefined =>
 
 const resolveOf = (config: TextFile): string | undefined =>
   compact(defaultConfigSource(config.path, config.text, 'resolve'))
+
+const addsHollwareChunks = (config: TextFile): boolean =>
+  importBindings(config.path, config.text).some(
+    ({ specifier, imported, local }) =>
+      specifier === 'hollware/vite' && imported === CHUNKS_PLUGIN && local === CHUNKS_PLUGIN,
+  ) &&
+  (defaultConfigCalls(config.path, config.text, 'plugins') ?? []).filter(
+    (call) => call === `${CHUNKS_PLUGIN}()`,
+  ).length === 1
 
 const buildOf = (config: TextFile): unknown => {
   const build = defaultConfigEntry(config.path, config.text, 'build', true)
@@ -55,19 +66,12 @@ export function checkWorkerBuild(input: {
       message: 'Build startup first with the $initial tag.',
     })
   }
-  if (
-    !isDeepStrictEqual(groups, [
-      STARTUP_GROUP,
-      READ_GROUP,
-      { name: 'preview', test: '/candidate' },
-      LAZY_GROUP,
-    ])
-  ) {
+  if (!isDeepStrictEqual(groups, [STARTUP_GROUP]) || !addsHollwareChunks(playground)) {
     violations.push({
       rule: 'worker-build/merged-lazy-chunks',
       file: playground.path,
       message:
-        'Keep the read group after startup, including indexed queries. Isolate candidate previews and merge remaining lazy chunks up to 96 KiB.',
+        "Name only the startup group in `build.rolldownOptions.output.codeSplitting.groups` and add `hollwareChunks()` of `import { hollwareChunks } from 'hollware/vite'` to `plugins`, once and with no options: it appends the groups of the reads, the candidate previews and the remaining lazy chunks, which it merges up to 96 KiB without making two chunks import each other, and the groups the playground measures are the ones a project builds with.",
     })
   }
   if (
@@ -89,13 +93,23 @@ export function checkWorkerBuild(input: {
   }
   if (
     !isDeepStrictEqual(buildOf(starter), measured) ||
-    resolveOf(starter) !== resolveOf(playground)
+    resolveOf(starter) !== resolveOf(playground) ||
+    addsHollwareChunks(starter) !== addsHollwareChunks(playground)
   ) {
     violations.push({
       rule: 'worker-build/as-measured',
       file: starter.path,
-      message: `Give the starter the \`build\` and the \`resolve\` of ${playground.path}: budgets.json measures the playground, and a project deploys what the starter builds.`,
+      message: `Give the starter the \`build\`, the \`resolve\` and the \`hollwareChunks()\` plugin of ${playground.path}: budgets.json measures the playground, and a project deploys what the starter builds.`,
     })
+  }
+  for (const project of [playground, starter]) {
+    if (compact(defaultConfigSource(project.path, project.text, 'root')) !== PROJECT_ROOT) {
+      violations.push({
+        rule: 'worker-build/project-root',
+        file: project.path,
+        message: `Give the Worker \`root: ${PROJECT_ROOT}\`: hollwareChunks() names the lazy chunks by the path of each module from the Vite root, which is otherwise the directory Vite runs in, so a build run from another directory, as with \`vp build -c <project>/vite.config.ts\`, would name them otherwise.`,
+      })
+    }
   }
   const wrangler = parseJsonc(conformance.text)
   if (!isDeepStrictEqual(wrangler.ok ? recordAt(wrangler.value, 'alias') : undefined, SHIMS)) {

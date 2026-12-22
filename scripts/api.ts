@@ -243,7 +243,7 @@ export async function surfaceOf(root: string): Promise<Record<string, Surface>> 
   const sortedScopes = (scopes: readonly string[]) => [...scopes].sort((a, b) => a.localeCompare(b))
   const profiles = {
     '/mcp/editorial': {
-      tools: [...editorial.COMPACT_TOOLS].sort(byName).map((tool) => ({
+      tools: [...editorial.compactTools()].sort(byName).map((tool) => ({
         name: tool.name,
         title: tool.title,
         scopes: [

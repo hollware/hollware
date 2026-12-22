@@ -1,5 +1,5 @@
 import { newId } from '@hollware/core'
-import { and, desc, eq, gt, isNotNull, isNull, lte, or, sql, type SQL } from 'drizzle-orm'
+import { and, desc, eq, gt, gte, isNotNull, isNull, lt, lte, or, sql, type SQL } from 'drizzle-orm'
 import type { Db } from '../db/d1.ts'
 import { oneOf } from '../db/lists.ts'
 import { isRole, legacyRoleOf, type Role } from '../auth/roles.ts'
@@ -7,6 +7,7 @@ import {
   agentGrants,
   previewGrants,
   authChallenges,
+  adminSignOuts,
   identities,
   invitations,
   members,
@@ -15,6 +16,7 @@ import {
   tokens,
   users,
 } from '../db/schema.ts'
+import type { SignIns } from '../oauth/grants.ts'
 import type { Clock } from '../ports.ts'
 import { hashSecret, newSecret } from './secrets.ts'
 
@@ -300,13 +302,13 @@ export async function linkIdentity(
     .onConflictDoNothing()
 }
 
-export async function signInsSince(db: Db, userId: string): Promise<string | null> {
+export async function signInsOf(db: Db, userId: string): Promise<SignIns> {
   const [row] = await db
-    .select({ since: users.signInsSince })
+    .select({ since: users.signInsSince, adminSince: users.adminSignInsSince })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1)
-  return row?.since ?? null
+  return { since: row?.since ?? null, adminSince: row?.adminSince ?? null }
 }
 
 export async function userWithAddress(
@@ -413,7 +415,9 @@ async function closeSignIns(
     db
       .delete(sessions)
       .where(and(eq(sessions.userId, userId), ready))
-      .returning({ expiresAt: sessions.expiresAt }),
+      .returning({
+        live: sql<number>`${sessions.expiresAt} > ${at} and ${sessions.createdAt} >= coalesce((select ${users.adminSignInsSince} from ${users} where ${users.id} = ${userId}), '')`,
+      }),
     db
       .update(tokens)
       .set(revoked)
@@ -452,7 +456,7 @@ async function closeSignIns(
     rows.filter(({ expiresAt }) => expiresAt === null || expiresAt > at).length
   return {
     passkeys: keys.length,
-    sessions: live(open),
+    sessions: open.filter(({ live }) => live === 1).length,
     tokens: live(personal),
   }
 }
@@ -555,7 +559,11 @@ export async function findSession(db: Db, secret: string, now: Date) {
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
     .where(
-      and(eq(sessions.hash, await hashSecret(secret)), gt(sessions.expiresAt, now.toISOString())),
+      and(
+        eq(sessions.hash, await hashSecret(secret)),
+        gt(sessions.expiresAt, now.toISOString()),
+        or(isNull(users.adminSignInsSince), gte(sessions.createdAt, users.adminSignInsSince)),
+      ),
     )
     .limit(1)
   return row ?? null
@@ -639,12 +647,63 @@ export async function endSession(db: Db, secret: string): Promise<string | null>
   return ended?.userId ?? null
 }
 
-export async function endSessions(db: Db, userId: string): Promise<number> {
-  const ended = await db
-    .delete(sessions)
-    .where(eq(sessions.userId, userId))
-    .returning({ id: sessions.id })
-  return ended.length
+export async function signOutEverywhere(
+  db: Db,
+  input: {
+    readonly origins?: string
+    readonly userId: string
+    readonly site: string
+    readonly at: string
+  },
+): Promise<number> {
+  const { userId, site, at } = input
+  const latest = sql`(select ${users.adminSignInsSince} from ${users} where ${users.id} = ${userId})`
+  const [[live], , ,] = await db.batch([
+    db
+      .select({ sessions: sql<number>`count(*)` })
+      .from(sessions)
+      .where(
+        and(
+          eq(sessions.userId, userId),
+          gt(sessions.expiresAt, at),
+          gte(sessions.createdAt, sql`coalesce(${latest}, '')`),
+          lt(sessions.createdAt, sql`max(coalesce(${latest}, ''), ${at})`),
+        ),
+      ),
+    db
+      .update(users)
+      .set({
+        adminSignInsSince: sql`max(coalesce(${users.adminSignInsSince}, ''), ${at})`,
+        updatedAt: sql`max(${users.updatedAt}, ${at})`,
+      })
+      .where(eq(users.id, userId)),
+    db.delete(sessions).where(and(eq(sessions.userId, userId), lt(sessions.createdAt, latest))),
+    db
+      .insert(adminSignOuts)
+      .values({
+        id: newId('anm'),
+        siteId: site,
+        userId,
+        closedBefore: latest,
+        origins: input.origins ?? null,
+        createdAt: at,
+        updatedAt: at,
+      })
+      .onConflictDoUpdate({
+        target: adminSignOuts.userId,
+        set: {
+          id: sql`excluded.id`,
+          siteId: site,
+          closedBefore: sql`excluded.closed_before`,
+          origins: sql`coalesce(excluded.origins,origins)`,
+          cursor: null,
+          pass: 0,
+          createdAt: sql`max(${adminSignOuts.createdAt},${at})`,
+          updatedAt: sql`max(${adminSignOuts.updatedAt}, ${at})`,
+        },
+      }),
+  ])
+  return live?.sessions ?? 0
 }
 
 export async function membershipsOf(

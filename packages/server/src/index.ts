@@ -44,6 +44,8 @@ export interface HollwareEnv {
    * Origin the Worker answers; without it, every request fails.
    */
   readonly HOLLWARE_PUBLIC_URL: string
+  /** Space-separated former public origins whose admin registrations must be carried over from KV. */
+  readonly HOLLWARE_PREVIOUS_ADMIN_ORIGINS?: string
   /**
    * The key that seals the secrets Hollware makes for the structure, such as those that sign
    * webhooks: at least 32 characters, which `hollware deploy` makes when it is missing.
@@ -439,7 +441,7 @@ export type CreateHollware = (config?: HollwareConfig) => HollwareWorker
 export const createHollware: CreateHollware = (config) =>
   createHollwareWith(config, {
     reads: readHandlers,
-    all: () => import('./ops/index.ts').then(({ handlers }) => handlers),
+    all: () => import('./ops/index.ts').then(({ allHandlers }) => allHandlers()),
   })
 
 /** What a Workers Rate Limiting binding answers: whether one more request for `key` fits. */

@@ -407,9 +407,7 @@ function same(name: OperationName, retold: Readonly<Record<string, string>> = {}
   }
 }
 
-const READ_ONLY = EFFECT_ANNOTATIONS.read
-
-export const COMPACT_TOOLS: readonly CompactTool[] = [
+export const compactTools = (): readonly CompactTool[] => [
   {
     name: 'apply_change',
     title: 'Apply changes to a ChangeSet',
@@ -429,7 +427,7 @@ export const COMPACT_TOOLS: readonly CompactTool[] = [
       'Reads the whole ChangeSet and answers whether it is ready to hand to a person: what blocks it (errors, stale entries, ports to settle, broken links, menus or recipes changed live since) and what only warns. complete is false when it could not be read whole, and then it is never ready.',
     input: checkInput,
     output: checkOutput,
-    annotations: READ_ONLY,
+    annotations: EFFECT_ANNOTATIONS.read,
     operations: ['get_changeset'],
     alternatives: [operation('get_changeset').scopes],
     run: check,
@@ -454,7 +452,7 @@ export const COMPACT_TOOLS: readonly CompactTool[] = [
       'Reads a ChangeSet and answers the result get_changeset gives on /mcp: a page of its entries, or one entry whole with item, its diff and its verdict, or one block type, recipe or layout whole with definition.',
     input: getInput,
     output: getOutput,
-    annotations: READ_ONLY,
+    annotations: EFFECT_ANNOTATIONS.read,
     operations: ['get_changeset'],
     alternatives: [operation('get_changeset').scopes],
     run: getChange,
@@ -478,7 +476,7 @@ export const COMPACT_TOOLS: readonly CompactTool[] = [
       'Runs up to 10 reads, each a kind and the input of the operation the kind names. Each answers its outcome and its result.',
     input: readInput,
     output: readOutput,
-    annotations: READ_ONLY,
+    annotations: EFFECT_ANNOTATIONS.read,
     operations: Object.values(READS),
     alternatives: [operation('get_entry').scopes],
     run: readSite,
