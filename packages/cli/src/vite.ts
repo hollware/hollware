@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { chunkPlanner, type ChunkPlanner, type ModuleTest } from './vite/chunks.ts'
 import { LAZY_MERGE_BYTES, PREVIEW_MODULES, READ_MODULES } from './vite/groups.ts'
 
@@ -37,6 +38,7 @@ export interface HollwareChunksPlugin {
     readonly order: 'post'
     handler(name: string, config: EnvironmentOptions): EnvironmentOptions | undefined
   }
+  config(): void
   configResolved(config: ResolvedConfig): void
   buildStart(this: BuildContext): void
 }
@@ -72,6 +74,29 @@ const namesWorkerEntry = (input: unknown): boolean => {
   return ids.some((id) => typeof id === 'string' && id.endsWith(WORKER_ENTRY))
 }
 
+type BundlerKey = 'rolldownOptions' | 'rollupOptions'
+
+function outputOf(
+  name: string,
+  config: EnvironmentOptions,
+): { readonly key: BundlerKey; readonly output: unknown } {
+  const rolldown = config.build?.rolldownOptions
+  const rollup = config.build?.rollupOptions
+  if (
+    rolldown != null &&
+    rollup != null &&
+    rollup.output != null &&
+    !isDeepStrictEqual(rollup.output, rolldown.output)
+  ) {
+    throw new Error(
+      `hollwareChunks() reads the output of the environment ${name} where Vite does, and Vite ignores build.rollupOptions when build.rolldownOptions is set: move its output to build.rolldownOptions.output.`,
+    )
+  }
+  return rolldown != null
+    ? { key: 'rolldownOptions', output: rolldown.output }
+    : { key: 'rollupOptions', output: rollup?.output }
+}
+
 const consumerOf = (name: string, config: EnvironmentOptions): 'client' | 'server' =>
   config.consumer ?? (name === 'client' ? 'client' : 'server')
 
@@ -105,8 +130,12 @@ const buildsWorker = (name: string, config: EnvironmentOptions): boolean =>
  * through any symbolic link: Vite resolves the root to its real path, as it does the modules,
  * unless `resolve.preserveSymlinks` keeps the link in both. The Vite root must be the project's
  * directory, as `root: import.meta.dirname` in its `vite.config.ts` makes it from any working
- * directory. It leaves an environment whose code splitting is off as it is, and refuses one with
- * several outputs or that already has a group named `read`, `preview` or `lazy`.
+ * directory. It reads an environment's output where Vite does, from `build.rolldownOptions`, or
+ * from `build.rollupOptions` when only that is set, and refuses an output Vite would ignore in
+ * `build.rollupOptions`. It leaves an environment whose code splitting is off as it is, and refuses
+ * one with several outputs or that already has a group named `read`, `preview` or `lazy`. Each
+ * resolution of the configuration looks for the Worker afresh, so one instance serves several
+ * builders.
  */
 export function hollwareChunks(options: HollwareChunksOptions = {}): HollwareChunksPlugin {
   const planners = new Map<string, ChunkPlanner>()
@@ -131,10 +160,10 @@ export function hollwareChunks(options: HollwareChunksOptions = {}): HollwareChu
         if (options.environments === undefined && buildsWorker(name, config)) detected.add(name)
         if (!chosen.has(name) && !detected.has(name)) return
         if (consumerOf(name, config) !== 'server') return
-        const output = config.build?.rolldownOptions?.output
+        const { key, output } = outputOf(name, config)
         if (Array.isArray(output)) {
           throw new Error(
-            `hollwareChunks() groups the chunks of a single output, and the environment ${name} has ${output.length} in build.rolldownOptions.output: give it one output object.`,
+            `hollwareChunks() groups the chunks of a single output, and the environment ${name} has ${output.length} in build.${key}.output: give it one output object.`,
           )
         }
         const groups = groupsOf(output)
@@ -142,7 +171,7 @@ export function hollwareChunks(options: HollwareChunksOptions = {}): HollwareChu
         for (const group of groups ?? []) {
           if (isRecord(group) && HOLLWARE_GROUPS.includes(String(group.name))) {
             throw new Error(
-              `hollwareChunks() adds the group ${String(group.name)} of the environment ${name} itself: remove it from build.rolldownOptions.output.codeSplitting.groups.`,
+              `hollwareChunks() adds the group ${String(group.name)} of the environment ${name} itself: remove it from build.${key}.output.codeSplitting.groups.`,
             )
           }
         }
@@ -162,6 +191,9 @@ export function hollwareChunks(options: HollwareChunksOptions = {}): HollwareChu
           },
         }
       },
+    },
+    config() {
+      detected.clear()
     },
     configResolved(config) {
       const names = Object.keys(config.environments)

@@ -689,6 +689,18 @@ describe('hollwareChunks of hollware/vite', () => {
     })
   })
 
+  it('looks for the Worker afresh in each resolution of the configuration of one instance', () => {
+    const plugin = hollwareChunks()
+    plugin.config()
+    expect(installed(plugin, 'worker', WORKER).groups).toHaveLength(3)
+    plugin.configResolved({ environments: { client: {}, worker: WORKER } })
+    plugin.config()
+    expect(configure(plugin, 'worker', {})).toBe(undefined)
+    expect(() => plugin.configResolved({ environments: { client: {}, worker: WORKER } })).toThrow(
+      "hollwareChunks() found the Worker entry of the environment worker only once its configuration was resolved, too late to group its chunks: name it with hollwareChunks({ environments: ['<name>'] }).",
+    )
+  })
+
   it('refuses to choose among several Workers, and groups exactly the environments it is given', () => {
     const several = hollwareChunks()
     expect(installed(several, 'worker', WORKER).groups).toHaveLength(3)
@@ -729,6 +741,78 @@ describe('hollwareChunks of hollware/vite', () => {
     ).toThrow(
       'hollwareChunks() groups the chunks of a single output, and the environment worker has 2 in build.rolldownOptions.output: give it one output object.',
     )
+  })
+
+  it('reads the output from build.rollupOptions when only that is set, and refuses one Vite would ignore there', () => {
+    for (const name of ['read', 'preview', 'lazy']) {
+      expect(() =>
+        configure(hollwareChunks(), 'worker', {
+          build: {
+            rollupOptions: { input: ENTRY, output: { codeSplitting: { groups: [{ name }] } } },
+          },
+        }),
+      ).toThrow(
+        `hollwareChunks() adds the group ${name} of the environment worker itself: remove it from build.rollupOptions.output.codeSplitting.groups.`,
+      )
+    }
+    expect(() =>
+      configure(hollwareChunks(), 'worker', {
+        build: { rollupOptions: { input: ENTRY, output: [{ format: 'es' }, { format: 'cjs' }] } },
+      }),
+    ).toThrow(
+      'hollwareChunks() groups the chunks of a single output, and the environment worker has 2 in build.rollupOptions.output: give it one output object.',
+    )
+    expect(
+      configure(hollwareChunks(), 'worker', {
+        build: { rollupOptions: { input: ENTRY, output: { codeSplitting: false } } },
+      }),
+    ).toBe(undefined)
+    expect(() =>
+      configure(hollwareChunks(), 'worker', {
+        build: {
+          rolldownOptions: { input: ENTRY },
+          rollupOptions: { output: { codeSplitting: { groups: [{ name: 'lazy' }] } } },
+        },
+      }),
+    ).toThrow(
+      'hollwareChunks() reads the output of the environment worker where Vite does, and Vite ignores build.rollupOptions when build.rolldownOptions is set: move its output to build.rolldownOptions.output.',
+    )
+    expect(() =>
+      configure(hollwareChunks(), 'worker', {
+        build: {
+          rolldownOptions: {
+            input: ENTRY,
+            output: { codeSplitting: { groups: [{ name: 'lazy' }] } },
+          },
+          rollupOptions: { input: ENTRY },
+        },
+      }),
+    ).toThrow(
+      'hollwareChunks() adds the group lazy of the environment worker itself: remove it from build.rolldownOptions.output.codeSplitting.groups.',
+    )
+    const shared = { input: ENTRY, output: { codeSplitting: { groups: [{ name: 'startup' }] } } }
+    expect(
+      installed(hollwareChunks(), 'worker', {
+        build: { rolldownOptions: shared, rollupOptions: shared },
+      }).groups.map((group) => group.name),
+    ).toEqual(['read', 'preview', expect.any(Function)])
+    expect(
+      installed(hollwareChunks(), 'worker', {
+        build: {
+          rolldownOptions: { input: ENTRY, output: shared.output },
+          rollupOptions: { output: shared.output },
+        },
+      }).groups,
+    ).toHaveLength(3)
+    const cloned = () => ({ codeSplitting: { groups: [{ name: 'startup', test: /startup/ }] } })
+    expect(
+      installed(hollwareChunks(), 'worker', {
+        build: {
+          rolldownOptions: { input: ENTRY, output: cloned() },
+          rollupOptions: { input: ENTRY, output: cloned() },
+        },
+      }).groups,
+    ).toHaveLength(3)
   })
 
   it('starts each build of an environment with no plan, keyed from the root Vite resolved', () => {
