@@ -756,6 +756,49 @@ describe('earlyReads', () => {
     },
   )
 
+  const LAZILY_CHUNK =
+    'export function lazily(e){let t;return()=>t??=e().catch(e=>{throw t=void 0,e})}'
+
+  it.each([
+    ['the result it calls on the spot', ['var p=l(()=>m)();'], ['m'], 'var p=l(()=>m)();'],
+    [
+      'the result it calls on the spot through a sequence',
+      ['var p=(0,l(()=>m))();'],
+      ['m'],
+      'var p=(0,l(()=>m))();',
+    ],
+    [
+      'the result it holds in a variable and calls',
+      ['var g=l(()=>m);', 'var p=g();'],
+      ['g()'],
+      'var p=g();',
+    ],
+    [
+      'the result of a local loader it holds in a variable and calls',
+      ['function load(){return m}', 'var g=l(load);', 'var p=g();'],
+      ['g()'],
+      'var p=g();',
+    ],
+    ['the result it hands to a call', ['var p=f(l(()=>m));'], ['m'], 'var p=f(l(()=>m));'],
+  ])(
+    'names a statement that reads a binding of its cycle through lazily when it runs %s',
+    (_, statements, names, statement) => {
+      expect(
+        ran(['import{lazily as l}from"./s.js";', ...statements], undefined, LAZILY_CHUNK),
+      ).toEqual([['p.js', names, statement]])
+    },
+  )
+
+  it('names no statement that holds the result of lazily and calls it only inside a function', () => {
+    expect(
+      ran(
+        ['import{lazily as l}from"./s.js";', 'var g=l(()=>m);', 'var p=()=>g();'],
+        undefined,
+        LAZILY_CHUNK,
+      ),
+    ).toEqual([])
+  })
+
   it('takes an exported function declaration of the cycle as hoisted, read only when called', () => {
     const exported = 'export function m(){return p}'
 

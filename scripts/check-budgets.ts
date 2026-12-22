@@ -476,10 +476,11 @@ interface Scope {
   readonly calls: ReadonlySet<string>
   readonly lazy: ReadonlySet<string>
   readonly keyed: ReadonlySet<string>
+  readonly held: ReadonlySet<unknown>
 }
 
 function uses(root: unknown, scope: Scope): string[] {
-  const { values, calls, lazy, keyed } = scope
+  const { values, calls, lazy, keyed, held } = scope
   const found = new Set<string>()
   const walk = (value: unknown): void => {
     if (Array.isArray(value)) {
@@ -505,7 +506,8 @@ function uses(root: unknown, scope: Scope): string[] {
       if (called) found.add(`${key}()`)
       const deferred =
         (method !== undefined && DEFERRING_METHODS.has(method)) ||
-        (!member && named !== undefined && (DEFERRING.has(named) || lazy.has(named)))
+        (!member && named !== undefined && DEFERRING.has(named)) ||
+        (!member && named !== undefined && lazy.has(named) && held.has(value))
       walk(bodyOf(callee))
       const args: unknown[] = Array.isArray(value.arguments) ? value.arguments : []
       for (const arg of args) walk(deferred ? arg : eager(arg))
@@ -641,7 +643,23 @@ export function earlyReads(
       }
     }
     for (const [name, fn] of locals) if (isLazily(fn)) lazy.add(name)
-    const scope = { values, calls, lazy, keyed }
+    const held = new Set<unknown>()
+    for (const node of body) {
+      const declaration = node.type === 'ExportNamedDeclaration' ? node.declaration : node
+      if (!isNode(declaration) || !Array.isArray(declaration.declarations)) continue
+      for (const declarator of declaration.declarations.filter(isNode)) {
+        const local = nameOf(declarator.id)
+        const init = unwrapped(declarator.init)
+        if (local === undefined || !isNode(init) || init.type !== 'CallExpression') continue
+        const callee = unwrapped(init.callee)
+        const load: unknown = Array.isArray(init.arguments) ? init.arguments[0] : undefined
+        if (!isNode(callee) || callee.type !== 'Identifier' || !lazy.has(nameOf(callee) ?? ''))
+          continue
+        held.add(init)
+        locals.set(local, { type: 'CallExpression', callee: load, arguments: [] })
+      }
+    }
+    const scope = { values, calls, lazy, keyed, held }
     for (let grew = true; grew;) {
       grew = false
       for (const [name, fn] of locals) {
