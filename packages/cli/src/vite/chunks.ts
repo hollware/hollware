@@ -17,7 +17,6 @@ export interface ChunkGraph {
 export type ModuleTest = (id: string) => boolean
 
 export interface LazyChunksOptions {
-  readonly root: string
   readonly mergeBytes: number
   readonly earlier: readonly ModuleTest[]
 }
@@ -93,13 +92,19 @@ function similarity(a: ReadonlySet<number>, b: ReadonlySet<number>): number {
 
 const byCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
+const withoutParents = (key: string): string => key.replace(/^(\0?)(?:\.\.\/)+/, '$1')
+
 function planComponent(
   modules: ReadonlyMap<string, ChunkModule>,
   keys: ReadonlyMap<string, string>,
   options: LazyChunksOptions,
 ): readonly (readonly string[])[] {
+  const keyOf = (id: string): string => keys.get(id) ?? id
   const ids = [...modules.keys()].sort(
-    (a, b) => byCodeUnits(keys.get(a) ?? a, keys.get(b) ?? b) || byCodeUnits(a, b),
+    (a, b) =>
+      byCodeUnits(withoutParents(keyOf(a)), withoutParents(keyOf(b))) ||
+      byCodeUnits(keyOf(a), keyOf(b)) ||
+      byCodeUnits(a, b),
   )
   const captured = staticClosure(
     ids.filter((id) => modules.get(id)?.isEntry === true),
@@ -201,13 +206,23 @@ function normalised(path: string): string {
     : slashed
 }
 
+function fromRoot(path: string, root: string): string {
+  const from = root.replace(/\/+$/, '').split('/')
+  const to = path.split('/')
+  if (from[0] !== to[0]) return path
+  let shared = 1
+  while (shared < from.length && shared < to.length - 1 && from[shared] === to[shared]) shared += 1
+  return [...Array.from({ length: from.length - shared }, () => '..'), ...to.slice(shared)].join(
+    '/',
+  )
+}
+
 export function stableKey(id: string, root: string): string {
   const virtual = id.startsWith('\0') ? '\0' : ''
   const path = normalised(id.slice(virtual.length))
   const packaged = path.lastIndexOf(NODE_MODULES)
   if (packaged !== -1) return `${virtual}node_modules/${path.slice(packaged + NODE_MODULES.length)}`
-  const base = `${normalised(root).replace(/\/+$/, '')}/`
-  return `${virtual}${path.startsWith(base) ? path.slice(base.length) : path}`
+  return `${virtual}${fromRoot(path, normalised(root))}`
 }
 
 function planInto(
@@ -215,9 +230,10 @@ function planInto(
   start: string,
   graph: ChunkGraph,
   options: LazyChunksOptions,
+  root: string,
 ): void {
   const modules = discover(start, graph, plan)
-  const keys = new Map([...modules.keys()].map((id) => [id, stableKey(id, options.root)]))
+  const keys = new Map([...modules.keys()].map((id) => [id, stableKey(id, root)]))
   const chunks = planComponent(modules, keys, options)
   const digest = createHash('sha256')
     .update([...keys.values()].sort(byCodeUnits).join('\n'))
@@ -236,18 +252,24 @@ export interface LazyChunksGroup {
   readonly test: (id: string) => boolean
 }
 
-export function lazyChunks(options: LazyChunksOptions): LazyChunksGroup {
-  const plans = new WeakMap<ChunkGraph, Map<string, string | null>>()
+export interface ChunkPlanner {
+  readonly group: LazyChunksGroup
+  readonly start: (root: string) => void
+}
+
+export function chunkPlanner(options: LazyChunksOptions): ChunkPlanner {
+  let build: { readonly root: string; readonly plan: Map<string, string | null> } | undefined
   return {
-    test: () => true,
-    name: (id, graph) => {
-      let plan = plans.get(graph)
-      if (plan === undefined) {
-        plan = new Map()
-        plans.set(graph, plan)
-      }
-      planInto(plan, id, graph, options)
-      return plan.get(id) ?? null
+    start: (root) => {
+      build = { root, plan: new Map() }
+    },
+    group: {
+      test: () => true,
+      name: (id, graph) => {
+        if (build === undefined) throw new Error(`rolldown named ${id} before the build started`)
+        planInto(build.plan, id, graph, options, build.root)
+        return build.plan.get(id) ?? null
+      },
     },
   }
 }

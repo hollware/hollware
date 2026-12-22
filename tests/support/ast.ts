@@ -457,3 +457,21 @@ export function defaultConfigSource(path: string, text: string, name: string): s
   const value = defaultConfigValue(path, text, name)
   return value === null || value === undefined ? undefined : text.slice(value.start, value.end)
 }
+
+export function defaultConfigCalls(
+  path: string,
+  text: string,
+  name: string,
+): (string | undefined)[] | undefined {
+  const value = defaultConfigValue(path, text, name)
+  if (value === null || value === undefined) return undefined
+  const array = unwrap(value)
+  if (array.type !== 'ArrayExpression') return undefined
+  return array.elements.map((element) => {
+    if (element === null || element.type === 'SpreadElement') return undefined
+    const call = unwrap(element)
+    if (call.type !== 'CallExpression') return undefined
+    const callee = calleeName(call.callee)
+    return callee === undefined ? undefined : `${callee}(${call.arguments.length === 0 ? '' : '…'})`
+  })
+}

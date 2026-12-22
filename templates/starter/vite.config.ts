@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { cloudflare } from '@cloudflare/vite-plugin'
 import { adminAssets } from '@hollware/admin'
-import { lazyChunks, previewChunks, readChunks } from 'hollware/vite'
+import { hollwareChunks } from 'hollware/vite'
 import { defineConfig } from 'vite-plus'
 
 const LOCAL_URL = 'http://localhost:5199'
@@ -21,6 +21,7 @@ export default defineConfig(({ command }) => ({
             })
           : undefined,
     }),
+    hollwareChunks(),
   ],
   publicDir: adminAssets(),
   resolve: {
@@ -37,12 +38,7 @@ export default defineConfig(({ command }) => ({
       output: {
         chunkFileNames: '[hash].js',
         codeSplitting: {
-          groups: [
-            { name: 'startup', tags: ['$initial'] },
-            readChunks(),
-            previewChunks(),
-            lazyChunks({ root: import.meta.dirname }),
-          ],
+          groups: [{ name: 'startup', tags: ['$initial'] }],
         },
       },
     },

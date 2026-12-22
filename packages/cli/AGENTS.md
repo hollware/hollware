@@ -11,6 +11,10 @@
   with the command on stderr and return 1. Let bugs escape except in import and export,
   which use withoutToken while holding credentials.
 
+- `hollware/vite` is the Vite plugin `hollwareChunks()`: one plan per environment, reset at each
+  `buildStart`, never keyed by rolldown's context objects, and module keys from the root Vite
+  resolved. See `tests/vite.test.ts`.
+
 ## Database and deployment
 
 - Use `src/d1.ts` for DB in wrangler.jsonc or the explicit database. Always select local

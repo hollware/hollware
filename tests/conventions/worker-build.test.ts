@@ -26,17 +26,19 @@ const wrangler = (alias = ALIAS) =>
 const check = (input: { playground: TextFile; starter: TextFile; conformance?: TextFile }) =>
   checkWorkerBuild({ conformance: wrangler(), ...input })
 
-const IMPORT = "import { lazyChunks, previewChunks, readChunks } from 'hollware/vite'\n"
+const IMPORT = "import { hollwareChunks } from 'hollware/vite'\n"
+const PLUGINS = '  plugins: [cloudflare(), hollwareChunks()],\n'
 
-const ROOTED: Readonly<Record<string, string>> = {
-  p: "lazyChunks({ root: fileURLToPath(new URL('../..', import.meta.url)) })",
-  s: 'lazyChunks({ root: import.meta.dirname })',
-}
-
-const config = (path: string, build: string, resolve = RESOLVE, imports = IMPORT) =>
+const config = (
+  path: string,
+  build: string,
+  resolve = RESOLVE,
+  imports = IMPORT,
+  plugins = PLUGINS,
+) =>
   file(
     path,
-    `${imports}export default defineConfig({\n${resolve}  build: {\n${build.replace('lazyChunks()', ROOTED[path.charAt(0)] ?? 'lazyChunks()')}\n  },\n})\n`,
+    `${imports}export default defineConfig({\n${plugins}${resolve}  build: {\n${build}\n  },\n})\n`,
   )
 
 const STARTUP = String.raw`    minify: true,
@@ -46,9 +48,6 @@ const STARTUP = String.raw`    minify: true,
         codeSplitting: {
           groups: [
             { name: 'startup', tags: ['$initial'] },
-            readChunks(),
-            previewChunks(),
-            lazyChunks(),
           ],
         },
       },
@@ -85,45 +84,52 @@ describe('worker build', () => {
       ).toEqual([['worker-build/as-measured', 's/vite.config.ts']])
     })
 
-    it('reports a build whose lazy chunks are not merged, or merged up to another size', () => {
-      for (const unmerged of [
-        STARTUP.replace('            lazyChunks(),\n', ''),
-        STARTUP.replace('lazyChunks()', 'otherChunks()'),
-        STARTUP.replace(
-          'lazyChunks()',
-          "{ name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 98_304 }",
-        ),
-        STARTUP.replace(
-          'readChunks()',
-          "{ name: 'read', test: /\\/(alternates|block-reads|menu-targets|revision-reads|translation-states|cloudflare|fallbacks|indexed|layout-read|menu-read|parts|redirects|search|versions|where)(?:\\.ts|-[0-9a-f]+\\.mjs)$/ }",
-        ),
-        STARTUP.replace('previewChunks()', "{ name: 'preview', test: '/candidate' }"),
-        STARTUP.replace('            readChunks(),\n', ''),
-        STARTUP.replace('            previewChunks(),\n', ''),
-        STARTUP.replace('readChunks()', 'previewChunks()'),
+    it('reports a build that groups its lazy chunks itself, or without hollwareChunks()', () => {
+      const startup = "            { name: 'startup', tags: ['$initial'] },\n"
+      for (const grouped of [
+        "{ name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 98_304 }",
+        "{ name: 'read', test: /\\/(alternates|search)\\.ts$/ }",
+        "{ name: 'preview', test: '/candidate' }",
+        'lazyChunks()',
+      ]) {
+        const build = STARTUP.replace(startup, `${startup}            ${grouped},\n`)
+        expect(
+          check({
+            playground: config('p/vite.config.ts', build),
+            starter: config('s/vite.config.ts', build),
+          }).map(({ rule, file }) => [rule, file]),
+        ).toEqual([['worker-build/merged-lazy-chunks', 'p/vite.config.ts']])
+      }
+      for (const plugins of [
+        '',
+        '  plugins: [cloudflare()],\n',
+        '  plugins: [cloudflare(), hollwareChunks({ mergeBytes: 0 })],\n',
+        '  plugins: [cloudflare(), hollwareChunks(), hollwareChunks()],\n',
+        '  plugins: [cloudflare(), false && hollwareChunks()],\n',
+        '  plugins: [cloudflare(), vite.hollwareChunks()],\n',
+        '  plugins: [cloudflare(), hollwareChunks?.()],\n',
+        '  plugins: [cloudflare(), ...[hollwareChunks()]],\n',
+        '  plugins: plugins,\n',
       ]) {
         expect(
           check({
-            playground: config('p/vite.config.ts', unmerged),
-            starter: config('s/vite.config.ts', unmerged),
-          }),
+            playground: config('p/vite.config.ts', STARTUP, RESOLVE, IMPORT, plugins),
+            starter: config('s/vite.config.ts', STARTUP),
+          }).map(({ rule, file }) => [rule, file]),
         ).toEqual([
-          expect.objectContaining({
-            rule: 'worker-build/merged-lazy-chunks',
-            file: 'p/vite.config.ts',
-          }),
+          ['worker-build/merged-lazy-chunks', 'p/vite.config.ts'],
+          ['worker-build/as-measured', 's/vite.config.ts'],
         ])
       }
     })
 
-    it('reports a group that is not the one of hollware/vite, and a starter that imports another', () => {
+    it('reports a plugin that is not the one of hollware/vite, and a starter that imports another', () => {
       for (const imports of [
         '',
-        "import { lazyChunks, previewChunks, readChunks } from './chunks.ts'\n",
-        "import { other as lazyChunks, previewChunks, readChunks } from 'hollware/vite'\n",
-        "import type { lazyChunks, previewChunks, readChunks } from 'hollware/vite'\n",
-        "import { lazyChunks, previewChunks } from 'hollware/vite'\nimport { readChunks } from './chunks.ts'\n",
-        "import { lazyChunks, readChunks } from 'hollware/vite'\nimport { previewChunks } from './chunks.ts'\n",
+        "import { hollwareChunks } from './chunks.ts'\n",
+        "import { other as hollwareChunks } from 'hollware/vite'\n",
+        "import type { hollwareChunks } from 'hollware/vite'\n",
+        "import { hollwareChunks as chunks } from 'hollware/vite'\n",
       ]) {
         expect(
           check({
@@ -135,19 +141,22 @@ describe('worker build', () => {
           ['worker-build/as-measured', 's/vite.config.ts'],
         ])
       }
-      expect(
-        check({
-          playground: config('p/vite.config.ts', STARTUP),
-          starter: config('s/vite.config.ts', STARTUP, RESOLVE, ''),
-        }).map(({ rule, file }) => [rule, file]),
-      ).toEqual([['worker-build/as-measured', 's/vite.config.ts']])
+      for (const [imports, plugins] of [
+        ['', PLUGINS],
+        [IMPORT, '  plugins: [cloudflare()],\n'],
+      ]) {
+        expect(
+          check({
+            playground: config('p/vite.config.ts', STARTUP),
+            starter: config('s/vite.config.ts', STARTUP, RESOLVE, imports, plugins),
+          }).map(({ rule, file }) => [rule, file]),
+        ).toEqual([['worker-build/as-measured', 's/vite.config.ts']])
+      }
     })
 
-    it('reports groups in another order, or another group before them', () => {
+    it('reports another group before the startup group, or after it', () => {
       const startup = "            { name: 'startup', tags: ['$initial'] },\n"
-      const lazy = '            lazyChunks(),\n'
       for (const moved of [
-        STARTUP.replace(startup, '').replace(lazy, lazy + startup),
         STARTUP.replace(startup, "            { name: 'all', priority: 1 },\n" + startup),
       ]) {
         expect(
@@ -157,7 +166,10 @@ describe('worker build', () => {
           }).map(({ rule }) => rule),
         ).toEqual(['worker-build/one-startup-chunk', 'worker-build/merged-lazy-chunks'])
       }
-      const extra = STARTUP.replace(lazy, lazy + "            { name: 'more', priority: 1 },\n")
+      const extra = STARTUP.replace(
+        startup,
+        startup + "            { name: 'more', priority: 1 },\n",
+      )
       expect(
         check({
           playground: config('p/vite.config.ts', extra),
@@ -186,40 +198,6 @@ describe('worker build', () => {
       }
     })
 
-    it('reports a lazy group given no root, another root or other options, in either project', () => {
-      const rooted = (path: string, call: string) =>
-        file(path, config(path, STARTUP).text.replace(ROOTED[path.charAt(0)] ?? '', call))
-      for (const call of [
-        'lazyChunks()',
-        'lazyChunks({ root: import.meta.dirname })',
-        "lazyChunks({ root: fileURLToPath(new URL('../..', import.meta.url)), mergeBytes: 0 })",
-      ]) {
-        expect(
-          check({
-            playground: rooted('p/vite.config.ts', call),
-            starter: config('s/vite.config.ts', STARTUP),
-          })
-            .map(({ rule, file }) => [rule, file])
-            .filter(([rule]) => rule === 'worker-build/lazy-chunks-root'),
-        ).toEqual([['worker-build/lazy-chunks-root', 'p/vite.config.ts']])
-      }
-      for (const call of [
-        'lazyChunks()',
-        "lazyChunks({ root: fileURLToPath(new URL('../..', import.meta.url)) })",
-        'lazyChunks({ root: import.meta.dirname, mergeBytes: 0 })',
-      ]) {
-        expect(
-          check({
-            playground: config('p/vite.config.ts', STARTUP),
-            starter: rooted('s/vite.config.ts', call),
-          }).map(({ rule, file }) => [rule, file]),
-        ).toEqual([
-          ['worker-build/lazy-chunks-root', 's/vite.config.ts'],
-          ...(call === 'lazyChunks()' ? [] : [['worker-build/as-measured', 's/vite.config.ts']]),
-        ])
-      }
-    })
-
     it('reads the build of a config written as a function of the command', () => {
       const build = config('p/vite.config.ts', STARTUP).text
       expect(
@@ -229,6 +207,10 @@ describe('worker build', () => {
             's/vite.config.ts',
             config('s/vite.config.ts', STARTUP)
               .text.replace('defineConfig({', 'defineConfig(({ command }) => ({')
+              .replace(
+                'cloudflare()',
+                'cloudflare({ config: command === "serve" ? {} : undefined })',
+              )
               .replace('})\n', '}))\n'),
           ),
         }),

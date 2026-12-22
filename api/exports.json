@@ -1025,15 +1025,9 @@
       "main": "value"
     },
     "./vite": {
-      "ChunkGraph": "type",
-      "ChunkModule": "type",
-      "LazyChunksGroup": "type",
-      "LazyChunksOptions": "type",
-      "ModuleTest": "type",
-      "NamedChunkGroup": "type",
-      "lazyChunks": "value",
-      "previewChunks": "value",
-      "readChunks": "value"
+      "HollwareChunksOptions": "type",
+      "HollwareChunksPlugin": "type",
+      "hollwareChunks": "value"
     }
   }
 }

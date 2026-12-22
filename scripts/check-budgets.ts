@@ -359,7 +359,6 @@ export interface Violation {
     | 'chunk-cycle'
     | 'lazy-chunk-count'
     | 'rebuild-lookups'
-    | 'rebuild-context'
     | 'rebuild-cycle'
     | 'rebuild-chunks'
   readonly message: string
@@ -473,7 +472,7 @@ export function checkBudgets(measurement: Measurement, budgets: Budgets): Violat
   for (const cycle of measurement.cycles) {
     violations.push({
       rule: 'chunk-cycle',
-      message: `The chunks ${cycle.join(', ')} import each other: whichever an isolate loads first is evaluated before the others have set what it reads, and the Worker answers 500 or a handler is undefined. Group the lazy chunks with lazyChunks() of hollware/vite, which merges none into a cycle.`,
+      message: `The chunks ${cycle.join(', ')} import each other: whichever an isolate loads first is evaluated before the others have set what it reads, and the Worker answers 500 or a handler is undefined. Group the lazy chunks with hollwareChunks() of hollware/vite, which merges none into a cycle.`,
     })
   }
   const lazyCount = measurement.modules.filter((module) => !module.startup).length
@@ -729,7 +728,7 @@ export function findWorkerDirectory(outDir: string): string {
 export interface Rebuild {
   readonly label: string
   readonly asked: readonly (readonly string[])[]
-  readonly sharedContext: boolean
+  readonly modules: number
   readonly measurement: Measurement
 }
 
@@ -740,30 +739,19 @@ export function checkRebuild(builds: readonly Rebuild[]): Violation[] {
   const violations: Violation[] = []
   for (const build of builds) {
     const asked = build.asked.flat()
-    const most = Math.max(
-      0,
-      ...build.asked.map((ids) => {
-        const times = new Map<string, number>()
-        for (const id of ids) times.set(id, (times.get(id) ?? 0) + 1)
-        return Math.max(0, ...times.values())
-      }),
-    )
-    if (asked.length === 0 || most > 1) {
+    const times = new Map<string, number>()
+    for (const id of asked) times.set(id, (times.get(id) ?? 0) + 1)
+    const most = Math.max(0, ...times.values())
+    if (asked.length === 0 || most > 1 || asked.length > build.modules) {
       violations.push({
         rule: 'rebuild-lookups',
-        message: `The ${build.label} of the playground through one vite.config asked rolldown ${asked.length} times about ${new Set(asked).size} modules through ${build.asked.length} context objects, about one module ${most} times through one of them, through lazyChunks() of hollware/vite, which looks up each module of a build once, when it plans the graph of the first module named, and answers the rest of the build from that plan: more makes a build quadratic in its modules, and none means the build never named a lazy module.`,
-      })
-    }
-    if (build.sharedContext) {
-      violations.push({
-        rule: 'rebuild-context',
-        message: `The ${build.label} of the playground through one vite.config named its modules with a context object rolldown handed an earlier build: lazyChunks() of hollware/vite keeps one plan per context object, so it would answer this build from the plan of the earlier graph. Plan by another key than the context object before updating rolldown.`,
+        message: `The ${build.label} of the playground through one vite.config asked rolldown ${asked.length} times about ${times.size} of its ${build.modules} modules, about one module ${most} times, through ${build.asked.length} context objects, through hollwareChunks() of hollware/vite, which looks up each module of a build once, when it plans the graph of the first module named, and answers the rest of the build from that plan: more makes a build quadratic in its modules, and none means the build never named a lazy module.`,
       })
     }
     for (const cycle of build.measurement.cycles) {
       violations.push({
         rule: 'rebuild-cycle',
-        message: `The ${build.label} of the playground through one vite.config has the chunks ${cycle.join(', ')}, which import each other: lazyChunks() of hollware/vite planned it with the graph of an earlier build.`,
+        message: `The ${build.label} of the playground through one vite.config has the chunks ${cycle.join(', ')}, which import each other: hollwareChunks() of hollware/vite planned it with the graph of an earlier build.`,
       })
     }
   }
@@ -771,7 +759,7 @@ export function checkRebuild(builds: readonly Rebuild[]): Violation[] {
   if (new Set(counts).size > 1) {
     violations.push({
       rule: 'rebuild-chunks',
-      message: `Builds of the playground through one vite.config made ${counts.join(', ')} lazy chunks of one graph: lazyChunks() of hollware/vite carried a plan from one build into the next.`,
+      message: `Builds of the playground through one vite.config made ${counts.join(', ')} lazy chunks of one graph: hollwareChunks() of hollware/vite carried a plan from one build into the next.`,
     })
   }
   return violations
@@ -791,15 +779,50 @@ function isWatcher(value: unknown): value is Watcher {
 
 interface Lookups {
   readonly contexts: Map<object, string[]>
+  modules: number
 }
 
 interface Waiter {
-  readonly done: () => void
+  readonly done: (lookups: Lookups) => void
   readonly fail: (error: unknown) => void
+}
+
+interface ModuleIds {
+  getModuleIds(): Iterable<string>
 }
 
 const WATCH_TIMEOUT_MS = 300_000
 const TRIGGER_INTERVAL_MS = 1_000
+
+export async function whenWritten<T>(
+  writing: Promise<T>,
+  start: () => Promise<unknown>,
+  failed: (error: unknown) => void,
+): Promise<T> {
+  const starting = start()
+  starting.catch(failed)
+  const [written] = await Promise.all([writing, starting])
+  return written
+}
+
+function workerOf<T extends { readonly config: { readonly consumer: string } }>(
+  environments: Readonly<Record<string, T>>,
+): T {
+  const worker = Object.values(environments).find(
+    (environment) => environment.config.consumer === 'server',
+  )
+  if (worker === undefined) throw new Error('the playground builds no Worker environment')
+  return worker
+}
+
+function lazyGroupOf(output: unknown): Record<string, unknown> & { name: Function } {
+  const splitting = isRecord(output) ? output.codeSplitting : undefined
+  const groups = isRecord(splitting) && Array.isArray(splitting.groups) ? splitting.groups : []
+  const lazy: unknown = groups.find(isNamedGroup)
+  if (!isNamedGroup(lazy))
+    throw new Error('the Worker of the playground names no codeSplitting group with a function')
+  return lazy
+}
 
 async function rebuildPlayground(root: string, outDir: string): Promise<Rebuild[]> {
   const playground = join(root, 'apps/playground')
@@ -810,21 +833,9 @@ async function rebuildPlayground(root: string, outDir: string): Promise<Rebuild[
     'silent',
   )
   if (loaded === null) throw new Error(`${playground}/vite.config.ts did not load`)
-  const output = loaded.config.build?.rolldownOptions?.output
-  const splitting = isRecord(output) ? output.codeSplitting : undefined
-  const groups = isRecord(splitting) && Array.isArray(splitting.groups) ? splitting.groups : []
-  const lazy: unknown = groups.find(isNamedGroup)
-  if (!isNamedGroup(lazy))
-    throw new Error('the playground names no codeSplitting group with a function')
-  const name = lazy.name
+  const wrappedGroups = new WeakSet<object>()
   const wrapped = new WeakSet<object>()
-  const earlier = new Set<object>()
-  let current: Lookups = { contexts: new Map() }
-  const begin = (): Lookups => {
-    for (const context of current.contexts.keys()) earlier.add(context)
-    current = { contexts: new Map() }
-    return current
-  }
+  let current: Lookups = { contexts: new Map(), modules: 0 }
   const lookupsOf = (graph: object): string[] => {
     const known = current.contexts.get(graph)
     if (known !== undefined) return known
@@ -832,42 +843,49 @@ async function rebuildPlayground(root: string, outDir: string): Promise<Rebuild[
     current.contexts.set(graph, fresh)
     return fresh
   }
-  lazy.name = (id: unknown, graph: unknown): unknown => {
-    if (isRecord(graph)) {
-      lookupsOf(graph)
-      if (!wrapped.has(graph)) {
-        wrapped.add(graph)
-        const lookup: unknown = graph.getModuleInfo
-        graph.getModuleInfo = (module: string): unknown => {
-          lookupsOf(graph).push(module)
-          return typeof lookup === 'function' ? Reflect.apply(lookup, graph, [module]) : null
+  const instrument = (lazy: Record<string, unknown> & { name: Function }) => {
+    if (wrappedGroups.has(lazy)) return
+    wrappedGroups.add(lazy)
+    const name = lazy.name
+    lazy.name = (id: unknown, graph: unknown): unknown => {
+      if (isRecord(graph)) {
+        lookupsOf(graph)
+        if (!wrapped.has(graph)) {
+          wrapped.add(graph)
+          const lookup: unknown = graph.getModuleInfo
+          graph.getModuleInfo = (module: string): unknown => {
+            lookupsOf(graph).push(module)
+            return typeof lookup === 'function' ? Reflect.apply(lookup, graph, [module]) : null
+          }
         }
       }
+      return Reflect.apply(name, lazy, [id, graph])
     }
-    return Reflect.apply(name, lazy, [id, graph])
   }
   mkdirSync(outDir, { recursive: true })
   const trigger = join(realpathSync(outDir), 'trigger.txt')
   writeFileSync(trigger, '0')
   let waiter: Waiter | undefined
   let starts = 0
+  let watching = false
   const boundaries = {
     name: 'check-budgets-builds',
     applyToEnvironment: (environment: { config: { consumer: string } }) =>
       environment.config.consumer === 'server',
     buildStart(this: { addWatchFile: (path: string) => void }) {
-      this.addWatchFile(trigger)
+      if (watching) this.addWatchFile(trigger)
       starts += 1
-      begin()
+      current = { contexts: new Map(), modules: 0 }
     },
-    buildEnd(error?: Error) {
+    buildEnd(this: ModuleIds, error?: Error) {
+      current.modules = [...this.getModuleIds()].length
       if (error !== undefined) waiter?.fail(error)
     },
     renderError(error: Error) {
       waiter?.fail(error)
     },
     writeBundle() {
-      waiter?.done()
+      waiter?.done(current)
     },
   }
   const configOf = (directory: string, watch: boolean) => ({
@@ -875,7 +893,7 @@ async function rebuildPlayground(root: string, outDir: string): Promise<Rebuild[
     root: playground,
     configFile: false as const,
     logLevel: 'silent' as const,
-    plugins: [...(loaded.config.plugins ?? []), ...(watch ? [boundaries] : [])],
+    plugins: [...(loaded.config.plugins ?? []), boundaries],
     build: {
       ...loaded.config.build,
       outDir: directory,
@@ -887,22 +905,22 @@ async function rebuildPlayground(root: string, outDir: string): Promise<Rebuild[
   const measured = (label: string, directory: string, lookups: Lookups): Rebuild => ({
     label,
     asked: [...lookups.contexts.values()],
-    sharedContext: [...lookups.contexts.keys()].some((context) => earlier.has(context)),
+    modules: lookups.modules,
     measurement: measureBuild(findWorkerDirectory(directory)),
   })
   const builds: Rebuild[] = []
   const app = join(outDir, 'app')
-  const first = begin()
-  await (await createBuilder(configOf(app, false), null)).buildApp()
-  builds.push(measured('build', app, first))
+  const once = await createBuilder(configOf(app, false), null)
+  instrument(lazyGroupOf(workerOf(once.environments).config.build.rolldownOptions?.output))
+  await once.buildApp()
+  builds.push(measured('build', app, current))
   const watched = join(outDir, 'watch')
+  watching = true
   const builder = await createBuilder(configOf(watched, true), null)
-  const worker = Object.values(builder.environments).find(
-    (environment) => environment.config.consumer === 'server',
-  )
-  if (worker === undefined) throw new Error('the playground builds no Worker environment')
-  const written = (what: string, start: () => Promise<unknown>) =>
-    new Promise<void>((done, fail) => {
+  const worker = workerOf(builder.environments)
+  instrument(lazyGroupOf(worker.config.build.rolldownOptions?.output))
+  const written = async (label: string, what: string, start: () => Promise<unknown>) => {
+    const writing = new Promise<Rebuild>((done, fail) => {
       const timer = setTimeout(() => {
         waiter = undefined
         fail(
@@ -912,10 +930,14 @@ async function rebuildPlayground(root: string, outDir: string): Promise<Rebuild[
         )
       }, WATCH_TIMEOUT_MS)
       waiter = {
-        done: () => {
+        done: (lookups) => {
           clearTimeout(timer)
           waiter = undefined
-          done()
+          try {
+            done(measured(label, watched, lookups))
+          } catch (error) {
+            fail(error instanceof Error ? error : new Error(String(error)))
+          }
         },
         fail: (error) => {
           clearTimeout(timer)
@@ -923,24 +945,25 @@ async function rebuildPlayground(root: string, outDir: string): Promise<Rebuild[
           fail(error instanceof Error ? error : new Error(String(error)))
         },
       }
-      start().catch((error: unknown) => waiter?.fail(error))
     })
+    return await whenWritten(writing, start, (error) => waiter?.fail(error))
+  }
   let watcher: Watcher | undefined
   try {
-    await written('its first build', async () => {
+    const first = await written('watched build', 'its first build', async () => {
       const started: unknown = await builder.build(worker)
       if (!isWatcher(started)) throw new Error('vite build with build.watch returned no watcher')
       watcher = started
     })
-    builds.push(measured('watched build', watched, current))
-    await written(`a rebuild after ${trigger} changed`, async () => {
+    builds.push(first)
+    const rebuilt = await written('rebuild', `a rebuild after ${trigger} changed`, async () => {
       const before = starts
       for (let change = 1; starts === before && waiter !== undefined; change += 1) {
         writeFileSync(trigger, String(change))
         await new Promise((done) => setTimeout(done, TRIGGER_INTERVAL_MS))
       }
     })
-    builds.push(measured('rebuild', watched, current))
+    builds.push(rebuilt)
   } finally {
     await watcher?.close()
   }
@@ -1052,7 +1075,7 @@ export async function main(root: string, argv: readonly string[]): Promise<numbe
     }
     for (const build of rebuilt) {
       console.log(
-        `  ${build.label} through one vite.config: ${new Set(build.asked.flat()).size} modules looked up ${build.asked.flat().length} times through ${build.asked.length} context objects, ${lazyCount(build.measurement)} lazy chunks, ${build.sharedContext ? 'a context object of an earlier build' : 'context objects of its own'}`,
+        `  ${build.label} through one vite.config: ${new Set(build.asked.flat()).size} of ${build.modules} modules looked up ${build.asked.flat().length} times through ${build.asked.length} context objects, ${lazyCount(build.measurement)} lazy chunks`,
       )
     }
     if (startup !== null) {

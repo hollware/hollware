@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vite-plus/test'
 import {
-  lazyChunks,
+  chunkPlanner,
   stableKey,
   type ChunkGraph,
   type ChunkModule,
+  type LazyChunksGroup,
   type LazyChunksOptions,
 } from '../src/vite/chunks.ts'
-import { lazyChunks as workerLazyChunks, previewChunks, readChunks } from '../src/vite.ts'
+import { hollwareChunks, type HollwareChunksPlugin } from '../src/vite.ts'
 
 interface Spec {
   readonly entry?: boolean
@@ -33,10 +34,18 @@ function graphOf(specs: Readonly<Record<string, Spec>>): ChunkGraph {
   return { getModuleInfo: (id) => modules.get(id) ?? null }
 }
 
+type PlanOptions = LazyChunksOptions & { readonly root: string }
+
+function lazyChunks(options: PlanOptions): LazyChunksGroup {
+  const planner = chunkPlanner(options)
+  planner.start(options.root)
+  return planner.group
+}
+
 function planLazyChunks(
   ids: readonly string[],
   graph: ChunkGraph,
-  options: LazyChunksOptions,
+  options: PlanOptions,
 ): Map<string, string> {
   const group = lazyChunks(options)
   const named = new Map<string, string>()
@@ -96,22 +105,24 @@ const SITE: Record<string, Spec> = {
 const NAME: Readonly<Record<string, string>> = {
   a: 'lazy-0-569aef8084bed10e',
   b: 'lazy-0-291efd24af726b5c',
-  wide: 'lazy-0-fc8b33eab8ab01ed',
-  big: 'lazy-1-fc8b33eab8ab01ed',
-  c: 'lazy-2-fc8b33eab8ab01ed',
+  wide: 'lazy-0-e3f9d3f367791ffd',
+  big: 'lazy-1-e3f9d3f367791ffd',
+  c: 'lazy-2-e3f9d3f367791ffd',
   '/repo/a/x.ts': 'lazy-0-db67141625c0ea07',
   '/repo/b/x.ts': 'lazy-0-fc2eb4d3a2129ced',
-  'under a': 'lazy-1-3e7e6452611f6145',
-  'under b': 'lazy-0-3e7e6452611f6145',
-  'under p': 'lazy-2-3e7e6452611f6145',
-  '/m/000.ts': 'lazy-000-b2dc9308fd279584',
-  '/m/150.ts': 'lazy-150-b2dc9308fd279584',
-  '/m/299.ts': 'lazy-299-b2dc9308fd279584',
+  'under a': 'lazy-2-1569dcacad502ad0',
+  'under b': 'lazy-0-1569dcacad502ad0',
+  'under p': 'lazy-1-1569dcacad502ad0',
+  '/m/000.ts': 'lazy-000-428f6d856aec2375',
+  '/m/150.ts': 'lazy-150-428f6d856aec2375',
+  '/m/299.ts': 'lazy-299-428f6d856aec2375',
   s: 'lazy-0-e48abc9d838d531b',
   n: 'lazy-0-9759aa4f5ee627d8',
   hollow: 'lazy-0-d8736c9d6387d3b7',
   only: 'lazy-1-d8736c9d6387d3b7',
-  shared: 'lazy-0-9071c7399b1c8dec',
+  built: 'lazy-0-182da4243c2977d0',
+  rebuilt: 'lazy-0-aabcb0ecbc9dad11',
+  moved: 'lazy-0-139728d31e42b848',
 }
 
 const options = (mergeBytes: number, root = '/repo') => ({
@@ -206,7 +217,7 @@ describe('planLazyChunks', () => {
 })
 
 describe('stableKey', () => {
-  it('keys a module by its path under the root, after its last node_modules, or as it is, keeping a NUL and a query', () => {
+  it('keys a module by its path from the root, ../ included, or after its last node_modules, keeping a NUL and a query', () => {
     expect(
       [
         ['/repo/packages/server/src/a.ts', '/repo'],
@@ -218,6 +229,10 @@ describe('stableKey', () => {
         ['D:\\store\\node_modules\\@s\\y\\dist\\x.mjs?v=1', '/repo'],
         ['/opt/shared/x.ts', '/repo'],
         ['/repository/x.ts', '/repo'],
+        ['/home/me/shared/x.ts', '/home/me/hollware/apps/site'],
+        ['C:\\work\\shared\\x.ts', 'c:\\work\\hollware'],
+        ['D:\\shared\\x.ts', 'C:\\work\\hollware'],
+        ['/repo', '/repo'],
         ['virtual:hollware', '/repo'],
       ].map(([id = '', root = '']) => stableKey(id, root)),
     ).toEqual([
@@ -228,8 +243,12 @@ describe('stableKey', () => {
       'node_modules/y/index.js',
       'node_modules/y/index.js',
       'node_modules/@s/y/dist/x.mjs?v=1',
-      '/opt/shared/x.ts',
-      '/repository/x.ts',
+      '../opt/shared/x.ts',
+      '../repository/x.ts',
+      '../../../shared/x.ts',
+      '../shared/x.ts',
+      'D:/shared/x.ts',
+      '../repo',
       'virtual:hollware',
     ])
   })
@@ -315,6 +334,25 @@ describe('lazyChunks', () => {
     }
   })
 
+  it('orders modules by their key without its leading ../, then by the key, however deep the root sits', () => {
+    const joined = (beside: string) => {
+      const tie: Record<string, Spec> = {
+        '/0/main.ts': { entry: true, lazy: ['/0/a.ts', beside, '/0/z.ts'] },
+        '/0/a.ts': { bytes: 5_000 },
+        [beside]: { bytes: 5_000 },
+        '/0/z.ts': {},
+      }
+      const names = planLazyChunks(Object.keys(tie), graphOf(tie), {
+        root: '/0',
+        mergeBytes: 1_000,
+        earlier: [],
+      })
+      return chunksOf(names)
+    }
+    expect(joined('/b.ts')).toEqual([['/0/a.ts', '/0/z.ts'], ['/b.ts']])
+    expect(joined('/a.ts')).toEqual([['/0/a.ts'], ['/0/z.ts', '/a.ts']])
+  })
+
   it('gives a graph that does not reach the first module named chunks of its own', () => {
     const two: Record<string, Spec> = {
       main: { entry: true, lazy: ['a'] },
@@ -359,22 +397,27 @@ describe('lazyChunks', () => {
     }
   })
 
-  it('names the chunks of a graph alike from any checkout, whatever sits outside it', () => {
+  it('names the chunks of a graph alike from any checkout, with what sits beside the root and in a store of packages', () => {
     const under = (root: string, store: string): Record<string, Spec> => ({
       [`${root}src/main.ts`]: {
         entry: true,
         lazy: [`${root}src/a.ts`, `\0${root}ops/b.ts?proxy`, `${store}node_modules/p/lazy.js`],
       },
-      [`${root}src/a.ts`]: { imports: [`${store}node_modules/y/index.js`, '/opt/shared/z.ts'] },
+      [`${root}src/a.ts`]: {
+        imports: [`${store}node_modules/y/index.js`, `${root.slice(0, -4)}shared/z.ts`],
+      },
       [`${store}node_modules/y/index.js`]: {},
-      '/opt/shared/z.ts': {},
+      [`${root.slice(0, -4)}shared/z.ts`]: {},
       [`\0${root}ops/b.ts?proxy`]: {},
       [`${store}node_modules/p/lazy.js`]: {},
     })
     const plans = [
-      ['/home/runner/work/hollware/', '/home/runner/work/hollware/node_modules/.pnpm/y@1.0.0/'],
-      ['/Users/me/.t3/worktrees/hollware/t3-1/', '/Users/me/Library/pnpm/store/v10/links/y/1/h/'],
-      ['C:\\a\\', 'D:\\pnpm\\store\\v10\\links\\y\\1\\h\\'],
+      ['/home/runner/work/hollware/app/', '/home/runner/work/hollware/node_modules/.pnpm/y@1.0.0/'],
+      [
+        '/Users/me/.t3/worktrees/hollware/t3-1/app/',
+        '/Users/me/Library/pnpm/store/v10/links/y/1/h/',
+      ],
+      ['C:\\a\\app\\', 'D:\\pnpm\\store\\v10\\links\\y\\1\\h\\'],
     ].map(([root = '', store = '']) => {
       const specs = under(root, store)
       const group = lazyChunks(options(0, root))
@@ -422,7 +465,7 @@ describe('lazyChunks', () => {
     expect(asked).toEqual([])
   })
 
-  it('plans the graph anew for each context object, as rolldown hands each build one of its own', () => {
+  it('plans a build once, even when rolldown hands each call a context object of its own', () => {
     const asked: string[] = []
     const context = freshEachCall(graphOf(CHAIN), asked)
     const group = lazyChunks(options(0))
@@ -432,10 +475,10 @@ describe('lazyChunks', () => {
       group.name(id, context())
       return asked.length - before
     })
-    expect(perCall).toEqual([302, 302, 302, 302])
+    expect(perCall).toEqual([302, 0, 0, 0])
   })
 
-  it('plans a later build through the same group from its own graph, so a module that joins a planned one shares its chunk', () => {
+  it('plans each build from its own graph, even through a context object rolldown reuses', () => {
     const first: Record<string, Spec> = {
       main: { entry: true, lazy: ['s'] },
       s: { bytes: 5_000 },
@@ -445,13 +488,16 @@ describe('lazyChunks', () => {
       s: { imports: ['n'], bytes: 5_000 },
       n: { imports: ['s'], bytes: 5_000 },
     }
-    const group = lazyChunks(options(0))
-    const once = graphOf(first)
-    expect(['main', 's'].map((id) => group.name(id, once))).toEqual([null, NAME.s])
-    const again = graphOf(second)
+    let current = graphOf(first)
+    const reused: ChunkGraph = { getModuleInfo: (id) => current.getModuleInfo(id) }
+    const planner = chunkPlanner({ mergeBytes: 0, earlier: [] })
+    planner.start('/repo')
+    expect(['main', 's'].map((id) => planner.group.name(id, reused))).toEqual([null, NAME.s])
+    current = graphOf(second)
+    planner.start('/repo')
     const names = new Map<string, string>()
     for (const id of ['s', 'n', 'main']) {
-      const name = group.name(id, again)
+      const name = planner.group.name(id, reused)
       if (name !== null) names.set(id, name)
     }
     expect([...names]).toEqual([
@@ -461,38 +507,11 @@ describe('lazyChunks', () => {
     expect(chunkCycle(second, names)).toBe(false)
   })
 
-  it('plans two environments that share module ids apart, each as a group of its own would', () => {
-    const client: Record<string, Spec> = {
-      main: { entry: true, lazy: ['x', 'y'] },
-      x: { imports: ['common'] },
-      y: { imports: ['common'] },
-      common: {},
-    }
-    const worker: Record<string, Spec> = {
-      main: { entry: true, lazy: ['common'] },
-      common: { imports: ['x'] },
-      x: {},
-    }
-    const group = lazyChunks(options(0))
-    const browser = graphOf(client)
-    const server = graphOf(worker)
-    const calls: [ChunkGraph, string][] = [
-      [browser, 'x'],
-      [server, 'common'],
-      [browser, 'common'],
-      [server, 'x'],
-      [browser, 'y'],
-    ]
-    const named = new Map<ChunkGraph, Map<string, string>>([
-      [browser, new Map()],
-      [server, new Map()],
-    ])
-    for (const [graph, id] of calls) {
-      const name = group.name(id, graph)
-      if (name !== null) named.get(graph)?.set(id, name)
-    }
-    expect(chunksOf(named.get(browser) ?? new Map())).toEqual([['common'], ['x'], ['y']])
-    expect(chunksOf(named.get(server) ?? new Map())).toEqual([['common', 'x']])
+  it('refuses to name a module before a build starts', () => {
+    const { group } = chunkPlanner({ mergeBytes: 0, earlier: [] })
+    expect(() => group.name('s', graphOf({ s: {} }))).toThrow(
+      'rolldown named s before the build started',
+    )
   })
 
   it('walks, sizes at 0 bytes and names a bundled module whose code rolldown reports as null', () => {
@@ -542,23 +561,139 @@ describe('lazyChunks', () => {
   })
 })
 
-describe('lazyChunks of hollware/vite', () => {
-  it('gives each call a group of its own, so two builds never share their plan', () => {
-    const one = workerLazyChunks({ root: '/repo' })
-    const other = workerLazyChunks({ root: '/repo' })
-    const graph = graphOf(SITE)
-    const second: Record<string, Spec> = { main: { entry: true, lazy: ['a'] }, a: {} }
-    expect(one.name('a', graph)).toBe(NAME.shared)
-    expect(other.name('main', graphOf(second))).toBe(null)
-    expect(one.name('b', graph)).toBe(NAME.shared)
+interface Installed {
+  readonly groups: readonly Record<string, unknown>[]
+  readonly lazy: LazyChunksGroup
+}
+
+const isGroup = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null
+
+function installed(
+  plugin: HollwareChunksPlugin,
+  environment: string,
+  config: Parameters<HollwareChunksPlugin['configEnvironment']>[1] = {},
+): Installed {
+  const output: unknown = plugin.configEnvironment(environment, config)?.build?.rolldownOptions
+    ?.output
+  const splitting = isGroup(output) ? output.codeSplitting : undefined
+  const groups = isGroup(splitting) && Array.isArray(splitting.groups) ? splitting.groups : []
+  const records = groups.filter(isGroup)
+  const [, , last] = records
+  const named = last?.name
+  const lazy: LazyChunksGroup = {
+    name: (id, graph) => {
+      if (typeof named !== 'function') return null
+      const name: unknown = Reflect.apply(named, last, [id, graph])
+      return typeof name === 'string' ? name : null
+    },
+    test: () => true,
+  }
+  return { groups: records, lazy }
+}
+
+const start = (plugin: HollwareChunksPlugin, name: string, root: string) =>
+  plugin.buildStart.call({ environment: { name, config: { root } } })
+
+describe('hollwareChunks of hollware/vite', () => {
+  it('appends the read, preview and lazy groups to each server environment, and only to those', () => {
+    const plugin = hollwareChunks()
+    expect([plugin.name, plugin.apply]).toEqual(['hollware:chunks', 'build'])
+    const { groups } = installed(plugin, 'worker', {
+      build: { rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'startup' }] } } } },
+    })
+    expect(groups.map((group) => group.name)).toEqual(['read', 'preview', expect.any(Function)])
+    expect(installed(plugin, 'ssr', { consumer: 'server' }).groups).toHaveLength(3)
+    for (const [name, config] of [
+      ['client', {}],
+      ['worker', { consumer: 'client' as const }],
+      ['worker', { build: { rolldownOptions: { output: { codeSplitting: false } } } }],
+    ] as const) {
+      expect(plugin.configEnvironment(name, config)).toBe(undefined)
+    }
   })
 
-  it('leaves to the read and preview groups exactly what readChunks() and previewChunks() take', () => {
-    const read = readChunks()
-    const preview = previewChunks()
-    expect([read.name, preview.name]).toEqual(['read', 'preview'])
-    const take = (test: RegExp | string, id: string) =>
-      typeof test === 'string' ? id.includes(test) : test.test(id)
+  it('refuses an environment that already names a read, preview or lazy group', () => {
+    for (const name of ['read', 'preview', 'lazy']) {
+      expect(() =>
+        hollwareChunks().configEnvironment('worker', {
+          build: { rolldownOptions: { output: { codeSplitting: { groups: [{ name }] } } } },
+        }),
+      ).toThrow(
+        `hollwareChunks() adds the group ${name} of the environment worker itself: remove it from build.rolldownOptions.output.codeSplitting.groups.`,
+      )
+    }
+  })
+
+  it('starts each build of an environment with no plan, keyed from the root Vite resolved', () => {
+    const plugin = hollwareChunks({ mergeBytes: 0 })
+    const { lazy } = installed(plugin, 'worker')
+    const first: Record<string, Spec> = { '/repo/main.ts': { entry: true, lazy: ['/repo/s.ts'] } }
+    first['/repo/s.ts'] = {}
+    const second: Record<string, Spec> = {
+      '/repo/main.ts': { entry: true, lazy: ['/repo/s.ts', '/repo/n.ts'] },
+      '/repo/s.ts': { imports: ['/repo/n.ts'] },
+      '/repo/n.ts': { imports: ['/repo/s.ts'] },
+    }
+    let current = graphOf(first)
+    const reused: ChunkGraph = { getModuleInfo: (id) => current.getModuleInfo(id) }
+    expect(() => lazy.name('/repo/s.ts', reused)).toThrow('before the build started')
+    start(plugin, 'worker', '/repo')
+    const once = lazy.name('/repo/s.ts', reused)
+    current = graphOf(second)
+    start(plugin, 'worker', '/repo')
+    expect([lazy.name('/repo/s.ts', reused), lazy.name('/repo/n.ts', reused)]).toEqual([
+      NAME.rebuilt,
+      NAME.rebuilt,
+    ])
+    expect(once).toBe(NAME.built)
+    start(plugin, 'worker', '/elsewhere/repo')
+    expect(lazy.name('/repo/s.ts', reused)).toBe(NAME.moved)
+    expect(installed(plugin, 'worker').lazy.name('/repo/n.ts', reused)).toBe(NAME.moved)
+  })
+
+  it('plans two environments apart, each from its own build', () => {
+    const plugin = hollwareChunks({ mergeBytes: 0 })
+    const browser = installed(plugin, 'one').lazy
+    const server = installed(plugin, 'two').lazy
+    const client: Record<string, Spec> = {
+      main: { entry: true, lazy: ['x', 'y'] },
+      x: { imports: ['common'] },
+      y: { imports: ['common'] },
+      common: {},
+    }
+    const worker: Record<string, Spec> = {
+      main: { entry: true, lazy: ['common'] },
+      common: { imports: ['x'] },
+      x: {},
+    }
+    start(plugin, 'one', '/repo')
+    start(plugin, 'two', '/repo')
+    const graphs = { one: graphOf(client), two: graphOf(worker) }
+    const named = { one: new Map<string, string>(), two: new Map<string, string>() }
+    for (const [environment, id] of [
+      ['one', 'x'],
+      ['two', 'common'],
+      ['one', 'common'],
+      ['two', 'x'],
+      ['one', 'y'],
+    ] as const) {
+      const group = environment === 'one' ? browser : server
+      const name = group.name(id, graphs[environment])
+      if (name !== null) named[environment].set(id, name)
+    }
+    expect(chunksOf(named.one)).toEqual([['common'], ['x'], ['y']])
+    expect(chunksOf(named.two)).toEqual([['common', 'x']])
+    start(plugin, 'one', '/repo')
+    expect(server.name('x', graphs.two)).toBe(named.two.get('x'))
+  })
+
+  it('leaves to the read and preview groups exactly what they take', () => {
+    const plugin = hollwareChunks({ mergeBytes: 0 })
+    const { groups, lazy } = installed(plugin, 'worker')
+    const [read, preview] = groups
+    const take = (test: unknown, id: string) =>
+      typeof test === 'string' ? id.includes(test) : test instanceof RegExp && test.test(id)
     const ids = [
       '/src/ops/search.ts',
       '/dist/indexed-0a9f.mjs',
@@ -566,19 +701,19 @@ describe('lazyChunks of hollware/vite', () => {
       '/src/ops/candidate.ts',
       '/src/ops/other.ts',
     ]
-    expect(ids.map((id) => take(read.test, id))).toEqual([true, true, false, false, false])
-    expect(ids.map((id) => take(preview.test, id))).toEqual([false, false, false, true, false])
+    expect(ids.map((id) => take(read?.test, id))).toEqual([true, true, false, false, false])
+    expect(ids.map((id) => take(preview?.test, id))).toEqual([false, false, false, true, false])
     const site: Record<string, Spec> = { main: { entry: true, lazy: ids } }
     for (const id of ids) site[id] = {}
-    const { name } = workerLazyChunks({ root: '/repo', mergeBytes: 0 })
+    start(plugin, 'worker', '/repo')
     const graph = graphOf(site)
-    expect(ids.map((id) => name(id, graph) === null)).toEqual(
-      ids.map((id) => take(read.test, id) || take(preview.test, id)),
+    expect(ids.map((id) => lazy.name(id, graph) === null)).toEqual(
+      ids.map((id) => take(read?.test, id) || take(preview?.test, id)),
     )
   })
 
-  it('merges a lazy chunk under 96 KiB, and leaves the reads and the previews to their groups', () => {
-    const plan = (bytes: number) => {
+  it('merges a lazy chunk under 96 KiB by default, and under the size it is given', () => {
+    const plan = (bytes: number, options?: { mergeBytes: number }) => {
       const site: Record<string, Spec> = {
         main: { entry: true, lazy: ['a', 'b', '/src/ops/search.ts', '/src/ops/candidate.ts'] },
         a: { imports: ['common'], bytes: 98_304 },
@@ -587,9 +722,11 @@ describe('lazyChunks of hollware/vite', () => {
         '/src/ops/search.ts': {},
         '/src/ops/candidate.ts': {},
       }
-      const { name } = workerLazyChunks({ root: '/repo' })
+      const plugin = hollwareChunks(options)
+      const { lazy } = installed(plugin, 'worker')
+      start(plugin, 'worker', '/repo')
       const graph = graphOf(site)
-      return Object.keys(site).map((id) => name(id, graph))
+      return Object.keys(site).map((id) => lazy.name(id, graph))
     }
     const [, a, b, common, search, candidate] = plan(98_303)
     expect([search, candidate]).toEqual([null, null])
@@ -597,12 +734,7 @@ describe('lazyChunks of hollware/vite', () => {
     expect(a).not.toBe(common)
     const [, , apart, other] = plan(98_304)
     expect(apart).not.toBe(other)
-  })
-
-  it('takes the size and the earlier groups it is given', () => {
-    const { name } = workerLazyChunks({ root: '/repo', mergeBytes: 0, earlier: [] })
-    const graph = graphOf(SITE)
-    expect(name('/ops/search.ts', graph)).not.toBe(null)
-    expect(name('a', graph)).not.toBe(name('b', graph))
+    const [, , small, rest] = plan(10, { mergeBytes: 0 })
+    expect(small).not.toBe(rest)
   })
 })

@@ -8,6 +8,7 @@ import {
   checkRebuild,
   checkRun,
   checkStartup,
+  whenWritten,
   chunkCycles,
   findWorkerDirectory,
   gzipBytes,
@@ -503,65 +504,85 @@ describe('checkRebuild', () => {
     cycles,
   })
 
-  const rebuild = (label: string, asked: string[][], measured: Measurement) => ({
+  const rebuild = (label: string, asked: string[][], measured: Measurement, modules = 3) => ({
     label,
     asked,
-    sharedContext: false,
+    modules,
     measurement: measured,
   })
-  const lookups = (label: string, asked: number, modules: number, contexts: number, most: number) =>
-    `The ${label} of the playground through one vite.config asked rolldown ${asked} times about ${modules} modules through ${contexts} context objects, about one module ${most} times through one of them, through lazyChunks() of hollware/vite, which looks up each module of a build once, when it plans the graph of the first module named, and answers the rest of the build from that plan: more makes a build quadratic in its modules, and none means the build never named a lazy module.`
+  const lookups = (
+    label: string,
+    asked: number,
+    distinct: number,
+    modules: number,
+    most: number,
+    contexts: number,
+  ) =>
+    `The ${label} of the playground through one vite.config asked rolldown ${asked} times about ${distinct} of its ${modules} modules, about one module ${most} times, through ${contexts} context objects, through hollwareChunks() of hollware/vite, which looks up each module of a build once, when it plans the graph of the first module named, and answers the rest of the build from that plan: more makes a build quadratic in its modules, and none means the build never named a lazy module.`
 
-  it('passes builds through one config that look each module up once a context object, each its own, and make the same lazy chunks', () => {
+  it('passes builds through one config that look each of their modules up once, through any number of context objects, and make the same lazy chunks', () => {
     expect(
       checkRebuild([
-        rebuild(
-          'build',
-          [
-            ['a', 'b', 'c'],
-            ['a', 'c'],
-          ],
-          built(2),
-        ),
+        rebuild('build', [['a', 'b'], ['c']], built(2)),
         rebuild('watched build', [['c', 'a', 'b']], built(2)),
         rebuild('rebuild', [['b'], []], built(2)),
       ]),
     ).toEqual([])
   })
 
-  it('fails a build that looks a module up twice through one context object or none at all, reuses a context object, has a cycle, or makes other lazy chunks than the first', () => {
+  it('fails a build that looks a module up twice, even through two context objects, more often than it has modules or never, has a cycle, or makes other lazy chunks than the first', () => {
     expect(
       checkRebuild([
-        rebuild(
-          'build',
-          [
-            ['a', 'b'],
-            ['b', 'a', 'b'],
-          ],
-          built(2),
-        ),
-        { ...rebuild('watched build', [['a']], built(2)), sharedContext: true },
+        rebuild('build', [['a', 'b'], ['b']], built(2)),
+        rebuild('watched build', [['a', 'b', 'c']], built(2), 2),
         rebuild('rebuild', [[]], built(3, [['x.js', 'y.js']])),
       ]),
     ).toEqual([
-      { rule: 'rebuild-lookups', message: lookups('build', 5, 2, 2, 2) },
-      {
-        rule: 'rebuild-context',
-        message:
-          'The watched build of the playground through one vite.config named its modules with a context object rolldown handed an earlier build: lazyChunks() of hollware/vite keeps one plan per context object, so it would answer this build from the plan of the earlier graph. Plan by another key than the context object before updating rolldown.',
-      },
-      { rule: 'rebuild-lookups', message: lookups('rebuild', 0, 0, 1, 0) },
+      { rule: 'rebuild-lookups', message: lookups('build', 3, 2, 3, 2, 2) },
+      { rule: 'rebuild-lookups', message: lookups('watched build', 3, 3, 2, 1, 1) },
+      { rule: 'rebuild-lookups', message: lookups('rebuild', 0, 0, 3, 0, 1) },
       {
         rule: 'rebuild-cycle',
         message:
-          'The rebuild of the playground through one vite.config has the chunks x.js, y.js, which import each other: lazyChunks() of hollware/vite planned it with the graph of an earlier build.',
+          'The rebuild of the playground through one vite.config has the chunks x.js, y.js, which import each other: hollwareChunks() of hollware/vite planned it with the graph of an earlier build.',
       },
       {
         rule: 'rebuild-chunks',
         message:
-          'Builds of the playground through one vite.config made 2, 2, 3 lazy chunks of one graph: lazyChunks() of hollware/vite carried a plan from one build into the next.',
+          'Builds of the playground through one vite.config made 2, 2, 3 lazy chunks of one graph: hollwareChunks() of hollware/vite carried a plan from one build into the next.',
       },
     ])
+  })
+})
+
+describe('whenWritten', () => {
+  it('answers what was written once the build has started, and fails on a start that fails, before or after the write', async () => {
+    const failed: unknown[] = []
+    await expect(
+      whenWritten(
+        Promise.resolve('rebuild'),
+        () => Promise.resolve(),
+        (error) => failed.push(error),
+      ),
+    ).resolves.toBe('rebuild')
+    let started: () => void = () => {}
+    const late = whenWritten(
+      Promise.resolve('rebuild'),
+      () => new Promise<void>((done) => (started = done)),
+      (error) => failed.push(error),
+    )
+    await expect(Promise.race([late, Promise.resolve('starting')])).resolves.toBe('starting')
+    started()
+    await expect(late).resolves.toBe('rebuild')
+    const after = new Error('the watcher did not start')
+    await expect(
+      whenWritten(
+        Promise.resolve('rebuild'),
+        () => Promise.reject(after),
+        (error) => failed.push(error),
+      ),
+    ).rejects.toBe(after)
+    expect(failed).toEqual([after])
   })
 })
 
@@ -635,7 +656,7 @@ describe('chunkCycles', () => {
       {
         rule: 'chunk-cycle',
         message:
-          'The chunks assets/c.js, assets/d.js import each other: whichever an isolate loads first is evaluated before the others have set what it reads, and the Worker answers 500 or a handler is undefined. Group the lazy chunks with lazyChunks() of hollware/vite, which merges none into a cycle.',
+          'The chunks assets/c.js, assets/d.js import each other: whichever an isolate loads first is evaluated before the others have set what it reads, and the Worker answers 500 or a handler is undefined. Group the lazy chunks with hollwareChunks() of hollware/vite, which merges none into a cycle.',
       },
     ])
   })

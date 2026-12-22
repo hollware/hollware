@@ -49,10 +49,11 @@ The hook runs `vp run check:commit` before each commit. Install Chromium once wi
 - A higher budget needs a reason. `scripts/check-budgets.ts` checks source maps for lazyPackages and
   lazySources in startup, fails above startup.ms and reports write costs.
   It also rejects write handlers in the static imports of lazy RPC reads, any import cycle
-  between chunks and a lazy chunk count outside `lazyChunks` in `budgets.json`. `lazyChunks()` of
-  `hollware/vite` merges lazy chunks without making one, planned from each build's module graph,
-  which it checks by building the playground three times through one `vite.config`, the
-  third a rebuild of `vite build --watch`; `--sizes-only` skips them.
+  between chunks and a lazy chunk count outside `lazyChunks` in `budgets.json`. The Vite plugin
+  `hollwareChunks()` of `hollware/vite` merges lazy chunks without making one, planned anew at each
+  build's `buildStart` from its module graph, which it checks by building the playground three times
+  through one `vite.config`, the third a rebuild of `vite build --watch`, each looking a module up
+  at most once; `--sizes-only` skips them.
 
 ## Layout
 

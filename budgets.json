@@ -124,6 +124,6 @@
   "lazyChunks": {
     "min": 8,
     "max": 14,
-    "reason": "The lazy chunks of the playground's Worker, including those of readChunks() and previewChunks() of hollware/vite. Fewer means lazyChunks() put the lazy modules in one chunk, which an isolate loads whole on its first lazy import, and which passes the size ceilings, as one chunk is smaller gzipped (554.55 KiB); more means it stopped merging the small ones. Set at 8 to 14 on 2026-12-22, when lazyChunks() began to plan from the module graph, whatever order rolldown calls its test and name in, and built 11 (558.83 KiB): the plan before it, made from the modules test had seen, would build 3 if rolldown interleaved the two calls, and leaving apart each small chunk that shares no entry with another builds 16."
+    "reason": "The lazy chunks of the playground's Worker, including those of the read and preview groups of hollwareChunks() of hollware/vite. Fewer means its lazy group put the lazy modules in one chunk, which an isolate loads whole on its first lazy import, and which passes the size ceilings, as one chunk is smaller gzipped (554.55 KiB); more means it stopped merging the small ones. Set at 8 to 14 on 2026-12-22, when the lazy group began to plan from the module graph, whatever order rolldown calls its test and name in, and built 11 (558.83 KiB): the plan before it, made from the modules test had seen, would build 3 if rolldown interleaved the two calls, and leaving apart each small chunk that shares no entry with another builds 16."
   }
 }
