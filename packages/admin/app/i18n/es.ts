@@ -1324,6 +1324,7 @@ export const es: Messages = {
     blocked: 'No se borró: estas colecciones y entradas la nombran.',
     notFound: 'El ChangeSet no tiene esa receta.',
     layouts: 'Layouts',
+    layoutReading: 'Leyendo el diseño antes de poder guardarlo',
     layoutsNotRead: 'No se leyeron los diseños del ChangeSet',
     layoutsHelp:
       'La receta de cada colección: la de por defecto y el campo del frontmatter cuyo valor nombra otra.',

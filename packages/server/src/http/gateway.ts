@@ -17,6 +17,7 @@ import {
   refreshTokenOf,
   reusedAnswer,
   spentRefresh,
+  spentAnswer,
   unrecordedAnswer,
 } from '../oauth/refresh-reuse.ts'
 import type { RequestPrincipal } from '../auth/types.ts'
@@ -323,14 +324,13 @@ export function createGateway(options: GatewayOptions): Gateway {
         () => true,
         () => false,
       )
-    if (
-      reused === 'current' &&
-      !(await record()) &&
-      !(await record()) &&
-      (await spentRefresh(c.env.OAUTH_KV, refresh, now).catch(() => null)) !== 'retried'
-    ) {
-      log({ kind: 'renewal_refused', requestId: c.get('requestId'), grantId: refresh.grantId })
-      return unrecordedAnswer()
+    if (reused === 'current' && !(await record()) && !(await record())) {
+      const again = await spentRefresh(c.env.OAUTH_KV, refresh, now).catch(() => 'current' as const)
+      if (again === 'current') {
+        log({ kind: 'renewal_refused', requestId: c.get('requestId'), grantId: refresh.grantId })
+        return unrecordedAnswer()
+      }
+      if (again !== null && again !== 'retried') return spentAnswer()
     }
     if (reused !== null && reused !== 'current' && reused !== 'retried') {
       await oauth(c.env.HOLLWARE_PUBLIC_URL)
@@ -483,10 +483,14 @@ export function createGateway(options: GatewayOptions): Gateway {
     )
   })
 
-  const checkedStore = async (env: HollwareEnv, key: string) => {
+  const checkedStore = async (
+    env: HollwareEnv,
+    key: string,
+    options?: Parameters<typeof matchingSite>[4],
+  ) => {
     const content = siteDb(env, key)
     const site = sites.get(key)
-    const created = await matchingSite(env.DB, content, key, site && creationOf(site))
+    const created = await matchingSite(env.DB, content, key, site && creationOf(site), options)
     return { content, created }
   }
 
@@ -495,7 +499,7 @@ export function createGateway(options: GatewayOptions): Gateway {
       if (missingScopes(principal, ['site:owner']).length > 0) {
         return insufficientScope(['site:owner'], oauth(c.env.HOLLWARE_PUBLIC_URL).metadataUrls.v1)
       }
-      const { created } = await checkedStore(c.env, principal.site)
+      const { created } = await checkedStore(c.env, principal.site, { trashed: 'allowed' })
       const date = c.req.param('date')
       const bucket = backupBucketOf(c.env)
       const object =

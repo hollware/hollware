@@ -24,6 +24,7 @@ import { parseFlags } from '../args.ts'
 import { CliError, UsageError } from '../errors.ts'
 import { printable } from '../format.ts'
 import { readCorpus, type ContentFile, type Corpus } from '../import/corpus.ts'
+import { translationGroupIn } from '../import/frontmatter-values.ts'
 import {
   corpusFromNotion,
   NotionReadError,
@@ -561,7 +562,7 @@ async function importFiles({
       planned.set(image.key, image.planned.id)
     }
     const files = withAssetIds(corpus.files, planned)
-    const checks = await validateAll(session, files, changeset)
+    const checks = await claimedOnce(await validateAll(session, files, changeset), site.collections)
     if (changeset !== undefined) checkRoots(checks, changeset)
     if (dryRun) out(dryRunReport(checks))
     const refused = checks.filter(
@@ -703,6 +704,33 @@ async function openChangeset(session: Session, id: string): Promise<string> {
     )
   }
   return id
+}
+
+async function claimedOnce(checks: Check[], collections: readonly Described[]): Promise<Check[]> {
+  const fields = new Map(collections.map((one) => [one.name, one.translationGroupField] as const))
+  const claims = new Map<string, Check[]>()
+  for (const check of checks) {
+    const field = fields.get(check.file.collection) ?? null
+    const group = field === null ? null : await translationGroupIn(check.file.markdown, field)
+    if (field === null || group === null) continue
+    const key = JSON.stringify([check.file.collection, check.file.locale, group])
+    claims.set(key, [...(claims.get(key) ?? []), check])
+  }
+  for (const [key, claimants] of claims) {
+    if (claimants.length < 2) continue
+    const [collection = '', locale = '', group = ''] = JSON.parse(key) as string[]
+    for (const check of claimants) {
+      const others = claimants.filter((one) => one !== check).map((one) => one.file.path)
+      check.refusals.push({
+        contract: 'unique-translation',
+        severity: 'error',
+        path: `/frontmatter/${fields.get(collection) ?? ''}`,
+        message: `${others.join(', ')} claims the translation group ${JSON.stringify(group)} in ${locale} too.`,
+        fix: 'Give each file of a locale its own translation group, or import the files one at a time.',
+      })
+    }
+  }
+  return checks
 }
 
 function checkRoots(checks: readonly Check[], changeset: string): void {

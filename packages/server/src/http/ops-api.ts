@@ -10,6 +10,7 @@ import type { ResolvedSite } from '@hollware/core'
 import type { SharedContext } from './operation-context.ts'
 import type { GatewayEnv, GatewayLogEntry } from './types.ts'
 import { cross, Refusal } from '../boundary.ts'
+import { operationLine } from '../audit/operations.ts'
 import { ERROR_STATUSES } from './error-statuses.ts'
 import { declaredRun, RUN_HEADERS } from '../ops/declared-run.ts'
 
@@ -52,14 +53,15 @@ export function installOpsApi(app: Hono<GatewayEnv>, options: OpsApiOptions): vo
       if (site === undefined) throw new Error(`No site ${principal.site} for a checked token`)
       const audit = options.audit === undefined ? null : (await options.audit(c, principal))(CLIENT)
       const body: unknown = await c.req.json().catch(() => undefined)
-      const context: OperationContext = {
-        ...(await options.context(c, site, requestId)),
-        principal,
-        view: 'head',
-        client: CLIENT,
-        requestId,
-      }
+      let context: OperationContext | undefined
       try {
+        context = {
+          ...(await options.context(c, site, requestId)),
+          principal,
+          view: 'head',
+          client: CLIENT,
+          requestId,
+        }
         const output = await cross(
           {
             handlers: options.handlers,
@@ -74,6 +76,11 @@ export function installOpsApi(app: Hono<GatewayEnv>, options: OpsApiOptions): vo
       } catch (error) {
         if (error instanceof Refusal) return insufficientScope(spec.scopes, options.metadataUrl(c))
         if (error instanceof HollwareError) {
+          const line =
+            context === undefined
+              ? operationLine(spec, body, site.key, { errorCode: error.code })
+              : null
+          if (line !== null) await audit?.write(site, line)
           return json(
             { code: error.code, message: error.message, fix: error.fix },
             ERROR_STATUSES[error.code],

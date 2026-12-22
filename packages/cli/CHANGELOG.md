@@ -1,5 +1,20 @@
 # hollware
 
+## 2.4.1
+
+### Patch Changes
+
+- [#302](https://github.com/hollware/hollware/pull/302) [`64e3092`](https://github.com/hollware/hollware/commit/64e3092146d42b15615d6befe8241b6ff2963d4e) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Refuse an import, before it writes anything, when two of its files claim the same translation group in one locale, instead of saving the first and failing on the second. The group is read from the YAML as the server reads it: a number, `null` or a list claims none, and a comment after it changes nothing.
+
+- [#302](https://github.com/hollware/hollware/pull/302) [`64e3092`](https://github.com/hollware/hollware/commit/64e3092146d42b15615d6befe8241b6ff2963d4e) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Keep an edited export on its original revision when a replayed import finds a newer edit on the site. Report a conflict before saving the new base.
+
+  Validate Markdown before uploading assets, accept all exported media formats and send large files directly to the asset endpoint. Report localized alt text differences without applying them to live assets during ChangeSet imports.
+
+  Preserve existing asset identifiers from older installations, recheck local bytes before upload and publish each reordered draft at the version returned by its move.
+
+- Updated dependencies [[`64e3092`](https://github.com/hollware/hollware/commit/64e3092146d42b15615d6befe8241b6ff2963d4e), [`64e3092`](https://github.com/hollware/hollware/commit/64e3092146d42b15615d6befe8241b6ff2963d4e)]:
+  - @hollware/core@2.4.1
+
 ## 2.4.0
 
 ### Minor Changes

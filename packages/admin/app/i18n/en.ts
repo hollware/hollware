@@ -1293,6 +1293,7 @@ export const en = {
     blocked: 'It was not deleted: these collections and entries name it.',
     notFound: 'The ChangeSet holds no such recipe.',
     layouts: 'Layouts',
+    layoutReading: 'Reading the layout before it can be saved',
     layoutsNotRead: 'The layouts of the ChangeSet were not read',
     layoutsHelp:
       'The recipe of each collection: its default, and the frontmatter field whose value names another.',

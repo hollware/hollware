@@ -634,11 +634,22 @@ describe('the sweep of the cron trigger', () => {
         .bind(id)
         .all()
     const before = await deliveriesOf()
+    const lookups: string[] = []
 
-    const result = await deliverEvent({ ...base, secret: () => undefined }, id)
+    const result = await deliverEvent(
+      {
+        ...base,
+        secret: (name) => {
+          lookups.push(name)
+          return undefined
+        },
+      },
+      id,
+    )
 
-    expect({ result, deliveries: (await deliveriesOf()).results }).toEqual({
+    expect({ result, lookups, deliveries: (await deliveriesOf()).results }).toEqual({
       result: null,
+      lookups: [],
       deliveries: before.results,
     })
     expect(before.results).toEqual([
@@ -881,20 +892,30 @@ describe('the sweep of the cron trigger', () => {
     const world = await newWorld(env.DB, 'moved-at-signing')
     await published(world)
     const [event] = await outboxOf(world)
+    const id = event?.id ?? ''
     const net = network()
     let moved = false
-    const signing = {
-      ...deps(world, net.fetch),
-      secret: (name: string) => {
-        moved = true
-        return name === 'HOOK_SECRET' ? SECRET : undefined
-      },
-      holds: async () => !moved,
-    }
+    const sign = crypto.subtle.sign.bind(crypto.subtle)
+    const signing = vi.spyOn(crypto.subtle, 'sign').mockImplementation(async (...args) => {
+      moved = true
+      return sign(...args)
+    })
 
-    const result = await deliverEvent(signing, event?.id ?? '')
+    const result = await deliverEvent(
+      { ...deps(world, net.fetch), holds: async () => !moved },
+      id,
+    ).finally(() => signing.mockRestore())
+    const attempts = await world.db
+      .prepare('SELECT subscriber FROM deliveries WHERE event_id = ?1')
+      .bind(id)
+      .all()
 
-    expect({ result, sent: net.sent }).toEqual({ result: 'moved', sent: [] })
+    expect({ result, moved, sent: net.sent, attempts: attempts.results }).toEqual({
+      result: 'moved',
+      moved: true,
+      sent: [],
+      attempts: [],
+    })
   })
 
   it('stops sweeping at the event the site moved under, and tries none after it', async () => {

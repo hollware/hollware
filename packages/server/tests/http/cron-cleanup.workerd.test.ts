@@ -1070,6 +1070,75 @@ describe('the consumer of the events Queue', () => {
     expect(await late()).toBe(false)
   })
 
+  it('acks an abandoned event of a site in its trash instead of sending it again every minute', async () => {
+    const worker = boot()
+    await worker.ready()
+    const { site, id } = await missingSite('queued')
+    const store = env.SITES.get(env.SITES.idFromName(site))
+    const db = routed(env.DB, site)
+    await store.deferEvent(site, { id, generation: 0 }, NOW, false)
+    await db
+      .prepare("UPDATE outbox SET state='abandoned', abandoned_at=?1 WHERE id=?2")
+      .bind(NOW, id)
+      .run()
+    const held = await consumed(worker, [{ id, site }], {}, async () => undefined)
+    await db.prepare('UPDATE sites SET deleted_at = ?1 WHERE id = ?2').bind(NOW, site).run()
+    const trashed = await consumed(worker, [{ id, site }], {}, async () => undefined)
+    expect([held, trashed]).toEqual([
+      {
+        sent: [],
+        verdicts: [`ack ${id}`],
+        again: [{ body: { id, site, deferredAt: NOW }, delaySeconds: 60 }],
+      },
+      { sent: [], verdicts: [`ack ${id}`], again: [] },
+    ])
+  })
+
+  it('sends an abandoned event of a site gone from D1 again for 30 days of restores counted from no later than now, then acks and logs it', async () => {
+    const worker = boot()
+    await worker.ready()
+    const { site, id } = await missingSite('queued')
+    const store = env.SITES.get(env.SITES.idFromName(site))
+    await store.deferEvent(site, { id, generation: 0 }, NOW, false)
+    await routed(env.DB, site)
+      .prepare("UPDATE outbox SET state='abandoned', abandoned_at=?1 WHERE id=?2")
+      .bind(NOW, id)
+      .run()
+    const within = '2026-09-13T12:00:00.001Z'
+    const beyond = '2026-09-13T12:00:00.000Z'
+    const logs = captureLogs()
+    const first = await consumed(worker, [{ id, site }], {}, async () => undefined)
+    const kept = await consumed(worker, [{ id, site, deferredAt: within }], {}, async () => {})
+    const dropped = await consumed(worker, [{ id, site, deferredAt: beyond }], {}, async () => {})
+    const ahead = await consumed(
+      worker,
+      [{ id, site, deferredAt: '2099-01-01T00:00:00.000Z' }],
+      {},
+      async () => {},
+    )
+    expect([first, kept, dropped, ahead]).toEqual([
+      {
+        sent: [],
+        verdicts: [`ack ${id}`],
+        again: [{ body: { id, site, deferredAt: NOW }, delaySeconds: 60 }],
+      },
+      {
+        sent: [],
+        verdicts: [`ack ${id}`],
+        again: [{ body: { id, site, deferredAt: within }, delaySeconds: 60 }],
+      },
+      { sent: [], verdicts: [`ack ${id}`], again: [] },
+      {
+        sent: [],
+        verdicts: [`ack ${id}`],
+        again: [{ body: { id, site, deferredAt: NOW }, delaySeconds: 60 }],
+      },
+    ])
+    expect(
+      logs.entries().filter((line) => Reflect.get(Object(line), 'kind') === 'event_dropped'),
+    ).toEqual([{ kind: 'event_dropped', site, id, generation: 0, deferredAt: beyond }])
+  })
+
   it('keeps the intent of a dead letter during a restore and drops an obsolete copy', async () => {
     const worker = boot()
     await worker.ready()
@@ -2103,6 +2172,34 @@ describe('the consumer of the events Queue', () => {
     })
   })
 
+  it('defers instead of retrying a failed attempt once the store of its site moves past the definition as it counts what reached', async () => {
+    const worker = boot()
+    Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+    await worker.ready()
+    const { id, site } = await failedOnce('failed-counted-moved')
+    let reads = 0
+    const SITES = stalled(site, async (query) => {
+      if (!query.startsWith('select') || !query.includes('from "outbox"') || ++reads !== 3) return
+      await siteDb(env, site)
+        .prepare('UPDATE sites SET version = version + 1 WHERE id = ?1')
+        .bind(site)
+        .run()
+    })
+
+    const outcome = await consumed(worker, [{ site, id, generation: 0 }], { SITES }, async () => {
+      throw new Error('the hook is down')
+    })
+
+    expect({ outcome, state: await stateOf(site, id) }).toEqual({
+      outcome: {
+        sent: [id],
+        verdicts: [`ack ${id}`],
+        again: [{ body: { site, id, generation: 0 }, delaySeconds: 60 }],
+      },
+      state: 'queued',
+    })
+  })
+
   it('sends nothing once the store of its site moves past the definition as it reads the dispatch before a send', async () => {
     const worker = boot()
     Reflect.set(worker.env, 'HOOK', 'whsec_hook')
@@ -2115,6 +2212,31 @@ describe('the consumer of the events Queue', () => {
         .prepare('UPDATE sites SET version = version + 1 WHERE id = ?1')
         .bind(site)
         .run()
+    })
+
+    const outcome = await consumed(worker, [{ site, id, generation: 0 }], { SITES }, async () => {})
+
+    expect({ outcome, state: await stateOf(site, id) }).toEqual({
+      outcome: {
+        sent: [],
+        verdicts: [`ack ${id}`],
+        again: [{ body: { site, id, generation: 0 }, delaySeconds: 60 }],
+      },
+      state: 'queued',
+    })
+  })
+
+  it('sends nothing once the Worker reads a newer definition of the live site as it reads the dispatch before a send', async () => {
+    const worker = boot()
+    Reflect.set(worker.env, 'HOOK', 'whsec_hook')
+    await worker.ready()
+    const { id, site } = await failedOnce('redefined-at-send')
+    let reads = 0
+    const SITES = stalled(site, async (query) => {
+      if (!query.startsWith('select') || !query.includes('from "outbox"') || ++reads !== 2) return
+      await env.DB.prepare('UPDATE sites SET version = version + 1 WHERE id = ?1').bind(site).run()
+      worker.clock.set('2026-10-13T12:00:05.000Z')
+      await worker.worker.queue({ queue: 'hollware-events', messages: [] }, worker.env, worker.ctx)
     })
 
     const outcome = await consumed(worker, [{ site, id, generation: 0 }], { SITES }, async () => {})
@@ -2630,7 +2752,7 @@ describe('the consumer of the events Queue', () => {
     })
   })
 
-  it('takes as a message only a site, an id, a whole generation from 0 and an abandonment of true or false', () => {
+  it('takes as a message only a site, an id, a whole generation from 0, an abandonment of true or false and the time of a first deferral', () => {
     const site = 'queue-shapes'
     const id = 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0V1'
 
@@ -2643,8 +2765,11 @@ describe('the consumer of the events Queue', () => {
         { site, id, generation: 2 ** 53 },
         { site, id, abandon: 1 },
         { site },
+        { site, id, deferredAt: NOW },
+        { site, id, deferredAt: 'yesterday' },
+        { site, id, deferredAt: 0 },
       ].map(isEventMessage),
-    ).toEqual([true, true, false, false, false, false, false])
+    ).toEqual([true, true, false, false, false, false, false, true, false, false])
   })
 
   it.for([

@@ -44,7 +44,7 @@ async function main(): Promise<void> {
   const pm = values.pm === 'pnpm' ? 'pnpm' : 'npm'
   const work = mkdtempSync(join(tmpdir(), 'hollware-e2e-install-'))
   const version = e2eVersion()
-  let stopDev: (() => void) | undefined
+  let dev: { stop: () => void; log: () => string } | undefined
   let close: (() => Promise<void>) | undefined
   try {
     step(`Packing the published packages at ${version}`)
@@ -120,7 +120,7 @@ async function main(): Promise<void> {
     process.stdout.write(await run(pm, ['run', 'test'], project, env))
 
     step('The dev server')
-    stopDev = (await startDev(project, env)).stop
+    dev = await startDev(project, env)
 
     step('MCP lists every tool to the token of create-hollware')
     const listed = await mcp(token, 'tools/list', {})
@@ -176,8 +176,11 @@ async function main(): Promise<void> {
     process.stdout.write(await run(hollware, ['doctor'], project, env))
 
     step(`The install works, with ${pm}.`)
+  } catch (error) {
+    if (dev !== undefined) process.stderr.write(`\nThe dev server wrote:\n${dev.log()}\n`)
+    throw error
   } finally {
-    stopDev?.()
+    dev?.stop()
     await close?.()
     rmSync(work, { recursive: true, force: true })
   }

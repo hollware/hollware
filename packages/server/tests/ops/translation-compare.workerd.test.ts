@@ -577,6 +577,14 @@ describe('compare_translation', () => {
       translatedFrom: { locale: 'es', revision: middle?.revision.id ?? '' },
     })
     expect([aligned.outcome, counted('"revisions"."changeset_id" is null')]).toEqual(['saved', 1])
+    const head = await world.store.findEntryById(world.tenant.key, source.id, 'head')
+    const current = await writer.updateDraft({
+      id: translation.id,
+      version: aligned.entry?.version ?? 0,
+      markdown: original?.revision.markdown ?? '',
+      translatedFrom: { locale: 'es', revision: head?.revision.id ?? '' },
+    })
+    expect([current.outcome, counted('"revisions"."changeset_id" is null')]).toEqual(['saved', 0])
   })
 
   it('fails, and says no unchanged, when the read of the source its write would keep fails', async () => {

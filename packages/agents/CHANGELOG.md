@@ -1,5 +1,12 @@
 # @hollware/agents
 
+## 2.4.1
+
+### Patch Changes
+
+- Updated dependencies [[`64e3092`](https://github.com/hollware/hollware/commit/64e3092146d42b15615d6befe8241b6ff2963d4e), [`64e3092`](https://github.com/hollware/hollware/commit/64e3092146d42b15615d6befe8241b6ff2963d4e)]:
+  - @hollware/core@2.4.1
+
 ## 2.4.0
 
 ### Patch Changes

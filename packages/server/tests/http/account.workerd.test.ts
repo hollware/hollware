@@ -280,6 +280,11 @@ const unreadable = (kv: KVNamespace): KVNamespace =>
     },
   })
 
+const listed = () =>
+  env.DB.prepare('INSERT OR IGNORE INTO sites (id, created_at, updated_at) VALUES (?1, ?2, ?2)')
+    .bind(SITE_KEY, NOW)
+    .run()
+
 const counting = () => {
   const spent = { kv: 0, db: 0 }
   const unwrapped = new WeakMap<D1PreparedStatement, D1PreparedStatement>()
@@ -2246,6 +2251,41 @@ describe('a former member', () => {
     ).toEqual({ pass: 2, updated_at: minutes(0.75) })
   })
 
+  it('counts the five minutes from when the sweep ended in the run of the cron trigger too', async () => {
+    await fresh()
+    const owner = await person(boot())
+    const leaving = await leaver(boot(), owner)
+    await leaving.connect(SITE_KEY, SITE_KEY, 1)
+    await leaving.leaves()
+    await stepGrantCleanups(env.DB, env.OAUTH_KV, NOW)
+    let worker: ReturnType<typeof boot> | undefined
+    const slow = new Proxy(env.OAUTH_KV, {
+      get: (target, name) => {
+        const value: unknown = Reflect.get(target, name)
+        if (typeof value !== 'function') return value
+        if (name !== 'delete') return value.bind(target)
+        return async (key: string) => {
+          await target.delete(key)
+          worker?.clock.set(minutes(0.75))
+        }
+      },
+    })
+    worker = boot({ bindings: { OAUTH_KV: slow } })
+
+    await worker.worker.scheduled(
+      { scheduledTime: Date.parse(NOW), cron: '* * * * *', noRetry: () => undefined },
+      worker.env,
+      worker.ctx,
+    )
+    await worker.settle()
+
+    expect(
+      await env.DB.prepare('SELECT pass, updated_at FROM grant_drains WHERE name = ?1')
+        .bind(`grant:${leaving.userId}:${SITE_KEY}`)
+        .first(),
+    ).toEqual({ pass: 2, updated_at: minutes(0.75) })
+  })
+
   it('ends an app written back twice, when the run that found it back the first time failed to record it', async () => {
     await fresh()
     const worker = boot()
@@ -2381,6 +2421,7 @@ describe('a former member', () => {
     'searches %s again when KV lists an app on it that it cannot read yet',
     async (_, other, page) => {
       await drain()
+      await listed()
       const user = 'usr_unread_last'
       await env.DB.prepare(
         "INSERT INTO grant_cleanups (id, site_id, user_id, everywhere, pass, created_at, updated_at) VALUES ('anm_unread_last', ?1, ?2, 1, 1, '2000-01-01T00:00:00.000Z', '2000-01-01T00:00:00.000Z')",
@@ -2475,6 +2516,7 @@ describe('a former member', () => {
 
   it('changes nothing when it outlives its hold and another run took over', async () => {
     await drain()
+    await listed()
     const user = 'usr_outlived'
     await env.DB.prepare(
       "INSERT INTO grant_cleanups (id, site_id, user_id, everywhere, created_at, updated_at) VALUES ('anm_outlived', ?1, ?2, 1, '2000-01-01T00:00:00.000Z', '2000-01-01T00:00:00.000Z')",
@@ -2491,7 +2533,16 @@ describe('a former member', () => {
     )
     const job = () =>
       env.DB.prepare("SELECT cursor, pass FROM grant_cleanups WHERE id = 'anm_outlived'").first()
+    const drains = async () =>
+      (
+        await env.DB.prepare(
+          'SELECT id, name, cursor, pass, updated_at FROM grant_drains WHERE name LIKE ?1 ORDER BY name',
+        )
+          .bind(`grant:${user}:%`)
+          .all()
+      ).results
     let taken: unknown = undefined
+    let replaced: unknown = undefined
     const outlived = new Proxy(env.DB, {
       get: (target, name) => {
         const value: unknown = Reflect.get(target, name)
@@ -2503,6 +2554,7 @@ describe('a former member', () => {
               await stepGrantCleanups(env.DB, env.OAUTH_KV, minutes(6))
             }
             taken = await job()
+            replaced = await drains()
             await env.DB.prepare(
               "INSERT INTO _hollware_meta (key, value) VALUES ('grant_cleanups', '2026-10-13T12:11:00.000Z another')",
             ).run()
@@ -2523,6 +2575,7 @@ describe('a former member', () => {
       { cursor: null, pass: 1 },
       '2026-10-13T12:11:00.000Z another',
     ])
+    expect(await drains()).toEqual(replaced)
     await drain()
   })
 

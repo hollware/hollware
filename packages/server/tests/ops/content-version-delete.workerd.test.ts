@@ -570,6 +570,63 @@ describe('delete_content_version', () => {
     })
   })
 
+  it.each([
+    ['to the page its ChangeSet moves onto that path', true],
+    ['past the page its ChangeSet moves off that path', false],
+  ] as const)(
+    'sends a path of a deleted version that the target has no pageKey for %s',
+    async (_, onto) => {
+      const world = await setUp()
+      const extra = await world.writer().createDraft({
+        collection: 'docs@2',
+        locale: 'en',
+        slug: 'extra',
+        markdown: page('extra in 2.x'),
+      })
+      await world
+        .writer()
+        .publish({ id: extra.entry?.id ?? '', version: extra.entry?.version ?? 0 })
+      const leaving = await world.publish('docs', 'extra')
+      const arriving = await world.publish('docs', 'arriving')
+      const id = (await world.writer().createChangeset({ title: 'Delete 2.x' })).changeset.id
+      const recorded = await world.writer().deleteContentVersion({
+        collection: 'docs',
+        contentVersion: '2.x',
+        redirectTo: '1.x',
+        changeset: id,
+      })
+      const moveTo = async (entry: string, slug: string) => {
+        const [row] = await world.rows(
+          'SELECT version FROM entries WHERE site_id = ?1 AND id = ?2',
+          world.key,
+          entry,
+        )
+        return (
+          await world
+            .writer()
+            .moveEntry({ id: entry, version: Number(row?.['version']), slug, changeset: id })
+        ).outcome
+      }
+      const moves = [await moveTo(leaving, 'elsewhere')]
+      if (onto) moves.push(await moveTo(arriving, 'extra'))
+
+      const answer = await world
+        .approver()
+        .activateChangeset({ id, generation: await approved(world, id) })
+
+      expect([recorded.outcome, moves, answer.outcome]).toEqual([
+        'recorded',
+        onto ? ['moved', 'moved'] : ['moved'],
+        onto ? 'activated' : 'conflict',
+      ])
+      expect(
+        (await world.rows(REDIRECTS, world.key)).filter((row) => row['fromPath'] === 'extra'),
+      ).toEqual(
+        onto ? [{ from: 'docs@2', fromPath: 'extra', collection: 'docs', slug: 'extra' }] : [],
+      )
+    },
+  )
+
   it('answers conflict at the activation, and writes nothing, once the version publishes a page the target lacks', async () => {
     const world = await setUp()
     const id = (await world.writer().createChangeset({ title: 'Delete 2.x' })).changeset.id

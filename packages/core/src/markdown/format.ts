@@ -27,22 +27,23 @@ function inlineCode(node: ElementNode): string {
 }
 
 async function createFormatter(): Promise<Formatter> {
-  const { render, renderMarkdown } = await import('comark/render')
-  const { JSON_SCHEMA } = await import('js-yaml')
+  const { render } = await import('comark/render')
+  const { dump, JSON_SCHEMA } = await import('js-yaml')
   const components = { code: inlineCode }
   const inline = { maxInlineAttributes: Number.POSITIVE_INFINITY }
   const ending = (text: string) => (text === '' ? '' : `${text}\n`)
+  const content = async (document: MarkdownDocument) =>
+    (await render(document, { format: 'markdown/comark', components, ...inline })).trim()
   return {
-    body: async (document) =>
-      ending((await render(document, { format: 'markdown/comark', components, ...inline })).trim()),
-    file: async (document) =>
-      ending(
-        await renderMarkdown(document, {
-          components,
-          ...inline,
-          frontmatterOptions: { schema: JSON_SCHEMA },
-        }),
-      ),
+    body: async (document) => ending(await content(document)),
+    file: async (document) => {
+      const data = document.frontmatter ?? {}
+      const text = await content(document)
+      if (Object.keys(data).length === 0) return ending(text)
+      const fields = dump(data, { schema: JSON_SCHEMA, indent: 2, lineWidth: -1 })
+      const head = `---\n${fields.trim()}\n---`
+      return ending(text === '' ? head : `${head}\n\n${text}`)
+    },
   }
 }
 

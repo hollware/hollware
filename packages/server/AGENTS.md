@@ -101,6 +101,7 @@ Run `*.workerd.test.ts` in `server:workerd` with local D1 and SiteStores.
 - Effects of a change (events, webhooks) go through the outbox, in the change's batch; never in
   `waitUntil`, which a Worker may cancel. Delivery is at least once: a subscriber drops a repeat
   by its event id; a lost event, or one abandoned once delivered, is a bug.
+- An abandoned event of a site gone from D1 but held by its store waits 30 days for a restore, then is dropped and logged: D1 Time Travel and Durable Object point-in-time recovery reach back 30 days.
 - The operation registry is the only schema: no `@hono/zod-openapi`. No Better Auth (4× the
   bundle, `nodejs_compat`), no Agents SDK (its own MCP SDK).
 - An IP address is kept only as an HMAC under the site's key: a plain hash of one is reversible.

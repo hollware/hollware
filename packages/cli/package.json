@@ -1,6 +1,6 @@
 {
   "name": "hollware",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "description": "The Hollware CLI: init, dev, deploy, doctor, migrate, tokens, import and export.",
   "homepage": "https://hollware.com",
   "bugs": {
@@ -50,6 +50,7 @@
   "dependencies": {
     "@hollware/core": "workspace:*",
     "@modelcontextprotocol/client": "catalog:",
+    "comark": "catalog:",
     "notion-client": "catalog:",
     "zod": "catalog:"
   },

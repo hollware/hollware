@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs'
+
 import { Validator } from '@cfworker/json-schema'
 import type { JsonSchemaType, jsonSchemaValidator } from '@modelcontextprotocol/server'
 import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/server/validators/cf-worker'
+import { parseSync } from 'vite-plus'
 import { describe, expect, it, vi } from 'vite-plus/test'
 import { DefaultJsonSchemaValidator, process } from '../src/mcp-shims.ts'
 
@@ -129,6 +132,25 @@ describe('the validator the MCP SDK gets from @hollware/server/mcp-shims', () =>
   it('is a validator of its own, not the one of the SDK that inlines a second JSON Schema', () => {
     expect(DefaultJsonSchemaValidator).not.toBe(CfWorkerJsonSchemaValidator)
     expect(Object.getPrototypeOf(DefaultJsonSchemaValidator)).toBe(Function.prototype)
+  })
+
+  it('takes from the MCP SDK no value but its preloaded schemas, so the SDK validator stays out of the Worker', () => {
+    const path = `${import.meta.dirname}/../src/mcp-shims.ts`
+    const { program } = parseSync(path, readFileSync(path, 'utf8'))
+    const values = program.body.flatMap((statement) =>
+      statement.type !== 'ImportDeclaration' || statement.importKind === 'type'
+        ? []
+        : statement.specifiers.flatMap((specifier) =>
+            specifier.type === 'ImportSpecifier' && specifier.importKind === 'type'
+              ? []
+              : [`${statement.source.value} ${specifier.local.name}`],
+          ),
+    )
+
+    expect(values).toEqual([
+      '@cfworker/json-schema Validator',
+      '@modelcontextprotocol/server preloadSchemas',
+    ])
   })
 
   it('has no standard input or output to give', () => {

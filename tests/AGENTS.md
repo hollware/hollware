@@ -2,20 +2,20 @@
 
 Repository guards, CI tests and fixtures are here. Package tests sit beside their code.
 
-- `tests/guards/` exports pure `check...(input): Violation[]` functions without exceptions.
+- `tests/guards/` exports pure `check...(input): Violation[]` functions that never throw.
 - `tests/conventions/` checks repository facts. `tests/meta/` checks docs, tests and guards. One guard per file. Test the repository and assert exact violations on bad fixtures in `describe('self-test: ...')`.
-- `tests/support/` supplies fixtures, file lists and readers for JSONC, Markdown, YAML, syntax trees and Vite+ tasks.
+- `tests/support/`: fixtures, file lists, readers of JSONC, Markdown, YAML, syntax trees, Vite+ tasks.
 - `tests/ci/` runs the workflows' shell scripts (`tests/ci/AGENTS.md`).
 - `tests/acceptance/`: acceptance by stage (`tests/acceptance/AGENTS.md`).
-- `tests/conformance/`: the MCP conformance suite against `tests/conformance/worker`: runner, token proxy, probes, baselines, profile.
-- `tests/fixtures/` holds the tests' synthetic content (`tests/fixtures/README.md`).
+- `tests/conformance/`: MCP conformance against `tests/conformance/worker`: runner, token proxy, probes, baselines, profile.
+- `tests/fixtures/`: synthetic content (`tests/fixtures/README.md`).
 
 Run `pnpm exec vp test --project repo`. After a build, `node scripts/check-bins.ts` checks each bin with `--version`.
 
 ## Guards
 
 - `tests/conventions/manifests.test.ts`: packages share one manifest shape and version; `exports`/`bin` point at the source, `publishConfig` at `dist`; apps and templates are private; `tsconfig.base.json` sets `erasableSyntaxOnly`.
-- `tests/conventions/pre-push.test.ts`: pre-push runs `check:local` (changesets, `pnpm audit`), whose commands `ci.yml` (PRs, `main`), `release.yml`, `deploy.yml` verify, with a review before signing. `scripts/review.test.ts` and `scripts/review/codex.test.ts` bind model-specific verdicts and read-only review tools. `scripts/commit-subjects.test.ts`: Conventional Commits.
+- `tests/conventions/pre-push.test.ts`: pre-push runs `check:local` (changesets, `pnpm audit`), whose commands `ci.yml` (PRs, `main`), `release.yml`, `deploy.yml` verify, reviewed before signing. `scripts/review.test.ts`, `scripts/review/codex.test.ts`: model-scoped verdicts, read-only review tools. `scripts/commit-subjects.test.ts`: Conventional Commits.
 - `tests/conventions/build-order.test.ts`: `check:push` runs `vp check` and `vp test` before any build.
 - `tests/conventions/licenses.test.ts`: every package `LICENSE` is a byte copy of the root MIT one and its copyright line.
 - `tests/conventions/no-claude-md.test.ts`: no `CLAUDE.md`, tracked or not.
@@ -60,6 +60,7 @@ Run `pnpm exec vp test --project repo`. After a build, `node scripts/check-bins.
 - `tests/conventions/personal-email.test.ts`: no personal email address.
 - `tests/conventions/invisible-characters.test.ts`: no text file but `INVISIBLE_CHARACTER_FILES` holds an invisible or bidirectional character.
 - `tests/conventions/drizzle-api.test.ts`: `packages/server/src` uses no `db.query` or drizzle `relations`.
+- `tests/conventions/comark-yaml.test.ts`: comark writes no YAML.
 - `tests/conventions/moved-first.test.ts`: D1 drops `entries` after a trigger refuses unmoved sites.
 - `tests/conventions/legacy-role.test.ts`: no package source reads `users.role`; a site's roles are in `members`.
 - `tests/conventions/admin-isolation.test.ts`: only `packages/admin` imports `@hollware/admin`, but a project's `vite.config.ts` may import its root (`adminAssets()`).

@@ -20,6 +20,32 @@ export interface LayoutChoice {
   readonly over?: LayoutChoice
 }
 
+export type LayoutRead<Layout> =
+  | { readonly state: 'held'; readonly layout: Layout | null }
+  | { readonly state: 'reading' | 'unread' }
+
+export function layoutRead<Layout>(
+  collection: string,
+  live: Readonly<Record<string, Layout | null>> | null,
+  changeset: {
+    readonly querying: boolean
+    readonly failed: boolean
+    readonly held: Readonly<Record<string, Layout | null>> | undefined
+  } | null,
+): LayoutRead<Layout> {
+  if (live === null) return { state: 'reading' }
+  const published = Object.hasOwn(live, collection) ? (live[collection] ?? null) : null
+  if (changeset === null) return { state: 'held', layout: published }
+  if (changeset.querying) return { state: 'reading' }
+  if (changeset.failed) return { state: 'unread' }
+  const { held } = changeset
+  if (held === undefined) return { state: 'reading' }
+  return {
+    state: 'held',
+    layout: Object.hasOwn(held, collection) ? (held[collection] ?? null) : published,
+  }
+}
+
 export function layoutChoice(layout: CollectionLayout | null): LayoutChoice {
   return {
     default: layout?.default ?? null,

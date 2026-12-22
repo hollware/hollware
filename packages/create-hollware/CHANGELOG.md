@@ -1,5 +1,13 @@
 # create-hollware
 
+## 2.4.1
+
+### Patch Changes
+
+- [#302](https://github.com/hollware/hollware/pull/302) [`64e3092`](https://github.com/hollware/hollware/commit/64e3092146d42b15615d6befe8241b6ff2963d4e) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Keep RPC reads separate from write handlers and merge small lazy chunks to reduce the Worker upload. Existing projects can copy the starter's `build` configuration into Vite.
+
+  Group preview code separately and keep menu and block queries with public reads.
+
 ## 2.4.0
 
 ### Patch Changes
