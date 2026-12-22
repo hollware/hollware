@@ -404,6 +404,63 @@ describe('a token bounded to collections and paths', () => {
     ])
   })
 
+  it('reads no public path of the redirect a move leaves, in its ChangeSet or on the site', async () => {
+    const { call, owner, tag, ids, version } = await world()
+    const own = String(
+      field(
+        (await call('create_changeset', { idempotencyKey: `open-${tag}`, title: 'Moves' })).body,
+        'changeset',
+        'id',
+      ),
+    )
+    const staged = await call('move_entry', {
+      idempotencyKey: `move-${tag}-staged`,
+      id: ids.setup,
+      version: version(ids.setup),
+      changeset: own,
+      slug: `setup-staged-${tag}`,
+    })
+    await call('abandon_changeset', { idempotencyKey: `abandon-${tag}`, id: own }, owner)
+    await call('unpublish', { idempotencyKey: `unpublish-${tag}`, id: ids.setup }, owner)
+    const current = async (slug: string) =>
+      Number(
+        field(
+          (await call('get_entry', { collection: 'guides', locale: 'en', slug }, owner)).body,
+          'entry',
+          'version',
+        ),
+      )
+    const moved = await call('move_entry', {
+      idempotencyKey: `move-${tag}-direct`,
+      id: ids.setup,
+      version: await current(`setup-${tag}`),
+      slug: `setup-moved-${tag}`,
+    })
+    const back = await call(
+      'move_entry',
+      {
+        idempotencyKey: `move-${tag}-back`,
+        id: ids.setup,
+        version: await current(`setup-moved-${tag}`),
+        slug: `setup-${tag}`,
+      },
+      owner,
+    )
+    const redirect = (answer: Answer) => [
+      field(answer.body, 'outcome'),
+      field(answer.body, 'redirect', 'fromPath'),
+      field(answer.body, 'redirect', 'toPath'),
+    ]
+
+    expect(redirect(staged)).toEqual(['moved', null, null])
+    expect(redirect(moved)).toEqual(['moved', null, null])
+    expect(redirect(back)).toEqual([
+      'moved',
+      `/guides/handbook-${tag}/setup-moved-${tag}/`,
+      `/guides/handbook-${tag}/setup-${tag}/`,
+    ])
+  })
+
   it('edits the drafts of its own ChangeSet and asks for its review, but reaches no other ChangeSet', async () => {
     const { call, owner, tag, ids, version, outside } = await world()
 
