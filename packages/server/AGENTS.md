@@ -62,7 +62,7 @@ Run `*.workerd.test.ts` in `server:workerd` with local D1 and SiteStores.
 - `src/auth` runs checkHostAndOrigin, readBearerToken then checkPersonalToken for
   hw_pat_, hw_read_ and hw_agt_ tokens on primary D1. Others go to the authorization server. Schedule touch by waitUntil.
   Log refusals privately and answer all invalid tokens alike; a bounded token its role grants
-  nothing gets 403 `insufficient_role`, ops() too: api/ holds no error code.
+  nothing gets 403 `insufficient_role` by design, ops() too: api/ has no codes.
   Intersect scopes with the member's ROLE_SCOPES. Only site:owner separates owners from admins.
 - `src/oauth` builds one authorization server per public URL with separate resource servers
   for MCP and v1. Send validation failures through the gateway to avoid a generic 503.
