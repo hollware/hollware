@@ -25,13 +25,22 @@ interface Group {
   bytes: number
 }
 
-function discover(start: readonly string[], graph: ChunkGraph): Map<string, ChunkModule> {
+const EXTERNAL_ID = /^[a-z][\d+.a-z-]+:/i
+
+function discover(
+  start: readonly string[],
+  graph: ChunkGraph,
+  known: Map<string, string | null>,
+): Map<string, ChunkModule> {
   const modules = new Map<string, ChunkModule>()
   const pending = [...start]
   for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
-    if (modules.has(id)) continue
+    if (modules.has(id) || known.has(id)) continue
     const info = graph.getModuleInfo(id)
-    if (info === null || info.code === null) continue
+    if (info === null || (info.code === null && EXTERNAL_ID.test(id))) {
+      known.set(id, null)
+      continue
+    }
     modules.set(id, info)
     pending.push(
       ...info.importedIds,
@@ -77,24 +86,6 @@ function similarity(a: ReadonlySet<number>, b: ReadonlySet<number>): number {
   let shared = 0
   for (const entry of a) if (b.has(entry)) shared += 1
   return shared / (a.size + b.size - shared)
-}
-
-function fingerprintOf(modules: ReadonlyMap<string, ChunkModule>): string {
-  return [...modules.keys()]
-    .sort()
-    .map((id) => {
-      const info = modules.get(id)
-      if (info === undefined) return id
-      return [
-        id,
-        info.isEntry,
-        info.code?.length,
-        ...info.importedIds,
-        '',
-        ...info.dynamicallyImportedIds,
-      ].join('\0')
-    })
-    .join('\n')
 }
 
 function planComponent(
@@ -199,7 +190,8 @@ export function planLazyChunks(
   options: LazyChunksOptions,
 ): Map<string, string> {
   const names = new Map<string, string>()
-  for (const [index, members] of planComponent(discover(start, graph), options).entries()) {
+  const modules = discover(start, graph, new Map())
+  for (const [index, members] of planComponent(modules, options).entries()) {
     for (const id of members) names.set(id, `lazy-${index}`)
   }
   return names
@@ -210,45 +202,19 @@ export interface LazyChunksGroup {
   readonly test: (id: string) => boolean
 }
 
-interface Component {
-  readonly fingerprint: string
-  readonly names: ReadonlyMap<string, string>
-}
-
 export function lazyChunks(options: LazyChunksOptions): LazyChunksGroup {
-  const components = new Map<string, Component>()
+  const known = new Map<string, string | null>()
   let next = 0
-  let current: ChunkGraph | undefined
-  let checked = new Set<string>()
-  let names = new Map<string, string>()
   return {
     test: () => true,
     name: (id, graph) => {
-      if (graph !== current) {
-        current = graph
-        checked = new Set()
-        names = new Map()
+      const modules = discover([id], graph, known)
+      for (const module of modules.keys()) known.set(module, null)
+      for (const members of planComponent(modules, options)) {
+        for (const member of members) known.set(member, `lazy-${next}`)
+        next += 1
       }
-      if (!checked.has(id)) {
-        checked.add(id)
-        const modules = discover([id], graph)
-        const key = [...modules.keys()].sort()[0]
-        if (key === undefined) return null
-        const fingerprint = fingerprintOf(modules)
-        let component = components.get(key)
-        if (component?.fingerprint !== fingerprint) {
-          const planned = new Map<string, string>()
-          for (const members of planComponent(modules, options)) {
-            for (const member of members) planned.set(member, `lazy-${next}`)
-            next += 1
-          }
-          component = { fingerprint, names: planned }
-          components.set(key, component)
-        }
-        for (const module of modules.keys()) checked.add(module)
-        for (const [module, name] of component.names) names.set(module, name)
-      }
-      return names.get(id) ?? null
+      return known.get(id) ?? null
     },
   }
 }

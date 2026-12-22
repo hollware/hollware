@@ -10,6 +10,7 @@ import { lazyChunks as workerLazyChunks, previewChunks, readChunks } from '../sr
 interface Spec {
   readonly entry?: boolean
   readonly external?: boolean
+  readonly empty?: boolean
   readonly bytes?: number
   readonly imports?: readonly string[]
   readonly lazy?: readonly string[]
@@ -21,7 +22,7 @@ function graphOf(specs: Readonly<Record<string, Spec>>): ChunkGraph {
     modules.set(id, {
       id,
       isEntry: spec.entry === true,
-      code: spec.external === true ? null : 'x'.repeat(spec.bytes ?? 10),
+      code: spec.external === true || spec.empty === true ? null : 'x'.repeat(spec.bytes ?? 10),
       importedIds: spec.imports ?? [],
       dynamicallyImportedIds: spec.lazy ?? [],
       importers: Object.keys(specs).filter((other) => specs[other]?.imports?.includes(id)),
@@ -31,8 +32,13 @@ function graphOf(specs: Readonly<Record<string, Spec>>): ChunkGraph {
   return { getModuleInfo: (id) => modules.get(id) ?? null }
 }
 
-function freshEachCall(graph: ChunkGraph): () => ChunkGraph {
-  return () => ({ getModuleInfo: (id) => graph.getModuleInfo(id) })
+function freshEachCall(graph: ChunkGraph, asked: string[] = []): () => ChunkGraph {
+  return () => ({
+    getModuleInfo: (id) => {
+      asked.push(id)
+      return graph.getModuleInfo(id)
+    },
+  })
 }
 
 function chunksOf(names: ReadonlyMap<string, string>): string[][] {
@@ -270,7 +276,31 @@ describe('lazyChunks', () => {
     ])
   })
 
-  it('plans a changed graph anew under names the earlier plan did not use, and keeps the plan of an unchanged one', () => {
+  it('asks rolldown for each module once in a build, even with another context object on each call', () => {
+    const wide: Record<string, Spec> = { main: { entry: true, lazy: [] } }
+    const lazy: string[] = []
+    for (let index = 0; index < 300; index += 1) {
+      const id = `/m/${String(index).padStart(3, '0')}.ts`
+      lazy.push(id)
+      wide[id] = { imports: index === 0 ? ['cloudflare:workers'] : [lazy[index - 1] ?? ''] }
+    }
+    wide.main = { entry: true, lazy }
+    wide['cloudflare:workers'] = { external: true }
+    const asked: string[] = []
+    const context = freshEachCall(graphOf(wide), asked)
+    const group = lazyChunks(options(0))
+    const names = [...lazy, 'main', 'cloudflare:workers', ...lazy].map((id) =>
+      group.name(id, context()),
+    )
+    expect(asked.length).toBe(302)
+    expect(new Set(asked).size).toBe(302)
+    expect(names.slice(0, 3)).toEqual(['lazy-0', 'lazy-1', 'lazy-2'])
+    expect(names[299]).toBe('lazy-299')
+    expect(names.slice(300, 302)).toEqual([null, null])
+    expect(names.slice(302)).toEqual(names.slice(0, 300))
+  })
+
+  it('keeps the names it gave and plans a module outside every plan with what it reaches outside them', () => {
     const group = lazyChunks(options(0))
     expect(['main', 'a', 'b', 'shared'].map((id) => group.name(id, graphOf(SITE)))).toEqual([
       null,
@@ -278,27 +308,35 @@ describe('lazyChunks', () => {
       'lazy-1',
       'lazy-2',
     ])
-    expect(group.name('b', graphOf(SITE))).toBe('lazy-1')
-    const changed: Record<string, Spec> = { ...SITE, b: { imports: ['shared'], bytes: 20 } }
-    expect(['a', 'b', 'shared'].map((id) => group.name(id, graphOf(changed)))).toEqual([
+    const grown: Record<string, Spec> = {
+      ...SITE,
+      main: { entry: true, imports: ['boot'], lazy: ['a', 'b', '/ops/search.ts', 'late'] },
+      late: { imports: ['shared', 'tail'] },
+      tail: {},
+    }
+    const context = freshEachCall(graphOf(grown))
+    expect(['b', 'late', 'tail', 'a'].map((id) => group.name(id, context()))).toEqual([
+      'lazy-1',
       'lazy-3',
-      'lazy-4',
-      'lazy-5',
+      'lazy-3',
+      'lazy-0',
     ])
   })
 
-  it('plans anew a graph that differs only in an entry, a static import, a dynamic import or which of the two an import is', () => {
-    const changes: Record<string, Spec>[] = [
-      { shared: { entry: true } },
-      { b: { imports: ['shared', 'boot'] } },
-      { b: { imports: ['shared'], lazy: ['a'] } },
-      { a: { imports: ['shared'], lazy: ['boot'] } },
-    ]
-    for (const change of changes) {
-      const group = lazyChunks(options(0))
-      expect(group.name('a', graphOf(SITE))).toBe('lazy-0')
-      expect(group.name('a', graphOf({ ...SITE, ...change }))).toBe('lazy-3')
+  it('walks, sizes at 0 bytes and names a bundled module whose code rolldown reports as null', () => {
+    const hollow: Record<string, Spec> = {
+      main: { entry: true, lazy: ['a', 'C:/src/empty.ts'] },
+      a: { bytes: 5_000 },
+      'C:/src/empty.ts': { empty: true, lazy: ['only'] },
+      only: { bytes: 5_000 },
     }
+    const group = lazyChunks(options(1_000))
+    const context = freshEachCall(graphOf(hollow))
+    expect(['a', 'C:/src/empty.ts', 'only'].map((id) => group.name(id, context()))).toEqual([
+      'lazy-0',
+      'lazy-0',
+      'lazy-1',
+    ])
   })
 
   it('leaves out the external modules rolldown never bundles, so they neither join two graphs nor make a chunk', () => {
@@ -306,16 +344,17 @@ describe('lazyChunks', () => {
       main: { entry: true, lazy: ['a'] },
       a: { imports: ['cloudflare:workers'] },
       other: { entry: true, lazy: ['b'] },
-      b: { imports: ['cloudflare:workers'] },
+      b: { imports: ['cloudflare:workers', 'node:buffer', 'unresolved'] },
       'cloudflare:workers': { external: true },
+      'node:buffer': { external: true },
     }
     const graph = graphOf(joined)
     const group = lazyChunks(options(1_000))
-    expect(['a', 'b', 'cloudflare:workers'].map((id) => group.name(id, graph))).toEqual([
-      'lazy-0',
-      'lazy-1',
-      null,
-    ])
+    expect(
+      ['a', 'b', 'cloudflare:workers', 'node:buffer', 'unresolved'].map((id) =>
+        group.name(id, graph),
+      ),
+    ).toEqual(['lazy-0', 'lazy-1', null, null, null])
     const names = planLazyChunks(['a'], graph, options(0))
     expect([...names]).toEqual([['a', 'lazy-0']])
   })
