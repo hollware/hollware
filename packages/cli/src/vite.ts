@@ -47,9 +47,10 @@ export function previewChunks(): NamedChunkGroup {
  * chunks would import each other, so no chunk of the Worker is evaluated before a chunk it reads.
  * A chunk under `mergeBytes` that shares no entry with any other still merges, into the first chunk
  * it can join, so an entry may load modules it does not run: leaving those apart builds the
- * playground's Worker in 16 lazy chunks instead of 11, 1.50 KiB more gzipped. It plans from the
- * module graph, whatever order rolldown calls it in. `earlier` names the modules the groups before
- * it take, by default those of `readChunks()` and `previewChunks()`.
+ * playground's Worker in 16 lazy chunks instead of 11, 1.50 KiB more gzipped. It plans each build,
+ * and each Vite environment, from its own module graph, whatever order rolldown calls it in.
+ * `earlier` names the modules the groups before it take, by default those of `readChunks()` and
+ * `previewChunks()`.
  */
 export function lazyChunks(options: Partial<LazyChunksOptions> = {}): LazyChunksGroup {
   return planned({

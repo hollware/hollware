@@ -203,16 +203,20 @@ export interface LazyChunksGroup {
 }
 
 export function lazyChunks(options: LazyChunksOptions): LazyChunksGroup {
-  const known = new Map<string, string | null>()
-  let next = 0
+  const builds = new WeakMap<ChunkGraph, Map<string, string | null>>()
+  const ordinals = new Map<string, number>()
   return {
     test: () => true,
     name: (id, graph) => {
+      const known = builds.get(graph) ?? new Map<string, string | null>()
+      builds.set(graph, known)
       const modules = discover([id], graph, known)
       for (const module of modules.keys()) known.set(module, null)
       for (const members of planComponent(modules, options)) {
-        for (const member of members) known.set(member, `lazy-${next}`)
-        next += 1
+        const [first = ''] = members
+        const ordinal = ordinals.get(first) ?? ordinals.size
+        ordinals.set(first, ordinal)
+        for (const member of members) known.set(member, `lazy-${ordinal}`)
       }
       return known.get(id) ?? null
     },

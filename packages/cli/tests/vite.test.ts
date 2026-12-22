@@ -276,7 +276,7 @@ describe('lazyChunks', () => {
     ])
   })
 
-  it('asks rolldown for each module once in a build, even with another context object on each call', () => {
+  it('asks rolldown for each module once in a build, and names the same chunks when each call brings another context object', () => {
     const wide: Record<string, Spec> = { main: { entry: true, lazy: [] } }
     const lazy: string[] = []
     for (let index = 0; index < 300; index += 1) {
@@ -287,10 +287,10 @@ describe('lazyChunks', () => {
     wide.main = { entry: true, lazy }
     wide['cloudflare:workers'] = { external: true }
     const asked: string[] = []
-    const context = freshEachCall(graphOf(wide), asked)
+    const build = freshEachCall(graphOf(wide), asked)()
     const group = lazyChunks(options(0))
     const names = [...lazy, 'main', 'cloudflare:workers', ...lazy].map((id) =>
-      group.name(id, context()),
+      group.name(id, build),
     )
     expect(asked.length).toBe(302)
     expect(new Set(asked).size).toBe(302)
@@ -298,29 +298,82 @@ describe('lazyChunks', () => {
     expect(names[299]).toBe('lazy-299')
     expect(names.slice(300, 302)).toEqual([null, null])
     expect(names.slice(302)).toEqual(names.slice(0, 300))
+    const context = freshEachCall(graphOf(wide))
+    const fresh = lazyChunks(options(0))
+    const sample = [lazy[299] ?? '', lazy[0] ?? '', 'main', lazy[150] ?? '']
+    expect(sample.map((id) => fresh.name(id, context()))).toEqual([
+      'lazy-299',
+      'lazy-0',
+      null,
+      'lazy-150',
+    ])
   })
 
-  it('keeps the names it gave and plans a module outside every plan with what it reaches outside them', () => {
-    const group = lazyChunks(options(0))
-    expect(['main', 'a', 'b', 'shared'].map((id) => group.name(id, graphOf(SITE)))).toEqual([
-      null,
-      'lazy-0',
-      'lazy-1',
-      'lazy-2',
-    ])
-    const grown: Record<string, Spec> = {
-      ...SITE,
-      main: { entry: true, imports: ['boot'], lazy: ['a', 'b', '/ops/search.ts', 'late'] },
-      late: { imports: ['shared', 'tail'] },
-      tail: {},
+  it('plans a later build through the same group from its own graph, so a module that joins a planned one shares its chunk', () => {
+    const first: Record<string, Spec> = {
+      main: { entry: true, lazy: ['s'] },
+      s: { bytes: 5_000 },
     }
-    const context = freshEachCall(graphOf(grown))
-    expect(['b', 'late', 'tail', 'a'].map((id) => group.name(id, context()))).toEqual([
-      'lazy-1',
-      'lazy-3',
-      'lazy-3',
-      'lazy-0',
+    const second: Record<string, Spec> = {
+      main: { entry: true, lazy: ['s', 'n'] },
+      s: { imports: ['n'], bytes: 5_000 },
+      n: { imports: ['s'], bytes: 5_000 },
+    }
+    for (const contextOf of [
+      (graph: ChunkGraph) => freshEachCall(graph)(),
+      (graph: ChunkGraph) => freshEachCall(graph),
+    ]) {
+      const group = lazyChunks(options(0))
+      const once = contextOf(graphOf(first))
+      const at = (context: ChunkGraph | (() => ChunkGraph)) =>
+        typeof context === 'function' ? context() : context
+      expect(['main', 's'].map((id) => group.name(id, at(once)))).toEqual([null, 'lazy-0'])
+      const again = contextOf(graphOf(second))
+      const names = new Map<string, string>()
+      for (const id of ['s', 'n', 'main']) {
+        const name = group.name(id, at(again))
+        if (name !== null) names.set(id, name)
+      }
+      expect([...names]).toEqual([
+        ['s', 'lazy-1'],
+        ['n', 'lazy-1'],
+      ])
+      expect(chunkCycle(second, names)).toBe(false)
+    }
+  })
+
+  it('plans two environments that share module ids apart, each as a group of its own would', () => {
+    const client: Record<string, Spec> = {
+      main: { entry: true, lazy: ['x', 'y'] },
+      x: { imports: ['common'] },
+      y: { imports: ['common'] },
+      common: {},
+    }
+    const worker: Record<string, Spec> = {
+      main: { entry: true, lazy: ['common'] },
+      common: { imports: ['x'] },
+      x: {},
+    }
+    const group = lazyChunks(options(0))
+    const browser = graphOf(client)
+    const server = graphOf(worker)
+    const calls: [ChunkGraph, string][] = [
+      [browser, 'x'],
+      [server, 'common'],
+      [browser, 'common'],
+      [server, 'x'],
+      [browser, 'y'],
+    ]
+    const named = new Map<ChunkGraph, Map<string, string>>([
+      [browser, new Map()],
+      [server, new Map()],
     ])
+    for (const [graph, id] of calls) {
+      const name = group.name(id, graph)
+      if (name !== null) named.get(graph)?.set(id, name)
+    }
+    expect(chunksOf(named.get(browser) ?? new Map())).toEqual([['common'], ['x'], ['y']])
+    expect(chunksOf(named.get(server) ?? new Map())).toEqual([['common', 'x']])
   })
 
   it('walks, sizes at 0 bytes and names a bundled module whose code rolldown reports as null', () => {
