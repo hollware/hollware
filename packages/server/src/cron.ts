@@ -442,7 +442,8 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
             dead || abandon === true,
           )
           if (!held) return null
-          if (deferredAt === undefined) return now.toISOString()
+          if (deferredAt === undefined || Date.parse(deferredAt) > now.getTime())
+            return now.toISOString()
           if (now.getTime() - Date.parse(deferredAt) < RESTORE_WINDOW_MS) return deferredAt
           writeLog({ kind: 'event_dropped', site, id, generation, deferredAt })
           return null

@@ -1092,7 +1092,7 @@ describe('the consumer of the events Queue', () => {
     ])
   })
 
-  it('sends an abandoned event of a site gone from D1 again for 30 days of restores, then acks and logs it', async () => {
+  it('sends an abandoned event of a site gone from D1 again for 30 days of restores counted from no later than now, then acks and logs it', async () => {
     const worker = boot()
     await worker.ready()
     const { site, id } = await missingSite('queued')
@@ -1108,7 +1108,13 @@ describe('the consumer of the events Queue', () => {
     const first = await consumed(worker, [{ id, site }], {}, async () => undefined)
     const kept = await consumed(worker, [{ id, site, deferredAt: within }], {}, async () => {})
     const dropped = await consumed(worker, [{ id, site, deferredAt: beyond }], {}, async () => {})
-    expect([first, kept, dropped]).toEqual([
+    const ahead = await consumed(
+      worker,
+      [{ id, site, deferredAt: '2099-01-01T00:00:00.000Z' }],
+      {},
+      async () => {},
+    )
+    expect([first, kept, dropped, ahead]).toEqual([
       {
         sent: [],
         verdicts: [`ack ${id}`],
@@ -1120,6 +1126,11 @@ describe('the consumer of the events Queue', () => {
         again: [{ body: { id, site, deferredAt: within }, delaySeconds: 60 }],
       },
       { sent: [], verdicts: [`ack ${id}`], again: [] },
+      {
+        sent: [],
+        verdicts: [`ack ${id}`],
+        again: [{ body: { id, site, deferredAt: NOW }, delaySeconds: 60 }],
+      },
     ])
     expect(
       logs.entries().filter((line) => Reflect.get(Object(line), 'kind') === 'event_dropped'),

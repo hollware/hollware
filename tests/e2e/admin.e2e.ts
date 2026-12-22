@@ -1996,8 +1996,13 @@ test('a form the owner types in keeps their words when an agent changes the same
     await owner.getByRole('option', { name: 'Closed elsewhere' }).click()
     const unreadLayouts = owner.getByRole('region', { name: 'Layouts', exact: true })
     await expect(
-      unreadLayouts.getByText('The layouts of the ChangeSet were not read'),
+      unreadLayouts.getByText('The layouts of the ChangeSet were not read').first(),
     ).toBeVisible()
+    await expect(
+      unreadLayouts
+        .getByRole('group', { name: 'The layout of blog' })
+        .getByRole('button', { name: 'Save the layout' }),
+    ).toBeDisabled()
     const retried = owner.waitForRequest(
       (request) =>
         request.url().endsWith('/v1/ops/get_changeset') && request.postDataJSON().id === closed,
@@ -2034,7 +2039,9 @@ test('a form the owner types in keeps their words when an agent changes the same
     )
     await expect(async () => {
       if (!saved) await ours.getByRole('button', { name: 'Save the layout' }).click()
-      await expect(owner.getByText('The layouts of the ChangeSet were not read')).toBeVisible({
+      await expect(
+        owner.getByText('The layouts of the ChangeSet were not read').first(),
+      ).toBeVisible({
         timeout: 2_000,
       })
     }).toPass({ timeout: 30_000 })
