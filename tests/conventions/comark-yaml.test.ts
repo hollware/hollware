@@ -53,6 +53,44 @@ describe('comark yaml', () => {
       ])
     })
 
+    it('accepts the names as plain strings, values and computed members of other names', () => {
+      expect(
+        check(
+          [
+            "log('renderMarkdown')",
+            "const options = { kind: 'frontmatterOptions', ['other']: 1 }",
+            "render['render'](document)",
+            'render[`render`](document)',
+            "render[name]('frontmatterOptions')",
+            'render[`renderMarkdown${suffix}`](document)',
+          ].join('\n'),
+        ),
+      ).toEqual([])
+    })
+
+    it.each([
+      ["render.render(document, { 'frontmatterOptions': { schema } })", 1, 'frontmatterOptions'],
+      ["render.render(document, { ['frontmatterOptions']: { schema } })", 1, 'frontmatterOptions'],
+      ['render.render(document, { [`frontmatterOptions`]: { schema } })', 1, 'frontmatterOptions'],
+      ["const { 'renderMarkdown': write } = render", 1, 'renderMarkdown'],
+      ["await render['renderMarkdown'](document)", 1, 'renderMarkdown'],
+      ['await render[`renderFrontmatter`](data, text)', 1, 'renderFrontmatter'],
+      ["class Writer { 'renderMarkdown'() {} }", 1, 'renderMarkdown'],
+      ["class Writer { ['frontmatterOptions'] = {} }", 1, 'frontmatterOptions'],
+      [
+        "import { renderMarkdown as write } from 'comark/render'\nawait write(document)",
+        1,
+        'renderMarkdown',
+      ],
+      ["import { 'renderMarkdown' as write } from 'comark/render'", 1, 'renderMarkdown'],
+      ["export { 'renderFrontmatter' as write } from 'comark/render'", 1, 'renderFrontmatter'],
+      ["const write = 1\nexport { write as 'renderMarkdown' }", 2, 'renderMarkdown'],
+    ])('reports %s', (text, line, name) => {
+      expect(check(text).map((v) => v.message)).toEqual([
+        `line ${line} uses ${name}, which writes YAML with the js-yaml comark resolves, another copy in a pnpm install: write it with the package's own js-yaml`,
+      ])
+    })
+
     it('reports renderFrontmatter imported by name', () => {
       expect(
         check("import { renderFrontmatter } from 'comark/render'").map((v) => v.message),
