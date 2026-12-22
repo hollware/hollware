@@ -12,9 +12,10 @@
   which use withoutToken while holding credentials.
 
 - `hollware/vite` is the Vite plugin `hollwareChunks()`: by default only the Cloudflare plugin's
-  Worker (refuse several, `environments` names them), one output, one plan per environment, reset at
-  each `buildStart`, never keyed by rolldown's context objects, and module keys from the real path of
-  the Vite root. See `tests/vite.test.ts`.
+  Worker, found by its entry in `rolldownOptions` or `rollupOptions` once every plugin configured it
+  (refuse none or several, `environments` names them), one output, one plan per environment, reset at
+  each `buildStart`, never keyed by rolldown's context objects, and module keys from the root Vite
+  resolved, never a realpath of it. See `tests/vite.test.ts`.
 
 ## Database and deployment
 

@@ -574,6 +574,11 @@ describe('lazyChunks', () => {
   })
 })
 
+type Environment = Parameters<HollwareChunksPlugin['configEnvironment']['handler']>[1]
+
+const configure = (plugin: HollwareChunksPlugin, name: string, config: Environment) =>
+  plugin.configEnvironment.handler(name, config)
+
 interface Installed {
   readonly groups: readonly Record<string, unknown>[]
   readonly lazy: LazyChunksGroup
@@ -585,10 +590,9 @@ const isGroup = (value: unknown): value is Record<string, unknown> =>
 function installed(
   plugin: HollwareChunksPlugin,
   environment: string,
-  config: Parameters<HollwareChunksPlugin['configEnvironment']>[1] = {},
+  config: Environment = {},
 ): Installed {
-  const output: unknown = plugin.configEnvironment(environment, config)?.build?.rolldownOptions
-    ?.output
+  const output: unknown = configure(plugin, environment, config)?.build?.rolldownOptions?.output
   const splitting = isGroup(output) ? output.codeSplitting : undefined
   const groups = isGroup(splitting) && Array.isArray(splitting.groups) ? splitting.groups : []
   const records = groups.filter(isGroup)
@@ -618,53 +622,89 @@ const start = (plugin: HollwareChunksPlugin, name: string, root: string) => {
   plugin.buildStart.call({ environment: { name, config: { root } } })
 }
 
-const WORKER: Parameters<HollwareChunksPlugin['config']['handler']>[0]['environments'] = {
-  worker: { build: { rolldownOptions: { input: { index: 'virtual:cloudflare/worker-entry' } } } },
-}
+const ENTRY = 'virtual:cloudflare/worker-entry'
+
+const WORKER: Environment = { build: { rolldownOptions: { input: { index: ENTRY } } } }
 
 describe('hollwareChunks of hollware/vite', () => {
   it('appends the read, preview and lazy groups to the Worker of the Cloudflare plugin, and to no other environment by default', () => {
     const plugin = hollwareChunks()
-    expect([plugin.name, plugin.apply, plugin.config.order]).toEqual([
+    expect([plugin.name, plugin.apply, plugin.configEnvironment.order]).toEqual([
       'hollware:chunks',
       'build',
       'post',
     ])
-    plugin.config.handler({ environments: { ...WORKER, ssr: {}, client: {} } })
     const { groups } = installed(plugin, 'worker', {
-      build: { rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'startup' }] } } } },
+      build: {
+        rolldownOptions: {
+          input: { index: ENTRY },
+          output: { codeSplitting: { groups: [{ name: 'startup' }] } },
+        },
+      },
     })
     expect(groups.map((group) => group.name)).toEqual(['read', 'preview', expect.any(Function)])
     for (const [name, config] of [
       ['ssr', { consumer: 'server' as const }],
-      ['client', {}],
-      ['worker', { consumer: 'client' as const }],
-      ['worker', { build: { rolldownOptions: { output: { codeSplitting: false } } } }],
+      ['client', { build: { rolldownOptions: { input: ENTRY } } }],
+      ['browser', { consumer: 'client' as const, build: { rolldownOptions: { input: ENTRY } } }],
+      ['user', { build: { rolldownOptions: { input: 'virtual:cloudflare/user-entry' } } }],
+      ['split', { build: { rolldownOptions: { input: ENTRY, output: { codeSplitting: false } } } }],
     ] as const) {
-      expect(plugin.configEnvironment(name, config)).toBe(undefined)
+      expect(configure(plugin, name, config)).toBe(undefined)
     }
-    const plain = hollwareChunks()
-    plain.config.handler({ environments: { ssr: {} } })
-    expect(plain.configEnvironment('ssr', {})).toBe(undefined)
-    expect(plain.configEnvironment('worker', {})).toBe(undefined)
+    plugin.configResolved({
+      environments: {
+        client: { build: { rolldownOptions: { input: ENTRY } } },
+        browser: { consumer: 'client', build: { rolldownOptions: { input: ENTRY } } },
+        ssr: {},
+        worker: WORKER,
+      },
+    })
+  })
+
+  it('finds the Worker entry in rolldownOptions or rollupOptions, as a string, an array or a record, under any prefix', () => {
+    const inputs = [ENTRY, ['main.ts', `\0${ENTRY}`], { index: `/@id/__x00__${ENTRY}` }]
+    for (const input of inputs) {
+      for (const build of [{ rolldownOptions: { input } }, { rollupOptions: { input } }]) {
+        const plugin = hollwareChunks()
+        expect(installed(plugin, 'worker', { build }).groups).toHaveLength(3)
+        plugin.configResolved({ environments: { client: {}, worker: { build } } })
+      }
+    }
+  })
+
+  it('refuses a build in which it finds no Worker, or one only once its configuration is resolved', () => {
+    const plugin = hollwareChunks()
+    expect(configure(plugin, 'ssr', {})).toBe(undefined)
+    expect(() => plugin.configResolved({ environments: { client: {}, ssr: {} } })).toThrow(
+      "hollwareChunks() groups the Worker of the Cloudflare plugin by default, and finds none among the environments client, ssr: add cloudflare() of @cloudflare/vite-plugin to plugins, or name the Hollware Worker's environment with hollwareChunks({ environments: ['<name>'] }).",
+    )
+    expect(() =>
+      plugin.configResolved({ environments: { client: {}, ssr: {}, worker: WORKER } }),
+    ).toThrow(
+      "hollwareChunks() found the Worker entry of the environment worker only once its configuration was resolved, too late to group its chunks: name it with hollwareChunks({ environments: ['<name>'] }).",
+    )
+    hollwareChunks({ environments: ['ssr'] }).configResolved({
+      environments: { client: {}, ssr: {} },
+    })
   })
 
   it('refuses to choose among several Workers, and groups exactly the environments it is given', () => {
-    const workers = {
-      ...WORKER,
-      auxiliary: {
-        build: { rolldownOptions: { input: { index: 'virtual:cloudflare/worker-entry' } } },
-      },
-    }
-    expect(() => hollwareChunks().config.handler({ environments: workers })).toThrow(
+    const several = hollwareChunks()
+    expect(installed(several, 'worker', WORKER).groups).toHaveLength(3)
+    expect(installed(several, 'auxiliary', WORKER).groups).toHaveLength(3)
+    expect(() =>
+      several.configResolved({ environments: { client: {}, worker: WORKER, auxiliary: WORKER } }),
+    ).toThrow(
       "hollwareChunks() groups one Worker by default, and this build has worker, auxiliary: name the Hollware Worker's environment with hollwareChunks({ environments: ['<name>'] }).",
     )
     const plugin = hollwareChunks({ environments: ['auxiliary', 'ssr'] })
-    plugin.config.handler({ environments: { ...workers, ssr: {} } })
-    expect(plugin.configEnvironment('worker', {})).toBe(undefined)
-    expect(installed(plugin, 'auxiliary').groups).toHaveLength(3)
+    expect(configure(plugin, 'worker', WORKER)).toBe(undefined)
+    expect(installed(plugin, 'auxiliary', WORKER).groups).toHaveLength(3)
     expect(installed(plugin, 'ssr').groups).toHaveLength(3)
-    plugin.configResolved({ environments: { client: {}, ssr: {}, worker: {}, auxiliary: {} } })
+    plugin.configResolved({
+      environments: { client: {}, ssr: {}, worker: WORKER, auxiliary: WORKER },
+    })
     expect(() =>
       plugin.configResolved({ environments: { client: {}, ssr: {}, worker: {} } }),
     ).toThrow(
@@ -675,7 +715,7 @@ describe('hollwareChunks of hollware/vite', () => {
   it('refuses an environment that already names a read, preview or lazy group, or has several outputs', () => {
     for (const name of ['read', 'preview', 'lazy']) {
       expect(() =>
-        hollwareChunks({ environments: ['worker'] }).configEnvironment('worker', {
+        configure(hollwareChunks({ environments: ['worker'] }), 'worker', {
           build: { rolldownOptions: { output: { codeSplitting: { groups: [{ name }] } } } },
         }),
       ).toThrow(
@@ -683,7 +723,7 @@ describe('hollwareChunks of hollware/vite', () => {
       )
     }
     expect(() =>
-      hollwareChunks({ environments: ['worker'] }).configEnvironment('worker', {
+      configure(hollwareChunks({ environments: ['worker'] }), 'worker', {
         build: { rolldownOptions: { output: [{ format: 'es' }, { format: 'cjs' }] } },
       }),
     ).toThrow(
@@ -720,34 +760,14 @@ describe('hollwareChunks of hollware/vite', () => {
     expect(installed(plugin, 'worker').lazy.name(at('/repo/n.ts'), reused)).toBe(NAME.moved)
   })
 
-  it('keys modules from the real path of the root, so a root reached through a symbolic link names chunks alike', () => {
-    const real = at('/real/site')
-    mkdirSync(real, { recursive: true })
-    symlinkSync(real, at('/link'))
-    const site: Record<string, Spec> = {
-      [`${real}/main.ts`]: { entry: true, lazy: [`${real}/a.ts`, `${real}/b.ts`] },
-      [`${real}/a.ts`]: {},
-      [`${real}/b.ts`]: {},
-    }
-    const names = (root: string) => {
-      const plugin = hollwareChunks({ mergeBytes: 0, environments: ['worker'] })
-      const { lazy } = installed(plugin, 'worker')
-      start(plugin, 'worker', root)
-      const graph = graphOf(site)
-      return [`${real}/a.ts`, `${real}/b.ts`].map((id) => lazy.name(id, graph))
-    }
-    expect(names(at('/link'))).toEqual(names(real))
-    expect(names(real)).toEqual(['lazy-0-90881fc49f3d6b90', 'lazy-1-90881fc49f3d6b90'])
-  })
-
-  it('builds the same files from a project reached through a symbolic link, run from another directory', async () => {
+  it('builds the same files from a project reached through a symbolic link, run from another directory, whether or not Vite preserves the link', async () => {
     const project = at('/project')
     mkdirSync(project, { recursive: true })
     symlinkSync(project, at('/linked'))
     const plugin = fileURLToPath(new URL('../src/vite.ts', import.meta.url))
     writeFileSync(
       join(project, 'vite.config.ts'),
-      `import { hollwareChunks } from ${JSON.stringify(plugin)}\nexport default {\n  root: import.meta.dirname,\n  logLevel: 'silent',\n  plugins: [hollwareChunks({ environments: ['ssr'], mergeBytes: 0 })],\n  build: { ssr: 'main.ts', outDir: 'dist', emptyOutDir: true, rolldownOptions: { output: { chunkFileNames: '[name].js' } } },\n}\n`,
+      `import { hollwareChunks } from ${JSON.stringify(plugin)}\nexport default {\n  logLevel: 'silent',\n  plugins: [hollwareChunks({ environments: ['ssr'], mergeBytes: 0 })],\n  build: { ssr: 'main.ts', outDir: 'dist', emptyOutDir: true, rolldownOptions: { output: { chunkFileNames: '[name].js' } } },\n}\n`,
     )
     writeFileSync(
       join(project, 'main.ts'),
@@ -755,13 +775,19 @@ describe('hollwareChunks of hollware/vite', () => {
     )
     writeFileSync(join(project, 'a.ts'), "export const a = 'a'\n")
     writeFileSync(join(project, 'b.ts'), "export const b = 'b'\n")
-    const files = async (directory: string) => {
-      await build({ configFile: join(directory, 'vite.config.ts') })
+    const files = async (directory: string, preserveSymlinks: boolean) => {
+      await build({
+        root: directory,
+        configFile: join(directory, 'vite.config.ts'),
+        resolve: { preserveSymlinks },
+      })
       return readdirSync(join(project, 'dist')).sort()
     }
     expect(process.cwd()).not.toBe(project)
-    const direct = await files(project)
-    expect(await files(at('/linked'))).toEqual(direct)
+    const direct = await files(project, false)
+    for (const preserveSymlinks of [false, true]) {
+      expect(await files(at('/linked'), preserveSymlinks)).toEqual(direct)
+    }
     expect(direct).toEqual(['lazy-0-90881fc49f3d6b90.js', 'lazy-1-90881fc49f3d6b90.js', 'main.mjs'])
   })
 
