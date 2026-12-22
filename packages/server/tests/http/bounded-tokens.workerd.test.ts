@@ -98,9 +98,11 @@ async function op(worker: Booted, token: string, name: string, input: unknown): 
   return { status: response.status, body: await response.json<Record<string, unknown>>() }
 }
 
+const SECRET = 'a secret of the worker, long enough to seal with'
+
 async function world(
   bounds = '{"collections":["guides"],"paths":["handbook"]}',
-  bindings: Record<string, string> = {},
+  bindings: Record<string, string> = { HOLLWARE_SECRET: SECRET },
 ) {
   const worker = boot({ handlers, config: CONFIG, bindings })
   const owner = await seedToken(env.DB, SITE_KEY)
@@ -192,9 +194,10 @@ describe('a token bounded to collections and paths', () => {
   })
 
   it('describes, lists, reads and finds only the entries within its bounds', async () => {
-    const { call, tag, ids, outside } = await world()
+    const { call, owner, tag, outside } = await world()
 
     const described = await call('describe_site', {})
+    const full = await call('describe_site', {}, owner)
     const pages: string[] = []
     const cursors: string[] = []
     let cursor: unknown
@@ -206,12 +209,13 @@ describe('a token bounded to collections and paths', () => {
       })
       pages.push(...each(field(page.body, 'entries'), 'slugPath').map(String))
       cursor = field(page.body, 'nextCursor')
-      if (typeof cursor === 'string') {
-        cursors.push(
-          String(field(JSON.parse(atob(cursor.replaceAll('-', '+').replaceAll('_', '/'))), 'i')),
-        )
-      }
+      if (typeof cursor === 'string') cursors.push(cursor.slice(0, 3))
     } while (typeof cursor === 'string')
+    const raw = field(
+      (await call('list_entries', { collection: 'guides', limit: 1 }, owner)).body,
+      'nextCursor',
+    )
+    const unsealed = await call('list_entries', { collection: 'guides', limit: 1, cursor: raw })
     const blog = await call('list_entries', { collection: 'blog' })
     const found = await call('search', { query: 'plan' })
     const secret = await call('get_entry', {
@@ -232,9 +236,39 @@ describe('a token bounded to collections and paths', () => {
     })
 
     expect(each(field(described.body, 'site', 'collections'), 'name')).toEqual(['guides'])
+    expect(Object.keys(Object(field(full.body, 'site')))).toEqual([
+      'key',
+      'locales',
+      'defaultLocale',
+      'localeFallbacks',
+      'url',
+      'styleGuide',
+      'contracts',
+      'collections',
+      'menus',
+    ])
+    expect(Object.keys(Object(field(described.body, 'site')))).toEqual([
+      'key',
+      'locales',
+      'defaultLocale',
+      'url',
+      'styleGuide',
+      'contracts',
+      'collections',
+    ])
+    expect([
+      field(full.body, 'site', 'url'),
+      field(described.body, 'site', 'url'),
+      field(full.body, 'site', 'collections', 0, 'routes'),
+      field(described.body, 'site', 'collections', 0, 'routes'),
+    ]).toEqual([null, null, { en: '/guides/:slug/', es: '/es/guias/:slug/' }, {}])
     expect(pages.toSorted()).toEqual([`handbook-${tag}`, `handbook-${tag}/setup-${tag}`])
-    expect(cursors.filter((id) => id !== ids.handbook && id !== ids.setup)).toEqual([])
-    expect(cursors.length).toBeGreaterThan(0)
+    expect([...new Set(cursors)]).toEqual(['v2.'])
+    expect([typeof raw, unsealed.status, field(unsealed.body, 'code')]).toEqual([
+      'string',
+      400,
+      'invalid_input',
+    ])
     expect(blog).toEqual({ status: 403, body: outside })
     expect(each(field(found.body, 'results'), 'entry', 'slugPath')).toEqual([
       `handbook-${tag}/setup-${tag}`,
@@ -725,7 +759,6 @@ describe('a bounded token and translation groups', () => {
 })
 
 describe('a bounded token and a long run of entries outside its bounds', () => {
-  const SECRET = 'a secret of the worker, long enough to seal with'
   const decoded = (cursor: string): unknown => {
     try {
       return JSON.parse(atob(cursor.replaceAll('-', '+').replaceAll('_', '/')))
@@ -791,7 +824,7 @@ describe('a bounded token and a long run of entries outside its bounds', () => {
       `near-${tag}`,
       `setup-${tag}`,
     ])
-    expect(named.slice(0, 2)).toEqual([JSON.stringify(inside[0]), '"sealed"'])
+    expect(named.slice(0, 2)).toEqual(['"sealed"', '"sealed"'])
     expect(
       named.filter(
         (one) =>
@@ -810,7 +843,7 @@ describe('a bounded token and a long run of entries outside its bounds', () => {
   ])(
     'tells the owner with %s to set the secret it would seal the cursor with',
     async (_, bindings) => {
-      const { call, write, tag } = await world(undefined, bindings)
+      const { worker, token, call, write, tag } = await world(undefined, bindings)
       for (let at = 0; at < 11; at += 1) {
         await write({ collection: 'guides', slug: `far-${at}-${tag}`, markdown: markdown('Far') })
       }
@@ -830,8 +863,15 @@ describe('a bounded token and a long run of entries outside its bounds', () => {
         limit: 1,
         cursor: `v2.${btoa(JSON.stringify({ i: 'x' })).replaceAll('=', '')}`,
       })
+      const raw = await worker.send('/v1/ops/list_entries', {
+        method: 'POST',
+        token,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ collection: 'guides', limit: 1 }),
+      })
 
       expect([listed, resumed]).toEqual([unavailable, unavailable])
+      expect([raw.status, raw.headers.get('retry-after')]).toEqual([503, null])
     },
   )
 })

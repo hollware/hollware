@@ -8,6 +8,7 @@ import type {
 } from '../ports.ts'
 import { hashedChanges } from './promotion.ts'
 import type { Pinned } from './types.ts'
+import { Transient } from '../ports.ts'
 
 function generationItem(view: ChangesetEntryView): GenerationItem {
   const { entry } = view
@@ -83,7 +84,7 @@ export async function generationOf(
     }
     return { changeset, items, definition, hash, base }
   }
-  throw new HollwareError(
+  throw new Transient(
     'unavailable',
     `The ChangeSet ${id} changed while it was read, ${READS} times.`,
     'Read it again in a moment.',

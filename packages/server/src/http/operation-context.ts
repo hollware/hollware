@@ -1,9 +1,10 @@
 import { creationOf } from '../structure/compiling.ts'
-import { HollwareError, type ResolvedSite } from '@hollware/core'
+import type { ResolvedSite } from '@hollware/core'
 import { analyticsSourcesOf } from '../analytics/env.ts'
 import { grantSecretsOf, membersOf } from '../auth/members.ts'
 import { backupsOf } from '../backup/run.ts'
 import { connect } from '../db/d1.ts'
+import { unsealable } from '../bounded.ts'
 import { contentStore, siteDb } from '../site/content.ts'
 import { enqueue } from '../events/run.ts'
 import type { HollwareEnv, RateLimiter } from '../index.ts'
@@ -103,12 +104,6 @@ export async function operationContext(
 }
 
 function sealing(master: string | undefined): string {
-  if (master === undefined || master.length < 32) {
-    throw new HollwareError(
-      'unavailable',
-      'This Hollware cannot seal a cursor: it has no HOLLWARE_SECRET of 32 characters or more.',
-      'Set the Worker secret HOLLWARE_SECRET (`hollware deploy` makes one), then ask again.',
-    )
-  }
+  if (master === undefined || master.length < 32) throw unsealable()
   return master
 }

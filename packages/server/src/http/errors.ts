@@ -2,7 +2,7 @@ import { HollwareError } from '@hollware/core'
 import type { Hono } from 'hono'
 import { describeError } from '../mcp/errors.ts'
 import { UNMOVED_FIX, UNMOVED_MESSAGE, UnmovedSiteError } from '../site/moved.ts'
-import { ERROR_STATUSES } from './error-statuses.ts'
+import { ERROR_STATUSES, retryAfter } from './error-statuses.ts'
 import type { GatewayEnv, GatewayLogEntry } from './types.ts'
 
 export interface GatewayErrorBody {
@@ -52,13 +52,12 @@ export function installErrorHandling(
     if (error instanceof HollwareError && error.code !== 'internal') {
       const { code, message, fix } = error
       const oauth = code === 'unavailable' && c.req.path === '/oauth/token'
-      if (code === 'unavailable') c.header('retry-after', '60')
       return c.json(
         oauth
           ? { error: 'temporarily_unavailable', error_description: `${message} ${fix}` }
           : { code, message, fix },
         ERROR_STATUSES[code],
-        { 'cache-control': 'no-store' },
+        { 'cache-control': 'no-store', ...retryAfter(error) },
       )
     }
     return gatewayError(500, {

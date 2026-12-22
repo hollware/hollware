@@ -1,3 +1,4 @@
+import { HollwareError } from '@hollware/core'
 import type { Conversion } from '@hollware/core'
 import type {
   AcknowledgedWarning,
@@ -2721,3 +2722,5 @@ export interface Media {
   /** Fetches the URL an agent gave for an image, and answers a redirect without following it. */
   download(url: string): Promise<Response>
 }
+
+export class Transient extends HollwareError {}

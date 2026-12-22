@@ -2,6 +2,7 @@ import { HollwareError } from '@hollware/core'
 
 import { createSiteStore, type SiteContent } from '../db/store.ts'
 import type { Clock, OperationStamp } from '../ports.ts'
+import { Transient } from '../ports.ts'
 import type { Answer, SiteStore } from './object.ts'
 
 const METHODS = Object.keys(
@@ -17,7 +18,8 @@ const METHODS = Object.keys(
 
 function valueOf(answer: Answer): unknown {
   if (!answer.ok) {
-    throw new HollwareError(answer.refused.code, answer.refused.message, answer.refused.fix)
+    const { code, message, fix, transient } = answer.refused
+    throw new (transient === true ? Transient : HollwareError)(code, message, fix)
   }
   return answer.value
 }

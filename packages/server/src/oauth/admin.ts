@@ -1,14 +1,13 @@
-import { HollwareError } from '@hollware/core'
 import type { HollwareEnv } from '../index.ts'
 import type { OAuth } from './server.ts'
+import { Transient } from '../ports.ts'
 
 const KEY = 'hollware:admin-client:'
 
 const pending = () =>
-  new HollwareError('unavailable', 'Admin registration pending.', 'Retry in a minute.')
+  new Transient('unavailable', 'Admin registration pending.', 'Retry in a minute.')
 
-export const isPending = (error: unknown) =>
-  error instanceof HollwareError && error.code === 'unavailable'
+export const isPending = (error: unknown) => error instanceof Transient
 
 export interface AdminClient {
   readonly clientId: string

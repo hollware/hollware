@@ -1,7 +1,8 @@
 import { isGuardFailure, unreachableRefusal } from '../db/errors.ts'
-import { FORMER_PERSON, HollwareError, newId } from '@hollware/core'
+import { FORMER_PERSON, newId } from '@hollware/core'
 import type { D1Like } from '../db/d1.ts'
 import type { StructureActor, StructureStore } from '../ports.ts'
+import { Transient } from '../ports.ts'
 
 function metaOf(actor: StructureActor): string | null {
   return actor.meta === null ? null : JSON.stringify(actor.meta)
@@ -162,7 +163,7 @@ export async function matchingSite(
         (options.trashed !== 'allowed' &&
           (listed.deleted_at !== null || held.deleted_at !== null))))
   )
-    throw new HollwareError(
+    throw new Transient(
       'unavailable',
       'The site and its content do not match.',
       'Restore the matching site and content together.',

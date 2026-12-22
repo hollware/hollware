@@ -270,3 +270,114 @@ describe('the translations a bounded token reads', () => {
     ])
   })
 })
+
+describe('the answers a bounded token reads', () => {
+  const inside = 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VW'
+  const away = 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VX'
+  const gone = 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VY'
+  const findEntryById: ContentStore['findEntryById'] = async (_site, id) =>
+    id === gone
+      ? null
+      : JSON.parse(
+          JSON.stringify({
+            entry: { collection: 'guides', slugPath: id === inside ? 'handbook/a' : 'other' },
+          }),
+        )
+  const findRevision: ContentStore['findRevision'] = async () => null
+  const sealer = {
+    seal: async (value: string, name: string) => `sealed:${name}:${value}`,
+    unseal: async (sealed: string, name: string) =>
+      sealed.startsWith(`sealed:${name}:`) ? sealed.slice(`sealed:${name}:`.length) : null,
+  }
+  const context: OperationContext = {
+    site: SITE,
+    principal: tokenPrincipal(),
+    view: 'head',
+    store: { ...STORE, findEntryById, findRevision },
+    clock: CLOCK,
+    client: null,
+    requestId: 'req_bounded',
+    sealer,
+  }
+  const finding = (contract: string, id: string) => ({
+    contract,
+    severity: 'error',
+    message: `It links ${id}.`,
+  })
+
+  it('leave out of a stored verdict a finding of a rule that reads other entries before judging what it names', async () => {
+    const verdict = {
+      ok: false,
+      errors: [finding('reference', away), finding('schema', gone)],
+      warnings: [finding('internal-links-resolve', away)],
+    }
+    const found = {
+      outcome: 'found',
+      entry: {
+        id: inside,
+        collection: 'guides',
+        slugPath: 'handbook/a',
+        verdict,
+        lastPublication: { revision: 'rev_x', verdict },
+      },
+    }
+    const judged = { ok: false, errors: [finding('schema', gone)], warnings: [] }
+
+    const answer = await admit('get_entry', { collection: 'guides' }, context, BOUNDS, async () =>
+      structuredClone(found),
+    )
+
+    expect(answer).toEqual({
+      outcome: 'found',
+      entry: {
+        ...found.entry,
+        verdict: judged,
+        lastPublication: { revision: 'rev_x', verdict: judged },
+      },
+    })
+  })
+
+  it('pass an error that names an entry or a revision nothing holds, and refuse one naming an entry outside', async () => {
+    const failing = (text: string) =>
+      admit('describe_site', {}, context, BOUNDS, async () => {
+        throw new HollwareError('invalid_input', text, 'Fix it.')
+      })
+
+    await expect(failing(`No ${gone}.`)).rejects.toThrow(`No ${gone}.`)
+    await expect(failing('No rev_01JAB3XQ8ZK4M6N2P5R7S9T0VZ.')).rejects.toThrow(
+      'No rev_01JAB3XQ8ZK4M6N2P5R7S9T0VZ.',
+    )
+    await expect(failing(`No ${away}.`)).rejects.toThrow(
+      'This token reaches only entries of guides under handbook, by the operations made for it.',
+    )
+  })
+
+  it('hand list_entries only the cursors they sealed and seal every cursor they answer', async () => {
+    const asked: unknown[] = []
+    const list = (input: object, given: OperationContext = context) =>
+      admit('list_entries', input, given, BOUNDS, async (one) => {
+        asked.push(Reflect.get(one, 'cursor'))
+        return { outcome: 'ok', entries: [entry('guides', 'handbook/a')], nextCursor: 'raw' }
+      })
+    const place = 'list_entries tok_01JAB3XQ8ZK4M6N2P5R7S9T0VB'
+
+    const first = await list({ collection: 'guides' })
+    const next = await list({ collection: 'guides', cursor: `sealed:${place}:raw` })
+
+    expect([first, next]).toEqual(
+      Array.from({ length: 2 }, () => ({
+        outcome: 'ok',
+        entries: [entry('guides', 'handbook/a')],
+        nextCursor: `sealed:${place}:raw`,
+      })),
+    )
+    expect(asked).toEqual([undefined, 'raw'])
+    await expect(list({ collection: 'guides', cursor: 'raw' })).rejects.toThrow(
+      'The cursor is not valid for this listing.',
+    )
+    await expect(list({ collection: 'guides' }, { ...context, sealer: undefined })).rejects.toThrow(
+      'This Hollware cannot seal a cursor: it has no HOLLWARE_SECRET of 32 characters or more.',
+    )
+    expect(asked).toEqual([undefined, 'raw'])
+  })
+})

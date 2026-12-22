@@ -3,10 +3,11 @@ import { runInDurableObject } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vitest'
 
-import type { OperationStamp } from '../../src/ports.ts'
+import type { ListQuery, OperationStamp } from '../../src/ports.ts'
 import type { SiteStore } from '../../src/site/object.ts'
 import { migrateSite } from '../../src/site/migrate.ts'
 import { remoteSiteStore } from '../../src/site/remote.ts'
+import { Transient } from '../../src/ports.ts'
 
 const T = '2026-12-10T10:00:00.000Z'
 const LATER = '2026-12-11T10:00:00.000Z'
@@ -183,6 +184,31 @@ it('hands a refusal of its store to the caller as the HollwareError it was', asy
     message: 'The cursor is not valid for this listing.',
     fix: 'Pass the nextCursor of the previous answer unchanged, to the same operation, or leave cursor out to start from the first page.',
   })
+})
+
+it('hands a refusal that passes to the caller as one to retry, and any other as not', async () => {
+  await inD1('object-filling', '{"collections":{}}')
+  const store = remoteSiteStore(env.SITES)
+
+  const asked = (query: Partial<ListQuery>) =>
+    store
+      .listEntries('object-filling', {
+        collection: 'products',
+        view: 'published',
+        limit: 10,
+        ...query,
+      })
+      .catch((error: unknown) => [error instanceof Transient, Object(error).message])
+
+  const refused = [
+    await asked({ orderBy: { field: 'price', column: 'number', ascending: true } }),
+    await asked({ cursor: 'not-a-cursor' }),
+  ]
+
+  expect(refused).toEqual([
+    [true, 'The index of "price" in "products" is still being filled.'],
+    [false, 'The cursor is not valid for this listing.'],
+  ])
 })
 
 it('fences a grant at the time of its site store as the change commits, whatever time the caller sends, and keeps the time of the operation', async () => {

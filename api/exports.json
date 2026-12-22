@@ -934,6 +934,7 @@
       "Structure": "type",
       "StructureActor": "type",
       "StructureStore": "type",
+      "Transient": "value",
       "TranslationSource": "type",
       "TranslationState": "type",
       "TreeNode": "type",

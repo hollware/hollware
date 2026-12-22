@@ -25,7 +25,7 @@ import {
   parseUserId,
   revokeToken,
   sitesAndOwnerQuery,
-  sitesQuery,
+  tokenSitesQuery,
 } from '../sql.ts'
 import { deliverToken, tokenFileOf } from '../token-output.ts'
 
@@ -330,9 +330,15 @@ async function listTokenRows(argv: readonly string[], io: Io): Promise<number> {
   const target = chooseTarget(values)
   const database = resolveDatabase(io.cwd, values.database)
 
-  const [siteRows = []] = await query(io.wrangler, database, target, sitesQuery())
+  const [siteRows = [], columns = []] = await query(
+    io.wrangler,
+    database,
+    target,
+    tokenSitesQuery(),
+  )
   const site = chooseSite(siteRows, siteFlag)
-  const [rows = []] = await query(io.wrangler, database, target, listTokens(site))
+  const bounded = columns[0]?.bounded === 1
+  const [rows = []] = await query(io.wrangler, database, target, listTokens(site, bounded))
   if (rows.length === 0) {
     io.out(`The site "${site}" has no tokens.`)
     return 0
@@ -349,10 +355,15 @@ async function listTokenRows(argv: readonly string[], io: Io): Promise<number> {
         text(row.expires_at, 'never'),
         text(row.last_used_at, 'never'),
         scopesOf(row.scopes),
-        storedBounds(row.bounds),
+        bounded ? storedBounds(row.bounds) : '—',
       ]),
     ),
   )
+  if (!bounded) {
+    io.err(
+      `This database has no bounds of tokens yet. Run "hollware migrate --${target}" to apply the migrations of this release.`,
+    )
+  }
   return 0
 }
 

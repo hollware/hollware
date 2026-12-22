@@ -318,8 +318,12 @@ export function revokeInvitation(id: string, site: string, now: string): string 
   return `UPDATE invitations SET revoked_at = ${quote(now)}, updated_at = ${quote(now)} WHERE id = ${quote(id)} AND site_id = ${quote(site)} AND used_at IS NULL AND revoked_at IS NULL RETURNING id;`
 }
 
-export function listTokens(site: string): string {
-  return `SELECT tokens.id AS id, tokens.label AS label, tokens.scopes AS scopes, tokens.expires_at AS expires_at, tokens.revoked_at AS revoked_at, tokens.last_used_at AS last_used_at, tokens.created_at AS created_at, tokens.bounds AS bounds, users.name AS user_name, users.kind AS user_kind FROM tokens JOIN users ON users.id = tokens.user_id WHERE tokens.site_id = ${quote(site)} ORDER BY tokens.created_at, tokens.id;`
+export function tokenSitesQuery(): string {
+  return `${sitesQuery()} SELECT count(*) AS bounded FROM pragma_table_info('tokens') WHERE name = 'bounds';`
+}
+
+export function listTokens(site: string, bounded: boolean): string {
+  return `SELECT tokens.id AS id, tokens.label AS label, tokens.scopes AS scopes, tokens.expires_at AS expires_at, tokens.revoked_at AS revoked_at, tokens.last_used_at AS last_used_at, tokens.created_at AS created_at, ${bounded ? 'tokens.bounds' : 'NULL'} AS bounds, users.name AS user_name, users.kind AS user_kind FROM tokens JOIN users ON users.id = tokens.user_id WHERE tokens.site_id = ${quote(site)} ORDER BY tokens.created_at, tokens.id;`
 }
 
 export function agentMemberQuery(site: string, userId: string): string {

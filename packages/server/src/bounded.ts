@@ -47,6 +47,20 @@ export function scrub(bounds: TokenBounds, value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, scrub(bounds, one)]))
 }
 
+const located = async (
+  store: ContentStore,
+  site: string,
+  id: string,
+  changeset: string | null,
+): Promise<StoredEntry[]> =>
+  (
+    await Promise.all([
+      changeset === null ? null : store.findEntryByIdIn(site, changeset, id),
+      store.findEntryById(site, id, 'head'),
+      store.findEntryById(site, id, 'published'),
+    ])
+  ).flatMap((one) => (one === null ? [] : [one.entry]))
+
 async function reaches(
   store: ContentStore,
   site: string,
@@ -54,13 +68,7 @@ async function reaches(
   id: string,
   changeset: string | null,
 ): Promise<StoredEntry | null> {
-  const found = (
-    await Promise.all([
-      changeset === null ? null : store.findEntryByIdIn(site, changeset, id),
-      store.findEntryById(site, id, 'head'),
-      store.findEntryById(site, id, 'published'),
-    ])
-  ).flatMap((one) => (one === null ? [] : [one.entry]))
+  const found = await located(store, site, id, changeset)
   return found.every((one) => placeIn(bounds, one)) ? (found[0] ?? null) : null
 }
 
@@ -251,11 +259,8 @@ export async function admit(
       const entry = found.startsWith('rev_')
         ? (await given.store.findRevision(site, found))?.entryId
         : found
-      if (
-        entry === undefined ||
-        (await reaches(given.store, site, bounds, entry, changeset)) === null
-      )
-        return true
+      const all = entry === undefined ? [] : await located(given.store, site, entry, changeset)
+      if (!all.every((one) => placeIn(bounds, one))) return true
     }
     return targets.some(
       (target) =>
@@ -371,7 +376,13 @@ export async function admit(
     if (holder === null || !placeIn(bounds, holder.entry)) refuse()
   }
   const { ancestors: _ancestors, alternates: _alternates, ...answer } = Object(scrub(bounds, raw))
-  if (await foreign(answer)) refuse()
+  const shown = told(name, answer, context, bounds)
+  if (await foreign(shown)) refuse()
+  return shown
+}
+
+function told(name: string, given: object, context: OperationContext, bounds: TokenBounds): object {
+  const answer = Object(given)
   if (name === 'get_entry' && answer.entry !== undefined) {
     const rules = context.site.collections.get(answer.entry.collection)?.contracts ?? []
     const kept = (one: Violation) =>
@@ -401,17 +412,29 @@ export async function admit(
     }
   }
   if (name !== 'describe_site') return answer
-  const { layouts: _layouts, ...described } = answer.site
+  const { key, locales, defaultLocale, styleGuide, contracts, collections } = answer.site
   return {
     ...answer,
     site: {
-      ...described,
-      collections: described.collections.filter((one: { name: string }) =>
-        collectionIn(bounds, one.name),
+      key,
+      locales,
+      defaultLocale,
+      url: null,
+      styleGuide,
+      contracts,
+      collections: collections.flatMap((one: { name: string }) =>
+        collectionIn(bounds, one.name) ? [{ ...one, routes: {} }] : [],
       ),
     },
   }
 }
+
+export const unsealable = (): HollwareError =>
+  new HollwareError(
+    'unavailable',
+    'This Hollware cannot seal a cursor: it has no HOLLWARE_SECRET of 32 characters or more.',
+    'Set the Worker secret HOLLWARE_SECRET (`hollware deploy` makes one), then ask again.',
+  )
 
 async function listed(
   name: string,
@@ -421,20 +444,33 @@ async function listed(
   { sealer, principal }: OperationContext,
 ): Promise<unknown> {
   if (name !== 'list_entries' || bounds.paths === null) return call(input)
+  if (sealer === undefined) throw unsealable()
   const place = `list_entries ${String(Reflect.get(principal, 'tokenId'))}`
   const cursor: unknown = Reflect.get(input, 'cursor')
   const entries: unknown[] = []
-  let asked =
-    typeof cursor === 'string' && cursor.startsWith('v2.')
-      ? { ...input, cursor: (await sealer?.unseal(cursor, place)) ?? cursor }
-      : input
+  let asked = input
+  if (typeof cursor === 'string') {
+    const opened = await sealer.unseal(cursor, place)
+    if (opened === null)
+      throw new HollwareError(
+        'invalid_input',
+        'The cursor is not valid for this listing.',
+        'Pass the nextCursor of the previous answer unchanged, to the same operation, or leave cursor out to start from the first page.',
+      )
+    asked = { ...input, cursor: opened }
+  }
   let answer = Object()
   for (let page = 0; page < 10; page += 1) {
     answer = Object(await call(asked))
     const all: unknown[] = answer.entries
     entries.push(...all.filter((one) => !away(bounds, one)))
-    if (answer.nextCursor === null || !away(bounds, all.at(-1))) return { ...answer, entries }
+    if (answer.nextCursor === null || !away(bounds, all.at(-1))) break
     asked = { ...input, cursor: answer.nextCursor }
   }
-  return { ...answer, entries, nextCursor: await sealer?.seal(answer.nextCursor, place) }
+  const next: unknown = answer.nextCursor
+  return {
+    ...answer,
+    entries,
+    nextCursor: typeof next === 'string' ? await sealer.seal(next, place) : null,
+  }
 }

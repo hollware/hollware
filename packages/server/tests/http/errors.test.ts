@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import { installErrorHandling } from '../../src/http/errors.ts'
 import type { GatewayEnv, GatewayLogEntry } from '../../src/http/types.ts'
+import { Transient } from '../../src/ports.ts'
 
 const HEADERS = { 'cache-control': 'no-store', 'content-type': 'application/json' }
 
@@ -76,11 +77,23 @@ describe('a route that throws', () => {
 
       expect(await wire(response)).toEqual({
         status,
-        headers: code === 'unavailable' ? { ...HEADERS, 'retry-after': '60' } : HEADERS,
+        headers: HEADERS,
         body: { code, message: 'It refused.', fix: 'Do what the fix says.' },
       })
     },
   )
+
+  it('asks to retry in a minute only when the unavailable error passes', async () => {
+    const { app } = appThatThrows(new Transient('unavailable', 'It is busy.', 'Retry soon.'))
+
+    const response = await app.request('/boom')
+
+    expect(await wire(response)).toEqual({
+      status: 503,
+      headers: { ...HEADERS, 'retry-after': '60' },
+      body: { code: 'unavailable', message: 'It is busy.', fix: 'Retry soon.' },
+    })
+  })
 
   it.each([
     [
@@ -102,7 +115,11 @@ describe('a route that throws', () => {
     'answers a HollwareError %s at the token endpoint with %i and the matching body',
     async (code, status, headers, body) => {
       const { app } = appThatThrows(
-        new HollwareError(code, 'It refused.', 'Do what the fix says.'),
+        new (code === 'unavailable' ? Transient : HollwareError)(
+          code,
+          'It refused.',
+          'Do what the fix says.',
+        ),
         '/oauth/token',
       )
 

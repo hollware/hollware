@@ -1,4 +1,3 @@
-import { HollwareError } from '@hollware/core'
 import { and, eq, isNotNull, sql, type AnyColumn, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
 
@@ -14,6 +13,7 @@ import type { Db } from './d1.ts'
 import { fieldIndex, indexedFields } from './field-index-schema.ts'
 import { listEntriesQuery, pageOf } from './reads.ts'
 import { entries, revisions } from './site-schema.ts'
+import { Transient } from '../ports.ts'
 
 const OPERATORS = { eq: '=', ne: '<>', lt: '<', lte: '<=', gt: '>', gte: '>=' } as const
 
@@ -96,7 +96,7 @@ async function requireReady(
     )
   const filling = fields.filter((field) => !ready.some((row) => row.field === field))
   if (filling.length > 0) {
-    throw new HollwareError(
+    throw new Transient(
       'unavailable',
       `The index of ${filling.map((field) => `"${field}"`).join(', ')} in "${collection}" is still being filled.`,
       'Try again in a few minutes: the cron fills the index of a field after it is declared indexed.',
