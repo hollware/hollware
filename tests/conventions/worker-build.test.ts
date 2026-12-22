@@ -28,8 +28,16 @@ const check = (input: { playground: TextFile; starter: TextFile; conformance?: T
 
 const IMPORT = "import { lazyChunks, previewChunks, readChunks } from 'hollware/vite'\n"
 
+const ROOTED: Readonly<Record<string, string>> = {
+  p: "lazyChunks({ root: fileURLToPath(new URL('../..', import.meta.url)) })",
+  s: 'lazyChunks({ root: import.meta.dirname })',
+}
+
 const config = (path: string, build: string, resolve = RESOLVE, imports = IMPORT) =>
-  file(path, `${imports}export default defineConfig({\n${resolve}  build: {\n${build}\n  },\n})\n`)
+  file(
+    path,
+    `${imports}export default defineConfig({\n${resolve}  build: {\n${build.replace('lazyChunks()', ROOTED[path.charAt(0)] ?? 'lazyChunks()')}\n  },\n})\n`,
+  )
 
 const STARTUP = String.raw`    minify: true,
     rolldownOptions: {
@@ -164,7 +172,6 @@ describe('worker build', () => {
         STARTUP.replace('codeSplitting: {', 'codeSplitting: false && {'),
         STARTUP.replace(groups, 'groups,'),
         STARTUP.replace("tags: ['$initial']", "tags: ['$initial', ...more]"),
-        STARTUP.replace('lazyChunks()', 'lazyChunks({ mergeBytes: 0 })'),
       ]) {
         expect(
           check({
@@ -179,6 +186,40 @@ describe('worker build', () => {
       }
     })
 
+    it('reports a lazy group given no root, another root or other options, in either project', () => {
+      const rooted = (path: string, call: string) =>
+        file(path, config(path, STARTUP).text.replace(ROOTED[path.charAt(0)] ?? '', call))
+      for (const call of [
+        'lazyChunks()',
+        'lazyChunks({ root: import.meta.dirname })',
+        "lazyChunks({ root: fileURLToPath(new URL('../..', import.meta.url)), mergeBytes: 0 })",
+      ]) {
+        expect(
+          check({
+            playground: rooted('p/vite.config.ts', call),
+            starter: config('s/vite.config.ts', STARTUP),
+          })
+            .map(({ rule, file }) => [rule, file])
+            .filter(([rule]) => rule === 'worker-build/lazy-chunks-root'),
+        ).toEqual([['worker-build/lazy-chunks-root', 'p/vite.config.ts']])
+      }
+      for (const call of [
+        'lazyChunks()',
+        "lazyChunks({ root: fileURLToPath(new URL('../..', import.meta.url)) })",
+        'lazyChunks({ root: import.meta.dirname, mergeBytes: 0 })',
+      ]) {
+        expect(
+          check({
+            playground: config('p/vite.config.ts', STARTUP),
+            starter: rooted('s/vite.config.ts', call),
+          }).map(({ rule, file }) => [rule, file]),
+        ).toEqual([
+          ['worker-build/lazy-chunks-root', 's/vite.config.ts'],
+          ...(call === 'lazyChunks()' ? [] : [['worker-build/as-measured', 's/vite.config.ts']]),
+        ])
+      }
+    })
+
     it('reads the build of a config written as a function of the command', () => {
       const build = config('p/vite.config.ts', STARTUP).text
       expect(
@@ -186,8 +227,8 @@ describe('worker build', () => {
           playground: file('p/vite.config.ts', build),
           starter: file(
             's/vite.config.ts',
-            build
-              .replace('defineConfig({', 'defineConfig(({ command }) => ({')
+            config('s/vite.config.ts', STARTUP)
+              .text.replace('defineConfig({', 'defineConfig(({ command }) => ({')
               .replace('})\n', '}))\n'),
           ),
         }),

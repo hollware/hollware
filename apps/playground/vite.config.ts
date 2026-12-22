@@ -25,7 +25,7 @@ export default defineConfig({
             { name: 'startup', tags: ['$initial'] },
             readChunks(),
             previewChunks(),
-            lazyChunks(),
+            lazyChunks({ root: fileURLToPath(new URL('../..', import.meta.url)) }),
           ],
         },
       },

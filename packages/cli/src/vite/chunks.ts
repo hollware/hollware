@@ -17,6 +17,7 @@ export interface ChunkGraph {
 export type ModuleTest = (id: string) => boolean
 
 export interface LazyChunksOptions {
+  readonly root: string
   readonly mergeBytes: number
   readonly earlier: readonly ModuleTest[]
 }
@@ -30,19 +31,17 @@ interface Group {
 const EXTERNAL_ID = /^[a-z][\d+.a-z-]+:/i
 
 function discover(
-  start: readonly string[],
+  start: string,
   graph: ChunkGraph,
-  missing: Set<string>,
-  planned: ReadonlyMap<string, string | null>,
-): Map<string, ChunkModule> | null {
+  plan: Map<string, string | null>,
+): Map<string, ChunkModule> {
   const modules = new Map<string, ChunkModule>()
-  const pending = [...start]
+  const pending = [start]
   for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
-    if (modules.has(id) || missing.has(id)) continue
-    if (planned.has(id)) return null
+    if (modules.has(id) || plan.has(id)) continue
     const info = graph.getModuleInfo(id)
     if (info === null || (info.code === null && EXTERNAL_ID.test(id))) {
-      missing.add(id)
+      plan.set(id, null)
       continue
     }
     modules.set(id, info)
@@ -92,11 +91,16 @@ function similarity(a: ReadonlySet<number>, b: ReadonlySet<number>): number {
   return shared / (a.size + b.size - shared)
 }
 
+const byCodeUnits = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
+
 function planComponent(
   modules: ReadonlyMap<string, ChunkModule>,
+  keys: ReadonlyMap<string, string>,
   options: LazyChunksOptions,
 ): readonly (readonly string[])[] {
-  const ids = [...modules.keys()].sort()
+  const ids = [...modules.keys()].sort(
+    (a, b) => byCodeUnits(keys.get(a) ?? a, keys.get(b) ?? b) || byCodeUnits(a, b),
+  )
   const captured = staticClosure(
     ids.filter((id) => modules.get(id)?.isEntry === true),
     modules,
@@ -188,65 +192,43 @@ function planComponent(
   return [...live].sort((a, b) => a - b).map((index) => groups[index]?.members ?? [])
 }
 
-const ABSOLUTE = /^(?:\/|[a-z]:\/)/i
+const NODE_MODULES = '/node_modules/'
 
-function normalised(id: string): string {
-  return id.split('\\').join('/')
+function normalised(path: string): string {
+  const slashed = path.split('\\').join('/')
+  return /^[a-z]:\//.test(slashed)
+    ? `${slashed.charAt(0).toUpperCase()}${slashed.slice(1)}`
+    : slashed
 }
 
-function commonDirectory(ids: readonly string[]): string {
-  const absolute = ids
-    .map((id) => normalised(id).replace(/^\0/, ''))
-    .filter((id) => ABSOLUTE.test(id))
-  const [first] = absolute
-  if (first === undefined) return ''
-  let length = first.length
-  for (const id of absolute) {
-    let at = 0
-    while (at < length && id[at] === first[at]) at += 1
-    length = at
-  }
-  return first.slice(0, first.lastIndexOf('/', length - 1) + 1)
+export function stableKey(id: string, root: string): string {
+  const virtual = id.startsWith('\0') ? '\0' : ''
+  const path = normalised(id.slice(virtual.length))
+  const packaged = path.lastIndexOf(NODE_MODULES)
+  if (packaged !== -1) return `${virtual}node_modules/${path.slice(packaged + NODE_MODULES.length)}`
+  const base = `${normalised(root).replace(/\/+$/, '')}/`
+  return `${virtual}${path.startsWith(base) ? path.slice(base.length) : path}`
 }
 
-function chunkNames(chunks: readonly (readonly string[])[], ids: readonly string[]): string[] {
-  const directory = commonDirectory(ids)
-  const width = String(Math.max(0, chunks.length - 1)).length
-  const taken = new Set<string>()
-  return chunks.map(([first = ''], index) => {
-    const key = normalised(first)
-    const relative = directory.length > 1 ? key.split(directory).join('') : key
-    const place = String(index).padStart(width, '0')
-    let name = ''
-    for (let attempt = 0; name === '' || taken.has(name); attempt += 1) {
-      const input = attempt === 0 ? relative : `${relative}\0${attempt}`
-      name = `lazy-${place}-${createHash('sha256').update(input).digest('hex').slice(0, 16)}`
-    }
-    taken.add(name)
-    return name
-  })
-}
-
-function nameChunks(
-  modules: ReadonlyMap<string, ChunkModule>,
-  options: LazyChunksOptions,
-): Map<string, string> {
-  const chunks = planComponent(modules, options)
-  const names = chunkNames(chunks, [...modules.keys()])
-  const named = new Map<string, string>()
-  for (const [index, members] of chunks.entries()) {
-    for (const id of members) named.set(id, names[index] ?? '')
-  }
-  return named
-}
-
-export function planLazyChunks(
-  start: readonly string[],
+function planInto(
+  plan: Map<string, string | null>,
+  start: string,
   graph: ChunkGraph,
   options: LazyChunksOptions,
-): Map<string, string> {
-  const modules = discover(start, graph, new Set(), new Map()) ?? new Map<string, ChunkModule>()
-  return nameChunks(modules, options)
+): void {
+  const modules = discover(start, graph, plan)
+  const keys = new Map([...modules.keys()].map((id) => [id, stableKey(id, options.root)]))
+  const chunks = planComponent(modules, keys, options)
+  const digest = createHash('sha256')
+    .update([...keys.values()].sort(byCodeUnits).join('\n'))
+    .digest('hex')
+    .slice(0, 16)
+  const width = String(Math.max(0, chunks.length - 1)).length
+  for (const id of modules.keys()) plan.set(id, null)
+  for (const [index, members] of chunks.entries()) {
+    const name = `lazy-${String(index).padStart(width, '0')}-${digest}`
+    for (const id of members) plan.set(id, name)
+  }
 }
 
 export interface LazyChunksGroup {
@@ -254,75 +236,18 @@ export interface LazyChunksGroup {
   readonly test: (id: string) => boolean
 }
 
-interface Build {
-  readonly planned: Map<string, string | null>
-  readonly seen: Map<string, ChunkModule | null>
-  readonly missing: Set<string>
-  readonly named: Set<string>
-}
-
-const newBuild = (): Build => ({
-  planned: new Map(),
-  seen: new Map(),
-  missing: new Set(),
-  named: new Set(),
-})
-
-const sameIds = (a: readonly string[], b: readonly string[]): boolean =>
-  a.length === b.length && a.every((id, index) => b[index] === id)
-
-function unchanged(recorded: ChunkModule | null | undefined, current: ChunkModule | null): boolean {
-  if (recorded === undefined) return false
-  if (recorded === null || current === null) return recorded === current
-  return (
-    recorded.isEntry === current.isEntry &&
-    recorded.code?.length === current.code?.length &&
-    sameIds(recorded.importedIds, current.importedIds) &&
-    sameIds(recorded.dynamicallyImportedIds, current.dynamicallyImportedIds) &&
-    sameIds(recorded.importers, current.importers) &&
-    sameIds(recorded.dynamicImporters, current.dynamicImporters)
-  )
-}
-
-function lookup(id: string, graph: ChunkGraph): ChunkModule | null {
-  const info = graph.getModuleInfo(id)
-  return info === null || (info.code === null && EXTERNAL_ID.test(id)) ? null : info
-}
-
 export function lazyChunks(options: LazyChunksOptions): LazyChunksGroup {
-  const builds = new WeakMap<ChunkGraph, Build>()
+  const plans = new WeakMap<ChunkGraph, Map<string, string | null>>()
   return {
     test: () => true,
     name: (id, graph) => {
-      let build = builds.get(graph)
-      if (build !== undefined && !build.named.has(id) && build.seen.has(id)) {
-        const current = lookup(id, graph)
-        if (unchanged(build.seen.get(id), current)) {
-          build.named.add(id)
-          return build.planned.get(id) ?? null
-        }
-        build = undefined
+      let plan = plans.get(graph)
+      if (plan === undefined) {
+        plan = new Map()
+        plans.set(graph, plan)
       }
-      if (build === undefined || build.named.has(id)) {
-        build = newBuild()
-        builds.set(graph, build)
-      }
-      build.named.add(id)
-      let modules = discover([id], graph, build.missing, build.planned)
-      if (modules === null) {
-        build = newBuild()
-        build.named.add(id)
-        builds.set(graph, build)
-        modules = discover([id], graph, build.missing, build.planned) ?? new Map()
-      }
-      for (const [module, info] of modules) {
-        build.planned.set(module, null)
-        build.seen.set(module, info)
-      }
-      for (const missing of build.missing)
-        if (!build.seen.has(missing)) build.seen.set(missing, null)
-      for (const [member, name] of nameChunks(modules, options)) build.planned.set(member, name)
-      return build.planned.get(id) ?? null
+      planInto(plan, id, graph, options)
+      return plan.get(id) ?? null
     },
   }
 }

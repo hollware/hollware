@@ -34,8 +34,14 @@ const importsHollwareGroups = (config: TextFile): boolean => {
   )
 }
 
-const buildOf = (config: TextFile): unknown => {
-  const build = defaultConfigEntry(config.path, config.text, 'build', true)
+const LAZY_ROOTS = {
+  playground: "lazyChunks({ root: fileURLToPath(new URL('../..', import.meta.url)) })",
+  starter: 'lazyChunks({ root: import.meta.dirname })',
+} as const
+
+const buildOf = (config: TextFile, call: string): unknown => {
+  const text = config.text.replace(call, 'lazyChunks()')
+  const build = defaultConfigEntry(config.path, text, 'build', true)
   return build.ok ? build.value : undefined
 }
 
@@ -52,7 +58,7 @@ export function checkWorkerBuild(input: {
 }): Violation[] {
   const { playground, starter, conformance } = input
   const violations: Violation[] = []
-  const measured = buildOf(playground)
+  const measured = buildOf(playground, LAZY_ROOTS.playground)
   const groups = groupsOf(measured)
   if (!isDeepStrictEqual(groups?.[0], STARTUP_GROUP)) {
     violations.push({
@@ -72,6 +78,18 @@ export function checkWorkerBuild(input: {
         "After the startup group, take the reads with `readChunks()`, the candidate previews with `previewChunks()` and merge the remaining lazy chunks with `lazyChunks()`, all three of `import { lazyChunks, previewChunks, readChunks } from 'hollware/vite'`: the groups the playground measures are the ones a project builds with, and `lazyChunks()` merges up to 96 KiB and makes no two chunks import each other.",
     })
   }
+  for (const [config, call] of [
+    [playground, LAZY_ROOTS.playground],
+    [starter, LAZY_ROOTS.starter],
+  ] as const) {
+    if (config.text.includes('lazyChunks(') && !config.text.includes(call)) {
+      violations.push({
+        rule: 'worker-build/lazy-chunks-root',
+        file: config.path,
+        message: `Give the lazy group \`${call}\`: lazyChunks() keys each module by its path under that root, so the playground, whose sources sit in the packages of the workspace, takes the root of the workspace, and a project takes its own directory, and one commit names the same chunks from any checkout.`,
+      })
+    }
+  }
   if (
     stringAt(recordAt(recordAt(measured, 'rolldownOptions'), 'output'), 'chunkFileNames') !==
     CHUNK_NAMES
@@ -90,7 +108,7 @@ export function checkWorkerBuild(input: {
     })
   }
   if (
-    !isDeepStrictEqual(buildOf(starter), measured) ||
+    !isDeepStrictEqual(buildOf(starter, LAZY_ROOTS.starter), measured) ||
     resolveOf(starter) !== resolveOf(playground) ||
     importsHollwareGroups(starter) !== importsHollwareGroups(playground)
   ) {

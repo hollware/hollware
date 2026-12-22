@@ -503,34 +503,54 @@ describe('checkRebuild', () => {
     cycles,
   })
 
-  const rebuild = (label: string, asked: string[], measured: Measurement) => ({
+  const rebuild = (label: string, asked: string[][], measured: Measurement) => ({
     label,
     asked,
     sharedContext: false,
     measurement: measured,
   })
-  const lookups = (label: string, asked: number, modules: number, most: number) =>
-    `The ${label} of the playground through one vite.config asked rolldown ${asked} times about ${modules} modules, one of them ${most} times, through lazyChunks() of hollware/vite, which looks up each module of a build at most twice, once to plan it and once to check the plan when it is named: more makes a build quadratic in its modules, and none means the build never named a lazy module.`
+  const lookups = (label: string, asked: number, modules: number, contexts: number, most: number) =>
+    `The ${label} of the playground through one vite.config asked rolldown ${asked} times about ${modules} modules through ${contexts} context objects, about one module ${most} times through one of them, through lazyChunks() of hollware/vite, which looks up each module of a build once, when it plans the graph of the first module named, and answers the rest of the build from that plan: more makes a build quadratic in its modules, and none means the build never named a lazy module.`
 
-  it('passes builds through one config that look each module up once or twice and make the same lazy chunks', () => {
+  it('passes builds through one config that look each module up once a context object, each its own, and make the same lazy chunks', () => {
     expect(
       checkRebuild([
-        rebuild('build', ['a', 'b', 'c'], built(2)),
-        rebuild('watched build', ['c', 'a', 'b', 'a', 'c'], built(2)),
-        { ...rebuild('rebuild', ['b', 'b'], built(2)), sharedContext: true },
+        rebuild(
+          'build',
+          [
+            ['a', 'b', 'c'],
+            ['a', 'c'],
+          ],
+          built(2),
+        ),
+        rebuild('watched build', [['c', 'a', 'b']], built(2)),
+        rebuild('rebuild', [['b'], []], built(2)),
       ]),
     ).toEqual([])
   })
 
-  it('fails a build that looks a module up three times or none, has a cycle, or makes other lazy chunks than the first', () => {
+  it('fails a build that looks a module up twice through one context object or none at all, reuses a context object, has a cycle, or makes other lazy chunks than the first', () => {
     expect(
       checkRebuild([
-        rebuild('build', ['a', 'b', 'a', 'a'], built(2)),
-        rebuild('rebuild', [], built(3, [['x.js', 'y.js']])),
+        rebuild(
+          'build',
+          [
+            ['a', 'b'],
+            ['b', 'a', 'b'],
+          ],
+          built(2),
+        ),
+        { ...rebuild('watched build', [['a']], built(2)), sharedContext: true },
+        rebuild('rebuild', [[]], built(3, [['x.js', 'y.js']])),
       ]),
     ).toEqual([
-      { rule: 'rebuild-lookups', message: lookups('build', 4, 2, 3) },
-      { rule: 'rebuild-lookups', message: lookups('rebuild', 0, 0, 0) },
+      { rule: 'rebuild-lookups', message: lookups('build', 5, 2, 2, 2) },
+      {
+        rule: 'rebuild-context',
+        message:
+          'The watched build of the playground through one vite.config named its modules with a context object rolldown handed an earlier build: lazyChunks() of hollware/vite keeps one plan per context object, so it would answer this build from the plan of the earlier graph. Plan by another key than the context object before updating rolldown.',
+      },
+      { rule: 'rebuild-lookups', message: lookups('rebuild', 0, 0, 1, 0) },
       {
         rule: 'rebuild-cycle',
         message:
@@ -539,7 +559,7 @@ describe('checkRebuild', () => {
       {
         rule: 'rebuild-chunks',
         message:
-          'Builds of the playground through one vite.config made 2, 3 lazy chunks of one graph: lazyChunks() of hollware/vite carried a plan from one build into the next.',
+          'Builds of the playground through one vite.config made 2, 2, 3 lazy chunks of one graph: lazyChunks() of hollware/vite carried a plan from one build into the next.',
       },
     ])
   })

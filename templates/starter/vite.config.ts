@@ -41,7 +41,7 @@ export default defineConfig(({ command }) => ({
             { name: 'startup', tags: ['$initial'] },
             readChunks(),
             previewChunks(),
-            lazyChunks(),
+            lazyChunks({ root: import.meta.dirname }),
           ],
         },
       },

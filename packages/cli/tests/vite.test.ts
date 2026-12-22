@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vite-plus/test'
 import {
   lazyChunks,
-  planLazyChunks,
+  stableKey,
   type ChunkGraph,
   type ChunkModule,
+  type LazyChunksOptions,
 } from '../src/vite/chunks.ts'
 import { lazyChunks as workerLazyChunks, previewChunks, readChunks } from '../src/vite.ts'
 
@@ -30,6 +31,20 @@ function graphOf(specs: Readonly<Record<string, Spec>>): ChunkGraph {
     })
   }
   return { getModuleInfo: (id) => modules.get(id) ?? null }
+}
+
+function planLazyChunks(
+  ids: readonly string[],
+  graph: ChunkGraph,
+  options: LazyChunksOptions,
+): Map<string, string> {
+  const group = lazyChunks(options)
+  const named = new Map<string, string>()
+  for (const id of ids) {
+    const name = group.name(id, graph)
+    if (name !== null) named.set(id, name)
+  }
+  return named
 }
 
 function freshEachCall(graph: ChunkGraph, asked: string[] = []): () => ChunkGraph {
@@ -79,26 +94,28 @@ const SITE: Record<string, Spec> = {
 }
 
 const NAME: Readonly<Record<string, string>> = {
-  a: 'lazy-0-ca978112ca1bbdca',
-  b: 'lazy-0-3e23e8160039594a',
-  c: 'lazy-2-2e7d2c03a9507ae2',
-  q: 'lazy-0-8e35c2cd3bf6641b',
-  s: 'lazy-0-043a718774c572bd',
-  'q then s': 'lazy-1-043a718774c572bd',
-  n: 'lazy-0-1b16b1df538ba12d',
-  big: 'lazy-1-2a21fe6d592a19b7',
-  only: 'lazy-1-f905b19542ed08c9',
-  shared: 'lazy-0-a4d26868017c0ccf',
-  boot: 'lazy-1-4509beb0ab401d71',
-  x: 'lazy-1-8d069a19565f7f29',
-  proxy: 'lazy-0-a822deccfe671739',
-  virtual: 'lazy-0-3dd27627ce1bd41f',
-  '/m/000.ts': 'lazy-000-4657c3371fd6db30',
-  '/m/150.ts': 'lazy-150-6af6e3f5180996a3',
-  '/m/299.ts': 'lazy-299-036a8297b47510c9',
+  a: 'lazy-0-569aef8084bed10e',
+  b: 'lazy-0-291efd24af726b5c',
+  wide: 'lazy-0-fc8b33eab8ab01ed',
+  big: 'lazy-1-fc8b33eab8ab01ed',
+  c: 'lazy-2-fc8b33eab8ab01ed',
+  '/repo/a/x.ts': 'lazy-0-db67141625c0ea07',
+  '/repo/b/x.ts': 'lazy-0-fc2eb4d3a2129ced',
+  'under a': 'lazy-1-3e7e6452611f6145',
+  'under b': 'lazy-0-3e7e6452611f6145',
+  'under p': 'lazy-2-3e7e6452611f6145',
+  '/m/000.ts': 'lazy-000-b2dc9308fd279584',
+  '/m/150.ts': 'lazy-150-b2dc9308fd279584',
+  '/m/299.ts': 'lazy-299-b2dc9308fd279584',
+  s: 'lazy-0-e48abc9d838d531b',
+  n: 'lazy-0-9759aa4f5ee627d8',
+  hollow: 'lazy-0-d8736c9d6387d3b7',
+  only: 'lazy-1-d8736c9d6387d3b7',
+  shared: 'lazy-0-9071c7399b1c8dec',
 }
 
-const options = (mergeBytes: number) => ({
+const options = (mergeBytes: number, root = '/repo') => ({
+  root,
   mergeBytes,
   earlier: [(id: string) => id.endsWith('/search.ts')],
 })
@@ -127,6 +144,7 @@ describe('planLazyChunks', () => {
       common: {},
     }
     const names = planLazyChunks(Object.keys(apart), graphOf(apart), {
+      root: '/repo',
       mergeBytes: 1_000,
       earlier: [],
     })
@@ -141,6 +159,7 @@ describe('planLazyChunks', () => {
       r: {},
     }
     const names = planLazyChunks(Object.keys(chain), graphOf(chain), {
+      root: '/repo',
       mergeBytes: 1_000,
       earlier: [],
     })
@@ -168,13 +187,51 @@ describe('planLazyChunks', () => {
           lazy: later.filter(() => next(7) === 0),
         }
       }
-      const names = planLazyChunks(ids, graphOf(specs), { mergeBytes: 2_000, earlier: [] })
-      const unmerged = planLazyChunks(ids, graphOf(specs), { mergeBytes: 0, earlier: [] })
+      const names = planLazyChunks(ids, graphOf(specs), {
+        root: '/repo',
+        mergeBytes: 2_000,
+        earlier: [],
+      })
+      const unmerged = planLazyChunks(ids, graphOf(specs), {
+        root: '/repo',
+        mergeBytes: 0,
+        earlier: [],
+      })
       expect([...names.keys()].sort()).toEqual([...unmerged.keys()].sort())
       expect(chunkCycle(specs, names)).toBe(false)
       if (new Set(names.values()).size < new Set(unmerged.values()).size) merged += 1
     }
     expect(merged).toBe(272)
+  })
+})
+
+describe('stableKey', () => {
+  it('keys a module by its path under the root, after its last node_modules, or as it is, keeping a NUL and a query', () => {
+    expect(
+      [
+        ['/repo/packages/server/src/a.ts', '/repo'],
+        ['/repo/packages/server/src/a.ts', '/repo/'],
+        ['C:\\repo\\src\\a.ts?raw', 'c:\\repo'],
+        ['\0/repo/src/a.ts?proxy', '/repo'],
+        ['/repo/node_modules/.pnpm/y@1.0.0/node_modules/y/index.js', '/repo'],
+        ['/Users/me/Library/pnpm/store/v10/links/y/1.0.0/h/node_modules/y/index.js', '/repo'],
+        ['D:\\store\\node_modules\\@s\\y\\dist\\x.mjs?v=1', '/repo'],
+        ['/opt/shared/x.ts', '/repo'],
+        ['/repository/x.ts', '/repo'],
+        ['virtual:hollware', '/repo'],
+      ].map(([id = '', root = '']) => stableKey(id, root)),
+    ).toEqual([
+      'packages/server/src/a.ts',
+      'packages/server/src/a.ts',
+      'src/a.ts?raw',
+      '\0src/a.ts?proxy',
+      'node_modules/y/index.js',
+      'node_modules/y/index.js',
+      'node_modules/@s/y/dist/x.mjs?v=1',
+      '/opt/shared/x.ts',
+      '/repository/x.ts',
+      'virtual:hollware',
+    ])
   })
 })
 
@@ -205,12 +262,24 @@ describe('lazyChunks', () => {
   }
   const ids = Object.keys(WIDE)
 
-  it('names the same chunks whether rolldown tests every module before naming or interleaves the two, in any order', () => {
+  it('gives every module the same name whatever order rolldown names or tests them in', () => {
     const graph = graphOf(WIDE)
     const batched = plan((group) => {
       for (const id of ids) expect(group.test(id)).toBe(true)
       return ids.map((id) => group.name(id, graph))
     })
+    expect(batched).toEqual([
+      null,
+      null,
+      NAME.wide,
+      NAME.wide,
+      NAME.c,
+      NAME.c,
+      NAME.big,
+      NAME.wide,
+      null,
+      null,
+    ])
     expect(sameChunks(ids, batched)).toEqual([['a', 'b', 'shared'], ['big'], ['c', 'own']])
     const interleaved = plan((group) =>
       ids.map((id) => {
@@ -219,10 +288,13 @@ describe('lazyChunks', () => {
       }),
     )
     expect(interleaved).toEqual(batched)
-    const reversed = plan((group) => [...ids].reverse().map((id) => group.name(id, graph)))
-    expect(sameChunks([...ids].reverse(), reversed)).toEqual(sameChunks(ids, batched))
-    const untested = plan((group) => ids.map((id) => group.name(id, graph)))
-    expect(untested).toEqual(batched)
+    for (const order of [[...ids].reverse(), ['own', 'shared', 'main', 'big', 'c', 'a', 'b']]) {
+      const named = plan((group) => order.map((id) => group.name(id, graph)))
+      const byId = new Map(order.map((id, index) => [id, named[index]]))
+      expect(ids.filter((id) => byId.has(id)).map((id) => byId.get(id))).toEqual(
+        batched.filter((_, index) => byId.has(ids[index] ?? '')),
+      )
+    }
   })
 
   it('breaks a tie between chunks the same way whichever module rolldown names first', () => {
@@ -251,49 +323,74 @@ describe('lazyChunks', () => {
       b: {},
     }
     const graph = graphOf(two)
-    const group = lazyChunks(options(1_000))
-    expect(['a', 'b', 'main', 'other'].map((id) => group.name(id, graph))).toEqual([
-      NAME.a,
-      NAME.b,
-      null,
-      null,
-    ])
-  })
-
-  it('names the same chunks when rolldown hands it another context object on each call', () => {
-    const graph = graphOf(WIDE)
-    const shared = plan((group) => ids.map((id) => group.name(id, graph)))
-    const context = freshEachCall(graph)
-    expect(plan((group) => ids.map((id) => group.name(id, context())))).toEqual(shared)
-    expect(shared).toEqual([
-      null,
-      null,
-      NAME.a,
-      NAME.a,
-      NAME.c,
-      NAME.c,
-      NAME.big,
-      NAME.a,
-      null,
-      null,
-    ])
-  })
-
-  it('gives two graphs that do not reach each other distinct names, whatever the context objects', () => {
-    const two: Record<string, Spec> = {
-      main: { entry: true, lazy: ['a'] },
-      a: { bytes: 5_000 },
-      other: { entry: true, lazy: ['b'] },
-      b: { bytes: 5_000 },
+    for (const order of [
+      ['a', 'b', 'main', 'other'],
+      ['other', 'b', 'main', 'a'],
+    ]) {
+      const group = lazyChunks(options(1_000))
+      const names = new Map(order.map((id) => [id, group.name(id, graph)]))
+      expect(['a', 'b', 'main', 'other'].map((id) => names.get(id))).toEqual([
+        NAME.a,
+        NAME.b,
+        null,
+        null,
+      ])
     }
-    const context = freshEachCall(graphOf(two))
-    const group = lazyChunks(options(1_000))
-    expect(['b', 'a', 'b', 'a'].map((id) => group.name(id, context()))).toEqual([
-      NAME.b,
-      NAME.a,
-      NAME.b,
-      NAME.a,
+  })
+
+  it('gives two graphs that do not reach each other distinct names, even with the same layout under the root', () => {
+    const twins: Record<string, Spec> = {
+      '/repo/a/main.ts': { entry: true, lazy: ['/repo/a/x.ts'] },
+      '/repo/a/x.ts': { bytes: 5_000 },
+      '/repo/b/main.ts': { entry: true, lazy: ['/repo/b/x.ts'] },
+      '/repo/b/x.ts': { bytes: 5_000 },
+    }
+    const graph = graphOf(twins)
+    for (const order of [
+      ['/repo/a/x.ts', '/repo/b/x.ts'],
+      ['/repo/b/x.ts', '/repo/a/x.ts'],
+    ]) {
+      const group = lazyChunks(options(0))
+      const names = new Map(order.map((id) => [id, group.name(id, graph)]))
+      expect([names.get('/repo/a/x.ts'), names.get('/repo/b/x.ts')]).toEqual([
+        NAME['/repo/a/x.ts'],
+        NAME['/repo/b/x.ts'],
+      ])
+    }
+  })
+
+  it('names the chunks of a graph alike from any checkout, whatever sits outside it', () => {
+    const under = (root: string, store: string): Record<string, Spec> => ({
+      [`${root}src/main.ts`]: {
+        entry: true,
+        lazy: [`${root}src/a.ts`, `\0${root}ops/b.ts?proxy`, `${store}node_modules/p/lazy.js`],
+      },
+      [`${root}src/a.ts`]: { imports: [`${store}node_modules/y/index.js`, '/opt/shared/z.ts'] },
+      [`${store}node_modules/y/index.js`]: {},
+      '/opt/shared/z.ts': {},
+      [`\0${root}ops/b.ts?proxy`]: {},
+      [`${store}node_modules/p/lazy.js`]: {},
+    })
+    const plans = [
+      ['/home/runner/work/hollware/', '/home/runner/work/hollware/node_modules/.pnpm/y@1.0.0/'],
+      ['/Users/me/.t3/worktrees/hollware/t3-1/', '/Users/me/Library/pnpm/store/v10/links/y/1/h/'],
+      ['C:\\a\\', 'D:\\pnpm\\store\\v10\\links\\y\\1\\h\\'],
+    ].map(([root = '', store = '']) => {
+      const specs = under(root, store)
+      const group = lazyChunks(options(0, root))
+      const graph = graphOf(specs)
+      return Object.keys(specs).map((id) => group.name(id, graph))
+    })
+    const [first] = plans
+    expect(first).toEqual([
+      null,
+      NAME['under a'],
+      NAME['under a'],
+      NAME['under a'],
+      NAME['under b'],
+      NAME['under p'],
     ])
+    expect(plans).toEqual([first, first, first])
   })
 
   const CHAIN: Record<string, Spec> = { 'cloudflare:workers': { external: true } }
@@ -305,39 +402,37 @@ describe('lazyChunks', () => {
   }
   CHAIN.main = { entry: true, lazy: links }
 
-  it('asks rolldown about each module at most twice in a build that names each module once', () => {
+  it('asks rolldown about each module once in a build, and answers the rest of the build from its plan', () => {
     const asked: string[] = []
     const build = freshEachCall(graphOf(CHAIN), asked)()
     const group = lazyChunks(options(0))
-    const names = [...links, 'main', 'cloudflare:workers'].map((id) => group.name(id, build))
-    const times = new Map<string, number>()
-    for (const id of asked) times.set(id, (times.get(id) ?? 0) + 1)
-    expect(asked.length).toBe(603)
-    expect(times.size).toBe(302)
-    expect(Math.max(...times.values())).toBe(2)
-    expect([names[0], names[150], names[299]]).toEqual([
-      NAME['/m/000.ts'],
+    const order = [links[150] ?? '', ...links, 'main', 'cloudflare:workers', 'unknown']
+    const names = order.map((id) => group.name(id, build))
+    expect(asked.length).toBe(303)
+    expect(new Set(asked).size).toBe(303)
+    expect([names[0], names[1], names[300]]).toEqual([
       NAME['/m/150.ts'],
+      NAME['/m/000.ts'],
       NAME['/m/299.ts'],
     ])
-    expect(new Set(names.slice(0, 300)).size).toBe(300)
-    expect(names.slice(300)).toEqual([null, null])
+    expect(new Set(names.slice(1, 301)).size).toBe(300)
+    expect(names.slice(301)).toEqual([null, null, null])
+    asked.length = 0
+    expect(order.map((id) => group.name(id, build))).toEqual(names)
+    expect(asked).toEqual([])
   })
 
-  it('asks rolldown about each module of the graph once a call when each call brings another context object', () => {
+  it('plans the graph anew for each context object, as rolldown hands each build one of its own', () => {
     const asked: string[] = []
     const context = freshEachCall(graphOf(CHAIN), asked)
     const group = lazyChunks(options(0))
     const sample = [links[299] ?? '', links[0] ?? '', 'main', links[150] ?? '']
-    const perCall: number[] = []
-    const names = sample.map((id) => {
+    const perCall = sample.map((id) => {
       const before = asked.length
-      const name = group.name(id, context())
-      perCall.push(new Set(asked.slice(before)).size, asked.length - before)
-      return name
+      group.name(id, context())
+      return asked.length - before
     })
-    expect(names).toEqual([NAME['/m/299.ts'], NAME['/m/000.ts'], null, NAME['/m/150.ts']])
-    expect(perCall).toEqual([302, 302, 302, 302, 302, 302, 302, 302])
+    expect(perCall).toEqual([302, 302, 302, 302])
   })
 
   it('plans a later build through the same group from its own graph, so a module that joins a planned one shares its chunk', () => {
@@ -350,184 +445,20 @@ describe('lazyChunks', () => {
       s: { imports: ['n'], bytes: 5_000 },
       n: { imports: ['s'], bytes: 5_000 },
     }
-    for (const contextOf of [
-      (graph: ChunkGraph) => freshEachCall(graph)(),
-      (graph: ChunkGraph) => freshEachCall(graph),
-    ]) {
-      const group = lazyChunks(options(0))
-      const once = contextOf(graphOf(first))
-      const at = (context: ChunkGraph | (() => ChunkGraph)) =>
-        typeof context === 'function' ? context() : context
-      expect(['main', 's'].map((id) => group.name(id, at(once)))).toEqual([null, NAME.s])
-      const again = contextOf(graphOf(second))
-      const names = new Map<string, string>()
-      for (const id of ['s', 'n', 'main']) {
-        const name = group.name(id, at(again))
-        if (name !== null) names.set(id, name)
-      }
-      expect([...names]).toEqual([
-        ['s', NAME.n],
-        ['n', NAME.n],
-      ])
-      expect(chunkCycle(second, names)).toBe(false)
+    const group = lazyChunks(options(0))
+    const once = graphOf(first)
+    expect(['main', 's'].map((id) => group.name(id, once))).toEqual([null, NAME.s])
+    const again = graphOf(second)
+    const names = new Map<string, string>()
+    for (const id of ['s', 'n', 'main']) {
+      const name = group.name(id, again)
+      if (name !== null) names.set(id, name)
     }
-  })
-
-  it('plans a later build that rolldown hands the same context object from its new graph, whichever module it names first', () => {
-    const first: Record<string, Spec> = {
-      main: { entry: true, lazy: ['q'] },
-      q: { imports: ['r', 's'] },
-      r: {},
-      s: {},
-    }
-    const second: Record<string, Spec> = {
-      main: { entry: true, lazy: ['q', 's'] },
-      q: { imports: ['r', 's'] },
-      r: {},
-      s: { imports: ['u'] },
-      u: { imports: ['s'] },
-    }
-    for (const order of [
-      ['s', 'u', 'q', 'r', 'main'],
-      ['u', 's', 'q', 'r', 'main'],
-      ['main', 'r', 'u', 'q', 's'],
-    ]) {
-      let current = graphOf(first)
-      const reused: ChunkGraph = { getModuleInfo: (id) => current.getModuleInfo(id) }
-      const group = lazyChunks(options(0))
-      expect(['main', 'q', 'r', 's'].map((id) => group.name(id, reused))).toEqual([
-        null,
-        NAME.q,
-        NAME.q,
-        NAME.q,
-      ])
-      current = graphOf(second)
-      const names = new Map<string, string>()
-      for (const id of order) {
-        const name = group.name(id, reused)
-        if (name !== null) names.set(id, name)
-      }
-      expect(Object.fromEntries(names)).toEqual({
-        q: NAME.q,
-        r: NAME.q,
-        s: NAME['q then s'],
-        u: NAME['q then s'],
-      })
-      expect(chunkCycle(second, names)).toBe(false)
-    }
-  })
-
-  it('plans a later build that rolldown hands the same context object anew when its first module is one the earlier build planned but never named', () => {
-    const first: Record<string, Spec> = {
-      main: { entry: true, imports: ['boot'], lazy: ['a'] },
-      boot: {},
-      a: { imports: ['boot'] },
-    }
-    const second: Record<string, Spec> = {
-      main: { entry: true, lazy: ['a', 'boot'] },
-      boot: {},
-      a: { imports: ['boot'] },
-    }
-    for (const order of [
-      ['boot', 'a', 'main'],
-      ['main', 'boot', 'a'],
-      ['a', 'main', 'boot'],
-    ]) {
-      let current = graphOf(first)
-      const reused: ChunkGraph = { getModuleInfo: (id) => current.getModuleInfo(id) }
-      const group = lazyChunks(options(0))
-      expect(group.name('a', reused)).toBe(NAME.a)
-      current = graphOf(second)
-      expect(order.map((id) => group.name(id, reused))).toEqual(
-        order.map((id) => ({ a: NAME.a, boot: NAME.boot, main: null })[id]),
-      )
-    }
-  })
-
-  it('plans anew when the first module named in a later build changes any of what its plan read about it', () => {
-    const first: Record<string, Spec> = {
-      main: { entry: true, lazy: ['x', 'w', 'y'] },
-      x: {},
-      w: {},
-      y: {},
-    }
-    const changed: Record<string, Record<string, Spec>> = {
-      unchanged: first,
-      isEntry: { ...first, x: { entry: true } },
-      code: { ...first, x: { bytes: 20 } },
-      importedIds: { ...first, x: { imports: ['y'] } },
-      dynamicallyImportedIds: { ...first, x: { lazy: ['y'] } },
-      importers: { ...first, w: { imports: ['x'] } },
-      dynamicImporters: { ...first, w: { lazy: ['x'] } },
-    }
-    const asked = Object.entries(changed).map(([field, second]) => {
-      let current = graphOf(first)
-      const lookups: string[] = []
-      const reused: ChunkGraph = {
-        getModuleInfo: (id) => {
-          lookups.push(id)
-          return current.getModuleInfo(id)
-        },
-      }
-      const group = lazyChunks(options(0))
-      for (const id of ['main', 'w', 'y']) group.name(id, reused)
-      current = graphOf(second)
-      lookups.length = 0
-      group.name('x', reused)
-      return [field, lookups.length]
-    })
-    expect(Object.fromEntries(asked)).toEqual({
-      unchanged: 1,
-      isEntry: 5,
-      code: 5,
-      importedIds: 5,
-      dynamicallyImportedIds: 5,
-      importers: 5,
-      dynamicImporters: 5,
-    })
-  })
-
-  it('names the chunks of a graph of virtual modules alike wherever the checkout sits on disk', () => {
-    const names = ['/home/runner/work/hollware/', '/Users/me/hollware/'].map((root) => {
-      const specs: Record<string, Spec> = {
-        [`\0${root}src/main.ts?entry`]: { entry: true, lazy: [`\0${root}src/a.ts?proxy`] },
-        [`\0${root}src/a.ts?proxy`]: {},
-      }
-      return [...planLazyChunks(Object.keys(specs), graphOf(specs), options(0)).values()]
-    })
-    expect(names).toEqual([[NAME.virtual], [NAME.virtual]])
-  })
-
-  it('names the chunks of one graph alike wherever the checkout sits on disk', () => {
-    const under = (root: string): Record<string, Spec> => {
-      const at = (path: string) => `${root}${path}`
-      return {
-        [at('src/main.ts')]: { entry: true, lazy: [at('src/a.ts'), `\0${at('ops/b.ts')}?proxy`] },
-        [at('src/a.ts')]: { imports: [at('node_modules/x/index.js')] },
-        [at('node_modules/x/index.js')]: {},
-        [`\0${at('ops/b.ts')}?proxy`]: {},
-      }
-    }
-    const roots = ['/home/runner/work/hollware/', '/Users/me/.t3/worktrees/hollware/t3-1/', 'C:/a/']
-    const plans = roots.map((root) => {
-      const specs = under(root)
-      const group = lazyChunks(options(0))
-      const graph = graphOf(specs)
-      return Object.keys(specs).map((id) => group.name(id, graph))
-    })
-    expect(plans).toEqual([
-      [null, NAME.x, NAME.x, NAME.proxy],
-      [null, NAME.x, NAME.x, NAME.proxy],
-      [null, NAME.x, NAME.x, NAME.proxy],
+    expect([...names]).toEqual([
+      ['s', NAME.n],
+      ['n', NAME.n],
     ])
-    const windows = under('C:\\a\\')
-    const planned = planLazyChunks(Object.keys(windows), graphOf(windows), options(0))
-    expect(Object.keys(windows).map((id) => planned.get(id) ?? null)).toEqual([
-      null,
-      NAME.x,
-      NAME.x,
-      NAME.proxy,
-    ])
+    expect(chunkCycle(second, names)).toBe(false)
   })
 
   it('plans two environments that share module ids apart, each as a group of its own would', () => {
@@ -572,10 +503,10 @@ describe('lazyChunks', () => {
       only: { bytes: 5_000 },
     }
     const group = lazyChunks(options(1_000))
-    const context = freshEachCall(graphOf(hollow))
-    expect(['a', 'C:/src/empty.ts', 'only'].map((id) => group.name(id, context()))).toEqual([
-      NAME.a,
-      NAME.a,
+    const graph = graphOf(hollow)
+    expect(['a', 'C:/src/empty.ts', 'only'].map((id) => group.name(id, graph))).toEqual([
+      NAME.hollow,
+      NAME.hollow,
       NAME.only,
     ])
   })
@@ -589,13 +520,23 @@ describe('lazyChunks', () => {
       'cloudflare:workers': { external: true },
       'node:buffer': { external: true },
     }
-    const graph = graphOf(joined)
+    const asked: string[] = []
+    const graph = freshEachCall(graphOf(joined), asked)()
     const group = lazyChunks(options(1_000))
     expect(
       ['a', 'b', 'cloudflare:workers', 'node:buffer', 'unresolved'].map((id) =>
         group.name(id, graph),
       ),
     ).toEqual([NAME.a, NAME.b, null, null, null])
+    expect(asked.toSorted()).toEqual([
+      'a',
+      'b',
+      'cloudflare:workers',
+      'main',
+      'node:buffer',
+      'other',
+      'unresolved',
+    ])
     const names = planLazyChunks(['a'], graph, options(0))
     expect([...names]).toEqual([['a', NAME.a]])
   })
@@ -603,8 +544,8 @@ describe('lazyChunks', () => {
 
 describe('lazyChunks of hollware/vite', () => {
   it('gives each call a group of its own, so two builds never share their plan', () => {
-    const one = workerLazyChunks()
-    const other = workerLazyChunks()
+    const one = workerLazyChunks({ root: '/repo' })
+    const other = workerLazyChunks({ root: '/repo' })
     const graph = graphOf(SITE)
     const second: Record<string, Spec> = { main: { entry: true, lazy: ['a'] }, a: {} }
     expect(one.name('a', graph)).toBe(NAME.shared)
@@ -629,7 +570,7 @@ describe('lazyChunks of hollware/vite', () => {
     expect(ids.map((id) => take(preview.test, id))).toEqual([false, false, false, true, false])
     const site: Record<string, Spec> = { main: { entry: true, lazy: ids } }
     for (const id of ids) site[id] = {}
-    const { name } = workerLazyChunks({ mergeBytes: 0 })
+    const { name } = workerLazyChunks({ root: '/repo', mergeBytes: 0 })
     const graph = graphOf(site)
     expect(ids.map((id) => name(id, graph) === null)).toEqual(
       ids.map((id) => take(read.test, id) || take(preview.test, id)),
@@ -646,7 +587,7 @@ describe('lazyChunks of hollware/vite', () => {
         '/src/ops/search.ts': {},
         '/src/ops/candidate.ts': {},
       }
-      const { name } = workerLazyChunks()
+      const { name } = workerLazyChunks({ root: '/repo' })
       const graph = graphOf(site)
       return Object.keys(site).map((id) => name(id, graph))
     }
@@ -659,7 +600,7 @@ describe('lazyChunks of hollware/vite', () => {
   })
 
   it('takes the size and the earlier groups it is given', () => {
-    const { name } = workerLazyChunks({ mergeBytes: 0, earlier: [] })
+    const { name } = workerLazyChunks({ root: '/repo', mergeBytes: 0, earlier: [] })
     const graph = graphOf(SITE)
     expect(name('/ops/search.ts', graph)).not.toBe(null)
     expect(name('a', graph)).not.toBe(name('b', graph))
