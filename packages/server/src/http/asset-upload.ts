@@ -99,7 +99,7 @@ export function installAssetUpload(app: Hono<GatewayEnv>, options: AssetUploadOp
         return await proceed({ site, context, audited })
       } catch (error) {
         const body = c.req.raw.body
-        if (body !== null && !body.locked) await body.cancel()
+        if (body !== null && !body.locked && !c.req.raw.bodyUsed) await body.cancel()
         await audited(null, { errorCode: error instanceof HollwareError ? error.code : 'internal' })
         if (error instanceof HollwareError && error.code === 'unavailable') {
           return problem(503, error.code, error.message, error.fix)
