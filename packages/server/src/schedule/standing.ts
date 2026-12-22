@@ -1,6 +1,6 @@
 import type { Scope } from '@hollware/core'
 import { effectiveScopes, ROLE_SCOPES, ROLES } from '../auth/roles.ts'
-import { hasExpired, parseTokenScopes } from '../auth/token.ts'
+import { hasExpired, parseTokenScopes } from '../auth/token-check.ts'
 import { isAdminClient } from '../oauth/admin.ts'
 import { markedAdmin, memberOf, openSince, siteOf, type SignIns } from '../oauth/grants.ts'
 import type { Actor } from '../ports.ts'

@@ -1,10 +1,12 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { seedSite } from '../support/sites.ts'
 import { adminPerson, call } from './admin-session.ts'
 import { boot, CONFIG, NOW, OTHER_SITE_KEY, SITE_KEY } from './support.ts'
+
+const handlers = allHandlers()
 
 const ENTRY = 'from-draft-to-published'
 

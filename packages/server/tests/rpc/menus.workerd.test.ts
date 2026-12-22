@@ -10,7 +10,7 @@ import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import * as z from 'zod'
 
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import type { Principal } from '../../src/auth/types.ts'
 import { createPreviewRpc, createRpc } from '../../src/rpc/index.ts'
 import { createSiteRegistry } from '../../src/structure/registry.ts'
@@ -19,6 +19,8 @@ import { START } from '../ops/world.ts'
 import { agent, contextFor, newTenant, warmUpComark } from '../ops/support.ts'
 import { seedSite } from '../support/sites.ts'
 import { routed, storeOf } from '../support/store.ts'
+
+const handlers = allHandlers()
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)

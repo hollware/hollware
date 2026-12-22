@@ -3,11 +3,13 @@ import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import type { D1Like } from '../../src/db/d1.ts'
 import { operationContext } from '../../src/http/operation-context.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { createReadCache, createRpc } from '../../src/rpc/index.ts'
 import { siteDb } from '../../src/site/content.ts'
 import type { SiteStore } from '../../src/site/object.ts'
 import { createSiteRegistry, type SiteRegistry } from '../../src/structure/registry.ts'
+
+const handlers = allHandlers()
 
 const BLOG: SiteDefinitionInput = {
   locales: ['en'],

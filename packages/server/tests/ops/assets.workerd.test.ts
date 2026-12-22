@@ -11,7 +11,7 @@ import {
   uploadAsset,
   uploadStream,
 } from '../../src/ops/assets.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { createReadCache, createRpc } from '../../src/rpc/index.ts'
 import type { ImageConverter, ImageInfo, Media } from '../../src/ports.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
@@ -19,6 +19,8 @@ import { siteDb } from '../../src/site/content.ts'
 import { contentDb } from '../support/store.ts'
 import { agent, blogPost, warmUpComark } from './support.ts'
 import { createPost, newWorld, publishPost, type World } from './world.ts'
+
+const handlers = allHandlers()
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)

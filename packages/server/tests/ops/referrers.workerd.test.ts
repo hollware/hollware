@@ -14,9 +14,11 @@ import { linkKey } from '../../src/ops/referrers.ts'
 import type { ContentStore } from '../../src/ports.ts'
 import { routed } from '../support/store.ts'
 import { newHelp } from './help.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { runDueUnpublishes } from '../../src/schedule/run.ts'
 import { agent, ALL_SCOPES, warmUpComark } from './support.ts'
+
+const handlers = allHandlers()
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)

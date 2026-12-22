@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { parseTokenScopes } from '../../src/auth/token.ts'
+import { parseTokenScopes } from '../../src/auth/token-check.ts'
 
 describe('parseTokenScopes', () => {
   it('reads the scopes of the JSON array the tokens table stores, in the order stored', () => {

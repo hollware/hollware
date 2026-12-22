@@ -1,5 +1,5 @@
 import type { Scope } from '@hollware/core'
-import type { TokenRejection } from './token.ts'
+import type { TokenRejection } from './token-check.ts'
 
 export type AuthErrorCode =
   | 'unauthorized'

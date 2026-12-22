@@ -3,7 +3,7 @@ import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import * as z from 'zod'
 
-import { generationOf } from '../../src/ops/changesets.ts'
+import { generationOf } from '../../src/ops/generation.ts'
 import { reviewDigest } from '../../src/ops/review-target.ts'
 import { routed } from '../support/store.ts'
 import { newHelp } from './help.ts'

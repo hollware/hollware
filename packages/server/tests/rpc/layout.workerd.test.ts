@@ -9,11 +9,13 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import type * as z from 'zod'
 
 import { cross } from '../../src/boundary.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { createPreviewRpc, createRpc } from '../../src/rpc/index.ts'
 import { NOW, setUp } from '../ops/definition-world.ts'
 import { LANDING, PAGES, VERSIONED_PAGES } from '../ops/recipe-world.ts'
 import { warmUpComark } from '../ops/support.ts'
+
+const handlers = allHandlers()
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)

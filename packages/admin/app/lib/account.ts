@@ -25,3 +25,6 @@ export function appRows(all: readonly AccountApp[]): AppRow[] {
 }
 
 export const revocable = (row: AppRow) => row.kind === 'app'
+
+export const publishesAlone = (row: AppRow) =>
+  row.kind !== 'admin' && row.scopes.includes('content:publish')

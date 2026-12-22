@@ -1747,7 +1747,8 @@ export const es: Messages = {
     thisAdmin: 'este admin',
     thisAdminNote: 'Cierra sesión para terminarla',
     unclassified: 'sin clasificar aún',
-    unclassifiedNote: 'Hollware aún no sabe si es el admin. Recarga cuando KV responda de nuevo.',
+    unclassifiedNote:
+      'Hollware aún no puede saber si es el admin. Vuelve a intentarlo en unos minutos.',
     revoke: (name: string) => `Revocar ${name}`,
     revokeTitle: (name: string) => `¿Revocar ${name}?`,
     revokeBody:

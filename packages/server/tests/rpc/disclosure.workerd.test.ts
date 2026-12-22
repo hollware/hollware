@@ -17,7 +17,7 @@ import { subscribersOf } from '../../src/events/deliver.ts'
 import type { HollwareRpc } from '../../src/index.ts'
 import { requireCollection } from '../../src/ops/collections.ts'
 import { eventFor } from '../../src/ops/event.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { asReader } from '../../src/ops/readers.ts'
 import { searchScope } from '../../src/ops/versions.ts'
 import { createRpc } from '../../src/rpc/index.ts'
@@ -25,6 +25,8 @@ import { fixedClock } from '../db/support.ts'
 import { agent, contextFor, newTenant, UNTOUCHED, warmUpComark } from '../ops/support.ts'
 import { START } from '../ops/world.ts'
 import { routed, storeOf } from '../support/store.ts'
+
+const handlers = allHandlers()
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)

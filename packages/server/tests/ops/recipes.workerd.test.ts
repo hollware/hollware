@@ -12,8 +12,8 @@ import type * as z from 'zod'
 
 import { cross } from '../../src/boundary.ts'
 import { compileCandidate } from '../../src/ops/candidate.ts'
-import { generationOf } from '../../src/ops/changesets.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { generationOf } from '../../src/ops/generation.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { reviewDigest } from '../../src/ops/review-target.ts'
 import { runDueActivations } from '../../src/schedule/run.ts'
 import { jobStep } from '../../src/site/jobs.ts'
@@ -23,6 +23,8 @@ import type { Principal } from '../../src/auth/types.ts'
 import { setUp } from './definition-world.ts'
 import { LANDING, PAGES, type RecipeNodes, VERSIONED_PAGES } from './recipe-world.ts'
 import { warmUpComark } from './support.ts'
+
+const handlers = allHandlers()
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)

@@ -5,12 +5,14 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { backupKey, backUpSite, type Backup } from '../../src/backup/run.ts'
 import { listBackups } from '../../src/ops/backups.ts'
 import { backupsIn } from '../../src/backup/run.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { seedToken } from '../auth/support.ts'
 import { callRaw, textOf } from '../mcp/support.ts'
 import { boot, restoreLogs, SITE_KEY } from '../http/support.ts'
 import { blogPost, warmUpComark } from '../ops/support.ts'
 import { createPost, newWorld, publishPost } from '../ops/world.ts'
+
+const handlers = allHandlers()
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)

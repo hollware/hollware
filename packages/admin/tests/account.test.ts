@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vite-plus/test'
 
-import { appRows, revocable, type AccountApp } from '../app/lib/account.ts'
+import { appRows, publishesAlone, revocable, type AccountApp } from '../app/lib/account.ts'
 
-const app = (grantId: string, admin: boolean | null): AccountApp => ({
+const app = (
+  grantId: string,
+  admin: boolean | null,
+  scopes: string[] = ['content:read'],
+): AccountApp => ({
   grantId,
   name: grantId,
-  scopes: ['content:read'],
+  scopes,
   site: 'blog',
   createdAt: '2026-12-21T00:00:00.000Z',
   admin,
@@ -24,6 +28,23 @@ describe('the apps of the account page', () => {
       ['admin', 'admin', false],
       ['pending', 'unclassified', false],
       ['third', 'app', true],
+    ])
+  })
+
+  it('warns that an app publishes alone on every row but the admin, classified or not', () => {
+    const publishing = ['content:read', 'content:publish']
+    const rows = appRows([
+      app('admin', true, publishing),
+      app('pending', null, publishing),
+      app('third', false, publishing),
+      app('reader', false),
+    ])
+
+    expect(rows.map((row) => [row.id, publishesAlone(row)])).toEqual([
+      ['admin', false],
+      ['pending', true],
+      ['third', true],
+      ['reader', false],
     ])
   })
 })

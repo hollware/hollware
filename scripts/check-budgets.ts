@@ -2,7 +2,7 @@ import { parseSync, Visitor } from 'vite-plus'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, relative, resolve } from 'node:path'
+import { dirname, join, posix, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { newId } from '../packages/core/src/ids.ts'
@@ -113,11 +113,20 @@ export interface ModuleSize {
   readonly startup: boolean
   readonly packages: readonly string[]
   readonly sources: readonly string[]
+  readonly imports: readonly string[]
+}
+
+export interface EarlyRead {
+  readonly file: string
+  readonly cycle: readonly string[]
+  readonly names: readonly string[]
+  readonly statement: string
 }
 
 export interface Measurement {
   readonly main: string
   readonly modules: readonly ModuleSize[]
+  readonly earlyReads: readonly EarlyRead[]
   readonly startupGzipBytes: number
   readonly totalGzipBytes: number
 }
@@ -210,7 +219,15 @@ function graphOf(directory: string) {
   const manifest = readJson(manifestPath)
   const chunks = isRecord(manifest) ? Object.values(manifest).filter(isRecord) : []
   const byKey = new Map(Object.entries(isRecord(manifest) ? manifest : {}))
-  return (roots: string[]) => {
+  const importsOf = (file: string): string[] => {
+    const chunk = chunks.find((entry) => entry.file === file)
+    const keys = chunk !== undefined && Array.isArray(chunk.imports) ? chunk.imports : []
+    return keys
+      .map((key) => byKey.get(String(key)))
+      .flatMap((entry) => (isRecord(entry) && typeof entry.file === 'string' ? [entry.file] : []))
+      .sort()
+  }
+  const closure = (roots: string[]) => {
     const files = new Set<string>()
     const pending: unknown[] = roots.map((root) => {
       const entry = chunks.find((chunk) => chunk.file === root)
@@ -226,13 +243,14 @@ function graphOf(directory: string) {
     }
     return files
   }
+  return { closure, importsOf }
 }
 
 export function measureBuild(directory: string, requireReaders = false): Measurement {
   const config = readJson(join(directory, 'wrangler.json'))
   const main = isRecord(config) && typeof config.main === 'string' ? config.main : undefined
   if (main === undefined) throw new Error(`${directory}/wrangler.json has no "main"`)
-  const closure = graphOf(directory)
+  const { closure, importsOf } = graphOf(directory)
   const startup = closure([main])
   const roots = new Set<string>()
   const modules = moduleFiles(directory)
@@ -248,6 +266,7 @@ export function measureBuild(directory: string, requireReaders = false): Measure
         startup: startup.has(file),
         packages: packagesIn(sources),
         sources: ownSourcesIn(path, sources),
+        imports: importsOf(file),
       }
     })
   if (!modules.some((module) => module.file === main)) {
@@ -273,8 +292,10 @@ export function measureBuild(directory: string, requireReaders = false): Measure
   const previews = reachable(true)
   const sum = (selected: readonly ModuleSize[]) =>
     selected.reduce((total, module) => total + module.gzipBytes, 0)
+  const codeOf = (file: string) => readFileSync(join(directory, file), 'utf8')
   return {
     main,
+    earlyReads: chunkCycles(modules).flatMap((cycle) => earlyReads(cycle, codeOf)),
     modules: modules.map((m) => ({
       ...m,
       read: published.has(m.file) ? 'published' : previews.has(m.file) ? 'preview' : undefined,
@@ -316,6 +337,7 @@ export interface Violation {
     | 'no-lazy-chunk'
     | 'warm-write-ceiling'
     | 'startup-ceiling'
+    | 'chunk-cycle'
   readonly message: string
 }
 
@@ -348,6 +370,174 @@ export function checkAdmin(measurement: AdminMeasurement, budgets: Budgets): Vio
     ),
     ...overCeiling('admin-ceiling', 'the whole admin', measurement.totalGzipBytes, budgets.admin),
   ]
+}
+
+export function chunkCycles(modules: readonly ModuleSize[]): string[][] {
+  const importsOf = new Map(modules.map((module) => [module.file, module.imports]))
+  const order = new Map<string, number>()
+  const low = new Map<string, number>()
+  const stack: string[] = []
+  const cycles: string[][] = []
+  const visit = (file: string): void => {
+    order.set(file, order.size)
+    low.set(file, order.get(file) ?? 0)
+    stack.push(file)
+    for (const next of importsOf.get(file) ?? []) {
+      if (!importsOf.has(next)) continue
+      if (!order.has(next)) {
+        visit(next)
+        low.set(file, Math.min(low.get(file) ?? 0, low.get(next) ?? 0))
+      } else if (stack.includes(next)) {
+        low.set(file, Math.min(low.get(file) ?? 0, order.get(next) ?? 0))
+      }
+    }
+    if (low.get(file) !== order.get(file)) return
+    const component: string[] = []
+    for (let top = stack.pop(); top !== undefined; top = stack.pop()) {
+      component.push(top)
+      if (top === file) break
+    }
+    if (component.length > 1 || (importsOf.get(file) ?? []).includes(file)) {
+      cycles.push(component.sort())
+    }
+  }
+  for (const module of [...modules].sort((a, b) => a.file.localeCompare(b.file))) {
+    if (!order.has(module.file)) visit(module.file)
+  }
+  return cycles.sort((a, b) => (a[0] ?? '').localeCompare(b[0] ?? ''))
+}
+
+type Node = Record<string, unknown> & { readonly type: string }
+
+const isNode = (value: unknown): value is Node => isRecord(value) && typeof value.type === 'string'
+
+const FUNCTIONS = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])
+
+function nameOf(value: unknown): string | undefined {
+  if (!isNode(value)) return undefined
+  if (typeof value.name === 'string') return value.name
+  return typeof value.value === 'string' ? value.value : undefined
+}
+
+function topLevel(code: string, file: string): Node[] {
+  const body: unknown = parseSync(file, code).program.body
+  return Array.isArray(body) ? body.filter(isNode) : []
+}
+
+function hoistedExports(body: readonly Node[]): Set<string> {
+  const functions = new Set(
+    body.flatMap((node) =>
+      node.type === 'FunctionDeclaration' && nameOf(node.id) !== undefined ? [nameOf(node.id)] : [],
+    ),
+  )
+  const hoisted = new Set<string>()
+  for (const node of body) {
+    if (node.type !== 'ExportNamedDeclaration' || node.source !== null) continue
+    const specifiers = Array.isArray(node.specifiers) ? node.specifiers.filter(isNode) : []
+    for (const specifier of specifiers) {
+      const local = nameOf(specifier.local)
+      const exported = nameOf(specifier.exported)
+      if (local !== undefined && exported !== undefined && functions.has(local))
+        hoisted.add(exported)
+    }
+  }
+  return hoisted
+}
+
+function uses(
+  root: unknown,
+  values: ReadonlySet<string>,
+  calls: ReadonlySet<string>,
+  intoFunctions: boolean,
+): string[] {
+  const found = new Set<string>()
+  const walk = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      value.forEach(walk)
+      return
+    }
+    if (!isNode(value)) return
+    if (!intoFunctions && FUNCTIONS.has(value.type)) return
+    if (!intoFunctions && value.type === 'MethodDefinition') return
+    if (!intoFunctions && value.type === 'PropertyDefinition' && value.static !== true) return
+    if (value.type === 'Property' && value.computed !== true) return walk(value.value)
+    if (value.type === 'MemberExpression' && value.computed !== true) return walk(value.object)
+    if (value.type === 'Identifier' && typeof value.name === 'string' && values.has(value.name))
+      found.add(value.name)
+    if (
+      (value.type === 'CallExpression' || value.type === 'NewExpression') &&
+      isNode(value.callee) &&
+      value.callee.type === 'Identifier'
+    ) {
+      const callee = nameOf(value.callee)
+      if (callee !== undefined && calls.has(callee)) found.add(`${callee}()`)
+    }
+    for (const [key, child] of Object.entries(value)) if (key !== 'type') walk(child)
+  }
+  walk(root)
+  return [...found].sort()
+}
+
+export function earlyReads(
+  cycle: readonly string[],
+  codeOf: (file: string) => string,
+): EarlyRead[] {
+  const bodies = new Map(cycle.map((file) => [file, topLevel(codeOf(file), file)]))
+  const hoisted = new Map(cycle.map((file) => [file, hoistedExports(bodies.get(file) ?? [])]))
+  const reads: EarlyRead[] = []
+  for (const file of cycle) {
+    const body = bodies.get(file) ?? []
+    const values = new Set<string>()
+    const calls = new Set<string>()
+    for (const node of body) {
+      if (node.type !== 'ImportDeclaration' || !isNode(node.source)) continue
+      const from = posix.join(posix.dirname(file), String(node.source.value))
+      if (!cycle.includes(from)) continue
+      const specifiers = Array.isArray(node.specifiers) ? node.specifiers.filter(isNode) : []
+      for (const specifier of specifiers) {
+        const local = nameOf(specifier.local)
+        if (local === undefined) continue
+        const imported = nameOf(specifier.imported)
+        const isFunction = imported !== undefined && (hoisted.get(from)?.has(imported) ?? false)
+        ;(isFunction ? calls : values).add(local)
+      }
+    }
+    if (values.size === 0 && calls.size === 0) continue
+    const locals = new Map<string, unknown>()
+    for (const node of body) {
+      const declaration = node.type === 'ExportNamedDeclaration' ? node.declaration : node
+      if (!isNode(declaration)) continue
+      const name = nameOf(declaration.id)
+      if (declaration.type === 'FunctionDeclaration' && name !== undefined)
+        locals.set(name, declaration.body)
+      if (declaration.type !== 'VariableDeclaration' || !Array.isArray(declaration.declarations))
+        continue
+      for (const declarator of declaration.declarations.filter(isNode)) {
+        const local = nameOf(declarator.id)
+        if (local !== undefined && isNode(declarator.init) && FUNCTIONS.has(declarator.init.type))
+          locals.set(local, declarator.init.body)
+      }
+    }
+    for (let grew = true; grew;) {
+      grew = false
+      for (const [name, fn] of locals) {
+        if (calls.has(name) || uses(fn, values, calls, true).length === 0) continue
+        calls.add(name)
+        grew = true
+      }
+    }
+    const code = codeOf(file)
+    for (const node of body) {
+      if (node.type === 'ImportDeclaration' || node.type === 'FunctionDeclaration') continue
+      if (node.type === 'ExportNamedDeclaration' && !isNode(node.declaration)) continue
+      const names = uses(node, values, calls, false)
+      if (names.length === 0) continue
+      const start = typeof node.start === 'number' ? node.start : 0
+      const end = typeof node.end === 'number' ? node.end : start
+      reads.push({ file, cycle, names, statement: code.slice(start, Math.min(end, start + 80)) })
+    }
+  }
+  return reads
 }
 
 export function checkBudgets(measurement: Measurement, budgets: Budgets): Violation[] {
@@ -388,6 +578,12 @@ export function checkBudgets(measurement: Measurement, budgets: Budgets): Violat
         rule: 'read-imports-write',
         message: `An RPC read loads ${heavy} through ${m.file}.`,
       })
+  }
+  for (const read of measurement.earlyReads) {
+    violations.push({
+      rule: 'chunk-cycle',
+      message: `${read.file} reads ${read.names.join(', ')} while it is evaluated, from chunks that import it back (${read.cycle.join(', ')}): whichever chunk an isolate loads first runs before the others have set what it reads, and the Worker answers 500 or a handler is undefined. Read them inside a function, not at the top level of a module: ${read.statement}`,
+    })
   }
   const withMaps = measurement.modules.some((module) => module.packages.length > 0)
   for (const name of budgets.lazyPackages.packages) {

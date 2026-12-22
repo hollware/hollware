@@ -6,7 +6,7 @@ import { computed, ref, watch } from 'vue'
 import DataTable from '../components/DataTable.vue'
 import Page from '../components/Page.vue'
 import { formatDateTime, useMessages } from '../i18n/index.ts'
-import { appRows, revocable, type AccountApp, type AppRow } from '../lib/account.ts'
+import { appRows, publishesAlone, revocable, type AccountApp, type AppRow } from '../lib/account.ts'
 import { describe } from '../lib/api.ts'
 import { sortable } from '../lib/columns.ts'
 import { me } from '../lib/me.ts'
@@ -321,9 +321,7 @@ async function endAll() {
             <template #scopes-cell="{ row }">
               <span class="font-mono text-xs">{{ row.original.scopes.join(' ') }}</span>
               <UBadge
-                v-if="
-                  row.original.kind === 'app' && row.original.scopes.includes('content:publish')
-                "
+                v-if="publishesAlone(row.original)"
                 :label="m.tokens.publishesAlone"
                 color="warning"
                 variant="subtle"

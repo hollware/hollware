@@ -12,7 +12,7 @@ import {
 } from '@hollware/core'
 import type { Principal } from '../auth/types.ts'
 import { isRole, ROLE_SCOPES } from '../auth/roles.ts'
-import { generationOf } from '../ops/changesets.ts'
+import { generationOf } from '../ops/generation.ts'
 import { grantSummary } from '../ops/grants.ts'
 import { reviewDigest, staleAtIssue } from '../ops/review-target.ts'
 import type { ContentStore, GrantBudget, GrantRecord } from '../ports.ts'

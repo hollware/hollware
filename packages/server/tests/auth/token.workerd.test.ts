@@ -2,7 +2,8 @@ import { generatePersonalToken, generateReadToken } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vitest'
 
-import { checkPersonalToken, recordTokenUse, type TokenCheck } from '../../src/auth/token.ts'
+import type { TokenCheck } from '../../src/auth/token-check.ts'
+import { checkPersonalToken, recordTokenUse } from '../../src/auth/token.ts'
 import { newSite, readUse, seedToken } from './support.ts'
 
 const NOW = new Date('2026-10-12T18:30:00.000Z')

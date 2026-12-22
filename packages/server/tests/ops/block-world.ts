@@ -2,9 +2,11 @@ import { OPERATIONS, type OperationByName, type OperationName } from '@hollware/
 import type * as z from 'zod'
 
 import { cross } from '../../src/boundary.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
 import { setUp } from './definition-world.ts'
+
+const handlers = allHandlers()
 
 export const BLOCK_ID = /^blk_[0-9a-f]{16}$/
 

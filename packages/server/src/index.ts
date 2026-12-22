@@ -441,7 +441,7 @@ export type CreateHollware = (config?: HollwareConfig) => HollwareWorker
 export const createHollware: CreateHollware = (config) =>
   createHollwareWith(config, {
     reads: readHandlers,
-    all: () => import('./ops/index.ts').then(({ handlers }) => handlers),
+    all: () => import('./ops/index.ts').then(({ allHandlers }) => allHandlers()),
   })
 
 /** What a Workers Rate Limiting binding answers: whether one more request for `key` fits. */

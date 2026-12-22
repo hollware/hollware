@@ -12,7 +12,8 @@ import {
   type OAuthResourceAuth,
 } from '@cloudflare/workers-oauth-provider'
 import { effectiveScopes } from '../auth/roles.ts'
-import { checkPersonalToken, type TokenRejection } from '../auth/token.ts'
+import { checkPersonalToken } from '../auth/token.ts'
+import type { TokenRejection } from '../auth/token-check.ts'
 import type { RequestPrincipal } from '../auth/types.ts'
 import type { OAuthErrorLog } from '../http/types.ts'
 import type { HollwareEnv } from '../index.ts'
