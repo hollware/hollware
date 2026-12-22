@@ -94,7 +94,6 @@ interface Piece {
 interface Body {
   readonly head: string
   readonly pieces: readonly Piece[]
-  readonly sectioned: boolean
 }
 
 function bodyOf(found: EntryView, units: RevisionUnits): Body {
@@ -107,7 +106,6 @@ function bodyOf(found: EntryView, units: RevisionUnits): Body {
       markdown: markdown.slice(section.mdStart, section.mdEnd),
       kept: true,
     })),
-    sectioned: units.sections.length > 0,
   }
 }
 
@@ -119,22 +117,35 @@ function shapeError(split: number): HollwareError {
   )
 }
 
+function blankLead(
+  sections: readonly { readonly heading?: string | null; readonly markdown: string }[],
+): number {
+  const [first] = sections
+  return first?.heading === null && first.markdown.trim() === '' ? 1 : 0
+}
+
 function planOf(context: OperationContext, found: EntryView, body: Body): Plan {
   const split = collectionOfEntry(context.site, found.entry).body.split
   const { pieces } = body
+  const lead = blankLead(pieces)
+  const shaped = pieces.slice(lead)
+  const leadId = lead === 1 ? (pieces[0]?.id ?? null) : null
   return {
     markdown: body.head + pieces.map((piece) => piece.markdown.replace(/\n*$/u, '\n')).join('\n'),
     pins: (next) => {
-      const [first] = next
-      const blank = !body.sectioned && first?.markdown.trim() === '' ? 1 : 0
-      if (next.length !== pieces.length + blank) throw shapeError(split)
-      return pieces.flatMap((piece, at) => {
-        const index = at + blank
-        if (piece.kept && next[index]?.markdown.trimEnd() !== piece.markdown.trimEnd()) {
-          throw shapeError(split)
-        }
-        return piece.id === null ? [] : [{ index, id: piece.id }]
-      })
+      const skip = blankLead(next)
+      if (next.length - skip !== shaped.length) throw shapeError(split)
+      const leadPin = skip === 1 && leadId !== null ? [{ index: 0, id: leadId }] : []
+      return [
+        ...leadPin,
+        ...shaped.flatMap((piece, at) => {
+          const index = at + skip
+          if (piece.kept && next[index]?.markdown.trimEnd() !== piece.markdown.trimEnd()) {
+            throw shapeError(split)
+          }
+          return piece.id === null ? [] : [{ index, id: piece.id }]
+        }),
+      ]
     },
   }
 }
@@ -158,10 +169,11 @@ export const updateSection: OperationHandler<'update_section'> = (input, context
     if (index === -1) return { stale: [input.section] }
     const pieces = body.pieces.with(index, {
       id: input.section,
+      heading: body.pieces[index]?.heading ?? null,
       markdown: input.markdown,
       kept: false,
     })
-    return planOf(context, found, { ...body, pieces })
+    return planOf(context, found, { head: body.head, pieces })
   })
 
 export const insertSection: OperationHandler<'insert_section'> = (input, context) =>
@@ -170,7 +182,7 @@ export const insertSection: OperationHandler<'insert_section'> = (input, context
     const at = anchorOf(body.pieces, input.after)
     if (at === -1) return { stale: [String(input.after)] }
     const pieces = body.pieces.toSpliced(at, 0, { id: null, markdown: input.markdown, kept: false })
-    return planOf(context, found, { ...body, pieces })
+    return planOf(context, found, { head: body.head, pieces })
   })
 
 export const moveSection: OperationHandler<'move_section'> = (input, context) =>
@@ -189,7 +201,7 @@ export const moveSection: OperationHandler<'move_section'> = (input, context) =>
     const at = anchorOf(rest, input.after)
     if (at === -1) return { stale: [String(input.after)] }
     const pieces = rest.toSpliced(at, 0, ...body.pieces.slice(index, index + 1))
-    return planOf(context, found, { ...body, pieces })
+    return planOf(context, found, { head: body.head, pieces })
   })
 
 export const deleteSection: OperationHandler<'delete_section'> = (input, context) =>
@@ -197,7 +209,7 @@ export const deleteSection: OperationHandler<'delete_section'> = (input, context
     const body = bodyOf(found, units)
     const index = indexOf(units, input.section, input.hash)
     if (index === -1) return { stale: [input.section] }
-    return planOf(context, found, { ...body, pieces: body.pieces.toSpliced(index, 1) })
+    return planOf(context, found, { head: body.head, pieces: body.pieces.toSpliced(index, 1) })
   })
 
 export const updateFields: OperationHandler<'update_fields'> = (input, context) =>

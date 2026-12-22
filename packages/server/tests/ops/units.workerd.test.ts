@@ -1,4 +1,4 @@
-import { firstSectionIds, type ResolvedSite } from '@hollware/core'
+import { firstSectionIds, newId, type ResolvedSite } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -15,6 +15,7 @@ const FRONTMATTER =
   '---\ntitle: Edge caching guide\ndescription: How to cache at the edge.\ndate: 2026-10-01\ntags:\n  - cloudflare\n  - cms\ntranslationGroup: edge-caching-guide\n---\n'
 
 const INTRO = '93b8ee5de49513ab613d77bf9548553e45f0e154001473341fb3ce0ea14c09d9'
+const BARE_INTRO = '7924dadaa8f426ea02ddd1e1c6d3977a59fa85b379abe9e9a79747ee12268933'
 const ALPHA = '171260d6ce591bec79e0663e6f5f4dfc3edae973a35053f166cce1128e93d7b1'
 const BETA = '7b24b9bb25dd2b5c1586eaa9818cec0caf2b3d8d5884d3d0008209bb7f0db05a'
 const TITLE = 'eb5a62480ad4e34d2d86d299b952727490a345cdac22028ccec8565b5bd9c115'
@@ -30,6 +31,34 @@ async function drafted(world: World, body = BODY) {
   }
   const [intro = '', alpha = '', beta = ''] = answer.sections?.created ?? []
   return { id: answer.entry.id, intro, alpha, beta }
+}
+
+const TIGHT = `${FRONTMATTER}## Alpha\n\nAlpha text about caching at the edge.\n\n## Beta\n\nBeta text about agents writing drafts.\n`
+
+const SPACED = `${FRONTMATTER}\n## Alpha\n\nAlpha text about caching at the edge.\n\n## Beta\n\nBeta text about agents writing drafts.\n`
+
+async function storedAs(world: World, markdown: string) {
+  const { id } = await drafted(
+    world,
+    '\n## Alpha\n\nAlpha text about caching at the edge.\n\n## Beta\n\nBeta text about agents writing drafts.\n',
+  )
+  const revision = newId('rev')
+  await world.db
+    .prepare(
+      `INSERT INTO revisions (id, site_id, entry_id, markdown, frontmatter, document, comark_version, pipeline_version,
+        word_count, code_words, verdict, actor_kind, actor_user_id, actor_token_id, actor_meta, created_at, updated_at)
+      SELECT ?3, site_id, entry_id, ?4, frontmatter, document, comark_version, pipeline_version,
+        word_count, code_words, verdict, actor_kind, actor_user_id, actor_token_id, actor_meta, created_at, updated_at
+      FROM revisions WHERE site_id = ?1 AND entry_id = ?2`,
+    )
+    .bind(world.tenant.key, id, revision, markdown)
+    .run()
+  await world.db
+    .prepare('UPDATE entries SET head_rev = ?3 WHERE site_id = ?1 AND id = ?2')
+    .bind(world.tenant.key, id, revision)
+    .run()
+  const [alpha = '', beta = ''] = firstSectionIds(id, [{ heading: 'Alpha' }, { heading: 'Beta' }])
+  return { id, alpha, beta }
 }
 
 async function countOf(world: World, id: string): Promise<number> {
@@ -208,6 +237,26 @@ describe('update_section', () => {
         sections: { kept: [intro, alpha, beta], created: [], deleted: [], ambiguous: [] },
       })
     }
+  })
+
+  it('clears the text above the first heading of a file with no frontmatter, and the sections after it keep their ids', async () => {
+    const world = await newWorld(env.DB, 'units-clear-bare')
+    const created = await world.agent.createDraft({ ...KEY, markdown: BODY })
+    const [intro = '', alpha = '', beta = ''] = created.sections?.created ?? []
+
+    const answer = await world.agent.updateSection({
+      id: created.entry?.id ?? '',
+      section: intro,
+      hash: BARE_INTRO,
+      markdown: '\n',
+    })
+
+    expect(answer).toMatchObject({
+      outcome: 'saved',
+      markdown:
+        '## Alpha\n\nAlpha text about caching at the edge.\n\n## Beta\n\nBeta text about agents writing drafts.\n',
+      sections: { kept: [alpha, beta], created: [], deleted: [intro], ambiguous: [] },
+    })
   })
 
   it('puts a section first, or moves one there, after the text above the first heading was cleared', async () => {
@@ -410,6 +459,18 @@ describe('insert_section', () => {
     ).rejects.toMatchObject({ code: 'invalid_input' })
   })
 
+  it('refuses a section with no text, first or after another, and saves nothing', async () => {
+    const world = await newWorld(env.DB, 'units-insert-blank')
+    const { id, alpha } = await storedAs(world, TIGHT)
+
+    for (const after of [null, alpha]) {
+      await expect(
+        world.agent.insertSection({ id, after, markdown: '  \n' }),
+      ).rejects.toMatchObject({ code: 'invalid_input' })
+    }
+    expect(await countOf(world, id)).toBe(2)
+  })
+
   it('answers conflict when the section to put it after is gone', async () => {
     const world = await newWorld(env.DB, 'units-insert-gone')
     const { id } = await drafted(world)
@@ -471,6 +532,88 @@ describe('delete_section', () => {
       ambiguous: [],
     })
     expect(stale.conflict?.stale).toEqual([beta])
+  })
+})
+
+describe('a revision stored with its first heading right after the frontmatter', () => {
+  it('takes a change of one section, which the formatter saves with a blank intro', async () => {
+    const world = await newWorld(env.DB, 'units-tight-update')
+    const { id, alpha, beta } = await storedAs(world, TIGHT)
+
+    const answer = await world.agent.updateSection({
+      id,
+      section: alpha,
+      hash: ALPHA,
+      markdown: '## Alpha\n\nNew alpha text.\n',
+    })
+
+    expect(answer).toMatchObject({
+      outcome: 'saved',
+      markdown: SPACED.replace('Alpha text about caching at the edge.', 'New alpha text.'),
+      sections: {
+        kept: [alpha, beta],
+        created: [expect.stringMatching(/^sec_/)],
+        deleted: [],
+        ambiguous: [],
+      },
+    })
+  })
+
+  it('takes a section put first', async () => {
+    const world = await newWorld(env.DB, 'units-tight-insert')
+    const { id, alpha, beta } = await storedAs(world, TIGHT)
+
+    const first = await world.agent.insertSection({
+      id,
+      after: null,
+      markdown: '## Zero\n\nFirst.\n',
+    })
+
+    expect(first.markdown).toBe(
+      `${FRONTMATTER}\n## Zero\n\nFirst.\n\n## Alpha\n\nAlpha text about caching at the edge.\n\n## Beta\n\nBeta text about agents writing drafts.\n`,
+    )
+    expect(first.sections?.kept).toEqual([alpha, beta])
+    expect(first.sections?.created).toHaveLength(2)
+  })
+
+  it('takes a section put after another', async () => {
+    const world = await newWorld(env.DB, 'units-tight-after')
+    const { id, alpha, beta } = await storedAs(world, TIGHT)
+
+    const answer = await world.agent.insertSection({
+      id,
+      after: alpha,
+      markdown: '## Gamma\n\nBetween.\n',
+    })
+
+    expect(answer.markdown).toBe(
+      `${FRONTMATTER}\n## Alpha\n\nAlpha text about caching at the edge.\n\n## Gamma\n\nBetween.\n\n## Beta\n\nBeta text about agents writing drafts.\n`,
+    )
+    expect(answer.sections?.kept).toEqual([alpha, beta])
+  })
+
+  it('moves a section first', async () => {
+    const world = await newWorld(env.DB, 'units-tight-move')
+    const { id, alpha, beta } = await storedAs(world, TIGHT)
+
+    const answer = await world.agent.moveSection({ id, section: beta, hash: BETA, after: null })
+
+    expect(answer.markdown).toBe(
+      `${FRONTMATTER}\n## Beta\n\nBeta text about agents writing drafts.\n\n## Alpha\n\nAlpha text about caching at the edge.\n`,
+    )
+    expect(answer.sections?.kept).toEqual([beta, alpha])
+  })
+
+  it('takes a section out', async () => {
+    const world = await newWorld(env.DB, 'units-tight-delete')
+    const { id, alpha, beta } = await storedAs(world, TIGHT)
+
+    const answer = await world.agent.deleteSection({ id, section: alpha, hash: ALPHA })
+
+    expect(answer.markdown).toBe(
+      `${FRONTMATTER}\n## Beta\n\nBeta text about agents writing drafts.\n`,
+    )
+    expect([answer.sections?.kept, answer.sections?.deleted]).toEqual([[beta], [alpha]])
   })
 })
 
