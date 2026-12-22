@@ -31,7 +31,7 @@
   to content read and write. Personal tokens default to 90 days, maximum 365 or explicit
   no expiry. Read tokens without a duration never expire. Bounds (`--collections`, `--paths`,
   `--changeset`) refuse `--read` and any scope beyond reading and writing entries and ChangeSets.
-  A bounded token stores its scopes in `bounds` and `[]` in `scopes`: a Worker of 2.4 grants it no operation and no route but the protocol of MCP (`tests/token.test.ts`).
+  A bounded token stores its scopes in `bounds` and `[]` in `scopes`: a Worker of 2.4 answers it the protocol of MCP with no tool and a 403 to every tool call and route of `/v1`; its oauth provider advertises `requiredScopes` and enforces none (`tests/token.test.ts`, gates from the tags or probed: `tests/conventions/pinned-release.test.ts`).
   D1 holds no ChangeSet, so `--changeset` warns that Hollware checks it on first use.
 - Fail on unfamiliar migration list output. Before pending remote upgrades require an export in .wrangler/hollware-backups or a Time Travel bookmark if full-text tables prevent export. Skip backup for a fresh database (0000_init.sql pending). Exports lock D1. See `tests/migrate.test.ts`.
 - Additive migrations run before upgrades while the previous Worker still serves.

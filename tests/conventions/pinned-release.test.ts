@@ -53,6 +53,39 @@ describe('the copy of a Worker of 2.4.1 that the CLI tests pin', { timeout: 60_0
     expect(Object.keys(releaseOperations(release).operations)).toHaveLength(88)
     expect(releaseRoutes(release).problems).toEqual([])
     expect(releaseRoutes(release).routes).toHaveLength(58)
+    const { gates } = releaseRoutes(release)
+    expect(
+      Object.fromEntries(
+        [
+          'ALL /mcp',
+          'ALL /mcp/editorial',
+          'POST /v1/ops/:name',
+          'GET /v1/site',
+          'POST /v1/preview/redeem',
+          'PUT /v1/assets',
+          'DELETE /v1/uploads/:id',
+          'GET /v1/backups/:date',
+          'GET /v1/assets/:id/original',
+          'GET /v1/admin/me',
+          'GET /v1/openapi.json',
+          'GET /v1',
+        ].map((route) => [route, gates.get(route) ?? 'underived']),
+      ),
+    ).toEqual({
+      'ALL /mcp': 'underived',
+      'ALL /mcp/editorial': 'underived',
+      'POST /v1/ops/:name': 'operation',
+      'GET /v1/site': ['content:read'],
+      'POST /v1/preview/redeem': ['content:read'],
+      'PUT /v1/assets': ['media:write'],
+      'DELETE /v1/uploads/:id': ['media:write'],
+      'GET /v1/backups/:date': ['site:owner'],
+      'GET /v1/assets/:id/original': ['content:read'],
+      'GET /v1/admin/me': 'admin',
+      'GET /v1/openapi.json': 'public',
+      'GET /v1': 'public',
+    })
+    expect(gates.size).toBe(56)
     expect(
       describeViolations(checkPinnedRelease({ release, pinned: file(PINNED, readText(PINNED)) })),
     ).toEqual([])
@@ -80,17 +113,52 @@ describe('the copy of a Worker of 2.4.1 that the CLI tests pin', { timeout: 60_0
       "export const createDraft = defineOperation({ name: 'create_draft', scopes: ['content:write'] })",
       'export const OPERATIONS = [createDraft, search]',
     ].join('\n')
-    const READS_TS =
-      "export const search = defineOperation({ name: 'search', scopes: ['content:read'] })"
+    const READS_TS = [
+      "export const search = defineOperation({ name: 'search', scopes: ['content:read'] })",
+      "export const uploadAsset = defineOperation({ name: 'upload_asset', scopes: ['media:write'] })",
+    ].join('\n')
+    const WHOLE_SITE_TS = [
+      'export function refusedWholeSite(principal: Principal, metadataUrl: string) {',
+      "  if (!principal.scopes.includes('content:read')) {",
+      "    return insufficientScope(['content:read'], metadataUrl)",
+      '  }',
+      '  return null',
+      '}',
+    ].join('\n')
     const ROUTES_TS = [
       "const REDEEM = '/v1/preview/redeem'",
       "const INDEX = new Set(['/v1'])",
       "app.all('/mcp', serve)",
+      "app.use('/v1/*', async (c, next) => {",
+      "  if (c.req.path.startsWith('/v1/ops/')) return next()",
+      '  if (INDEX.has(c.req.path)) return next()',
+      '  return options.protect(c, (principal) => refusedWholeSite(principal, url) ?? next())',
+      '})',
       'app.post(REDEEM, redeem)',
       'for (const path of INDEX) app.get(path, index)',
       "app.get('/health', health)",
       'app.all(`/.well-known/${path}`, metadata)',
-      "app.use('/v1/*', guard)",
+    ].join('\n')
+    const OPS_TS = [
+      "app.post('/v1/ops/:name', (c) =>",
+      "  options.protect(c, (principal) => cross(OPERATIONS.find((spec) => spec.name === c.req.param('name')), principal)),",
+      ')',
+    ].join('\n')
+    const ADMIN_TS = [
+      'const admin = (handle) => (c) =>',
+      "  options.protect(c, (principal) => (principal.kind !== 'oauth' ? refused() : handle(c, principal)))",
+      "app.get('/v1/admin/me', admin(me))",
+    ].join('\n')
+    const WRITES_TS = [
+      "import { uploadAsset as uploadAssetSpec } from '@hollware/core'",
+      'const asWriter = (c, proceed) =>',
+      '  protectWrites(c, (principal) =>',
+      '    missingScopes(principal, uploadAssetSpec.scopes).length > 0 ? refused() : proceed(principal),',
+      '  )',
+      "app.put('/v1/assets', (c) => asWriter(c, put))",
+      "app.get('/v1/backups/:date', (c) =>",
+      "  protectWrites(c, (principal) => (missingScopes(principal, ['site:owner']).length > 0 ? refused() : backup())),",
+      ')',
     ].join('\n')
     const release = [
       file('packages/core/src/scopes.ts', SCOPES_TS),
@@ -98,7 +166,11 @@ describe('the copy of a Worker of 2.4.1 that the CLI tests pin', { timeout: 60_0
       file('packages/core/src/operations/reads.ts', READS_TS),
       file('packages/server/src/auth/roles.ts', ROLES_TS),
       file('packages/server/src/auth/token.ts', TOKEN_TS),
+      file('packages/server/src/http/whole-site.ts', WHOLE_SITE_TS),
       file('packages/server/src/http/routes.ts', ROUTES_TS),
+      file('packages/server/src/http/ops-api.ts', OPS_TS),
+      file('packages/server/src/http/admin-api.ts', ADMIN_TS),
+      file('packages/server/src/http/writes.ts', WRITES_TS),
     ]
     const PINNED_TS = [
       "const SCOPES = ['content:read', 'content:write'] as const",
@@ -112,7 +184,15 @@ describe('the copy of a Worker of 2.4.1 that the CLI tests pin', { timeout: 60_0
       'const LOOKUP = `SELECT scopes FROM tokens WHERE hash = ?1`',
       'function parseTokenScopes(json: string) { return JSON.parse(json) }',
       "export const OPERATIONS_2_4_1 = { create_draft: ['content:write'], search: ['content:read'] }",
-      "export const TOKEN_ROUTES_2_4_1 = [['ALL', '/mcp', 'protocol'], ['POST', '/v1/preview/redeem', ['content:read']]]",
+      'export const TOKEN_ROUTES_2_4_1 = [',
+      "  ['ALL', '/mcp', 'protocol'],",
+      "  ['POST', '/v1/preview/redeem', ['content:read']],",
+      "  ['POST', '/v1/ops/:name', 'operation'],",
+      "  ['GET', '/v1/admin/me', 'admin'],",
+      "  ['PUT', '/v1/assets', ['media:write']],",
+      "  ['GET', '/v1/backups/:date', ['site:owner']],",
+      ']',
+      "export const PROBED_2_4_1 = [['ALL', '/mcp', 'protocol', { initialize: 200, 'tools/call': 403 }]]",
       "export const PUBLIC_ROUTES_2_4_1 = [['GET', '/v1']]",
     ].join('\n')
     const check = (pinned: string) =>
@@ -126,9 +206,123 @@ describe('the copy of a Worker of 2.4.1 that the CLI tests pin', { timeout: 60_0
 
     it('reads the routes of literal paths, constants and loops over constant sets', () => {
       expect(releaseRoutes(release)).toEqual({
-        routes: ['ALL /mcp', 'GET /v1', 'POST /v1/preview/redeem'],
+        routes: [
+          'ALL /mcp',
+          'GET /v1',
+          'GET /v1/admin/me',
+          'GET /v1/backups/:date',
+          'POST /v1/ops/:name',
+          'POST /v1/preview/redeem',
+          'PUT /v1/assets',
+        ],
+        gates: new Map<string, unknown>([
+          ['POST /v1/preview/redeem', ['content:read']],
+          ['GET /v1', 'public'],
+          ['POST /v1/ops/:name', 'operation'],
+          ['GET /v1/admin/me', 'admin'],
+          ['PUT /v1/assets', ['media:write']],
+          ['GET /v1/backups/:date', ['site:owner']],
+        ]),
         problems: [],
       })
+    })
+
+    const withRelease = (path: string, from: string, to: string) => {
+      const source = release.find((entry) => entry.path === path)?.text ?? ''
+      expect(source.includes(from)).toBe(true)
+      return release.map((entry) =>
+        entry.path === path ? file(path, source.replace(from, to)) : entry,
+      )
+    }
+
+    it.each([
+      [
+        'packages/server/src/http/writes.ts',
+        'uploadAssetSpec.scopes',
+        'otherSpec.scopes',
+        'packages/server/src/http/writes.ts: route PUT /v1/assets: otherSpec.scopes names no operation of @hollware/core defined by defineOperation with literal scopes',
+      ],
+      [
+        'packages/server/src/http/writes.ts',
+        "missingScopes(principal, ['site:owner']).length > 0 ? refused() : backup()",
+        "missingScopes(principal, ['site:owner']).length > 0 ? refused() : missingScopes(principal, ['content:read'])",
+        'packages/server/src/http/writes.ts: route GET /v1/backups/:date derives several gates: ["site:owner"], ["content:read"]',
+      ],
+      [
+        'packages/server/src/http/whole-site.ts',
+        "return insufficientScope(['content:read'], metadataUrl)",
+        "return insufficientScope(['review:read'], metadataUrl)",
+        'packages/server/src/http/whole-site.ts of the release declares no refusedWholeSite whose first check refuses a principal without one scope',
+      ],
+    ])(
+      'reports a release whose gate it cannot derive: %s with %j as %j',
+      (path, from, to, problem) => {
+        expect(releaseRoutes(withRelease(path, from, to)).problems).toEqual([problem])
+      },
+    )
+
+    it.each([
+      [
+        'packages/server/src/http/routes.ts',
+        '  if (INDEX.has(c.req.path)) return next()\n',
+        '',
+        [
+          'pinned-release/drift: route GET /v1 has the gate ["content:read"] in the release, not "public"',
+        ],
+      ],
+      [
+        'packages/server/src/http/routes.ts',
+        'for (const path of INDEX) app.get(path, index)',
+        'for (const path of INDEX) app.get(path, (c) => options.protect(c, index))',
+        [
+          'pinned-release/underived: the gate "public" of route GET /v1 is not one this guard derives from the release: probe a Worker of the release and record the statuses in PROBED_2_4_1',
+        ],
+      ],
+      [
+        'packages/server/src/http/admin-api.ts',
+        "principal.kind !== 'oauth' ? refused() : handle(c, principal)",
+        'handle(c, principal)',
+        [
+          'pinned-release/underived: the gate "admin" of route GET /v1/admin/me is not one this guard derives from the release: probe a Worker of the release and record the statuses in PROBED_2_4_1',
+        ],
+      ],
+      [
+        'packages/server/src/http/routes.ts',
+        "app.all('/mcp', serve)",
+        "app.all('/mcp', (c) => options.protect(c, (principal) => refusedWholeSite(principal, url) ?? serve(c)))",
+        [
+          'pinned-release/drift: route ALL /mcp has the gate ["content:read"] in the release, not "protocol"',
+          'pinned-release/probed: route ALL /mcp is probed, but the release derives its gate ["content:read"]',
+        ],
+      ],
+    ])(
+      'reports a copy whose gates a release with %s changed from %j to %j has not',
+      (path, from, to, violation) => {
+        expect(
+          checkPinnedRelease({
+            release: withRelease(path, from, to),
+            pinned: file(PINNED, PINNED_TS),
+          }).map((found) => `${found.rule}: ${found.message}`),
+        ).toEqual(violation)
+      },
+    )
+
+    it('reports a problem of the release once, however many routes meet it', () => {
+      const broken = withRelease(
+        'packages/server/src/http/whole-site.ts',
+        "return insufficientScope(['content:read'], metadataUrl)",
+        "return insufficientScope(['review:read'], metadataUrl)",
+      ).map((entry) =>
+        entry.path === 'packages/server/src/http/admin-api.ts'
+          ? file(
+              entry.path,
+              `${entry.text}\napp.get('/v1/admin/other', (c) => refusedWholeSite(c))`,
+            )
+          : entry,
+      )
+      expect(releaseRoutes(broken).problems).toEqual([
+        'packages/server/src/http/whole-site.ts of the release declares no refusedWholeSite whose first check refuses a principal without one scope',
+      ])
     })
 
     it('reports a route whose path it cannot read', () => {
@@ -151,19 +345,64 @@ describe('the copy of a Worker of 2.4.1 that the CLI tests pin', { timeout: 60_0
         'pinned-release/drift: operation search of the release is missing',
       ],
       [
-        "['ALL', '/mcp', 'protocol'], ",
+        "  ['GET', '/v1/admin/me', 'admin'],\n",
         '',
-        'pinned-release/drift: route ALL /mcp of the release is missing',
+        'pinned-release/drift: route GET /v1/admin/me of the release is missing',
       ],
       [
         "[['GET', '/v1']]",
-        "[['GET', '/v1'], ['GET', '/v1/admin/me']]",
-        'pinned-release/drift: route GET /v1/admin/me is not one of the release',
+        "[['GET', '/v1'], ['GET', '/v1/other']]",
+        'pinned-release/drift: route GET /v1/other is not one of the release',
       ],
       [
         "[['GET', '/v1']]",
-        "[['GET', '/v1'], ['ALL', '/mcp']]",
-        'pinned-release/copy: route ALL /mcp is listed more than once',
+        "[['GET', '/v1'], ['GET', '/v1']]",
+        'pinned-release/copy: route GET /v1 is listed more than once',
+      ],
+      [
+        "['GET', '/v1/backups/:date', ['site:owner']]",
+        "['GET', '/v1/backups/:date', ['content:read']]",
+        'pinned-release/drift: route GET /v1/backups/:date has the gate ["site:owner"] in the release, not ["content:read"]',
+      ],
+      [
+        "['GET', '/v1/admin/me', 'admin']",
+        "['GET', '/v1/admin/me', 'operation']",
+        'pinned-release/drift: route GET /v1/admin/me has the gate "admin" in the release, not "operation"',
+      ],
+      [
+        "['PUT', '/v1/assets', ['media:write']]",
+        "['PUT', '/v1/assets', 'protocol']",
+        'pinned-release/drift: route PUT /v1/assets has the gate ["media:write"] in the release, not "protocol"',
+      ],
+      [
+        "[['ALL', '/mcp', 'protocol', { initialize: 200, 'tools/call': 403 }]]",
+        '[]',
+        'pinned-release/underived: the gate "protocol" of route ALL /mcp is not one this guard derives from the release: probe a Worker of the release and record the statuses in PROBED_2_4_1',
+      ],
+      [
+        "'tools/call': 403",
+        "'tools/call': 200",
+        'pinned-release/probed: the probe of route ALL /mcp does not show the gate "protocol": initialize answered 200 and tools/call 403',
+      ],
+      [
+        "{ initialize: 200, 'tools/call': 403 }",
+        '{}',
+        'pinned-release/probed: the probe of route ALL /mcp records no status of each request',
+      ],
+      [
+        "['ALL', '/mcp', 'protocol', {",
+        "['ALL', '/mcp', 'admin', {",
+        'pinned-release/probed: route ALL /mcp is probed as "admin", not "protocol"',
+      ],
+      [
+        "{ initialize: 200, 'tools/call': 403 }]]",
+        "{ initialize: 200, 'tools/call': 403 }], ['GET', '/v1/backups/:date', ['site:owner'], { get: 403 }]]",
+        'pinned-release/probed: route GET /v1/backups/:date is probed, but the release derives its gate ["site:owner"]',
+      ],
+      [
+        "{ initialize: 200, 'tools/call': 403 }]]",
+        "{ initialize: 200, 'tools/call': 403 }], ['ALL', '/mcp/other', 'protocol', { initialize: 200, 'tools/call': 403 }]]",
+        'pinned-release/probed: route ALL /mcp/other is probed, but it is not one of TOKEN_ROUTES_2_4_1',
       ],
       [
         "owner: withImplied(['content:write'])",

@@ -98,7 +98,7 @@ function parseTokenScopes(json: string): Scope[] {
 }
 
 export const PINNED_FROM =
-  'git tags @hollware/core@2.4.1 and @hollware/server@2.4.1, checked by tests/conventions/pinned-release.test.ts; the gate of each route as a Worker of 2.4.1 answered it'
+  'git tags @hollware/core@2.4.1 and @hollware/server@2.4.1, checked by tests/conventions/pinned-release.test.ts, which derives the gate of each route from their source but the protocol of MCP, whose statuses a Worker of 2.4.1 answered a token of no scope in PROBED_2_4_1: @cloudflare/workers-oauth-provider 1.4.2 advertises requiredScopes and enforces none'
 
 export const OPERATIONS_2_4_1: Readonly<Record<string, readonly string[]>> = {
   abandon_changeset: ['changesets:write'],
@@ -249,6 +249,26 @@ export const TOKEN_ROUTES_2_4_1: readonly (readonly [string, string, Gate])[] = 
   ['POST', '/v1/admin/account/name', 'admin'],
   ['POST', '/v1/admin/account/apps/revoke', 'admin'],
   ['POST', '/v1/admin/account/sessions/end', 'admin'],
+]
+
+export const PROBED_2_4_1: readonly (readonly [
+  string,
+  string,
+  Gate,
+  Readonly<Record<string, number>>,
+])[] = [
+  [
+    'ALL',
+    '/mcp',
+    'protocol',
+    { initialize: 200, ping: 200, 'tools/list': 200, 'prompts/list': 200, 'tools/call': 403 },
+  ],
+  [
+    'ALL',
+    '/mcp/editorial',
+    'protocol',
+    { initialize: 200, ping: 200, 'tools/list': 200, 'tools/call': 403 },
+  ],
 ]
 
 export const PUBLIC_ROUTES_2_4_1: readonly (readonly [string, string])[] = [
