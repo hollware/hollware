@@ -13,10 +13,11 @@
 
 - `hollware/vite` is the Vite plugin `hollwareChunks()`: by default only the Cloudflare plugin's
   Worker, found by its entry in `rolldownOptions` or `rollupOptions` once every plugin configured it
-  (refuse none or several, `environments` names them) afresh at each `config`, one output read where Vite
-  reads it (`rolldownOptions`, else `rollupOptions`; refuse an ignored `rollupOptions.output`), one plan per environment, reset at
-  each `buildStart`, never keyed by rolldown's context objects, and module keys from the root Vite
-  resolved, never a realpath of it. See `tests/vite.test.ts`.
+  (refuse none or several, `environments` names them) afresh at each `config`, its output read and
+  written only in `rolldownOptions`, where Vite reads it (ignore `rollupOptions` beside it; refuse
+  an output only there), one plan per environment, reset at each `buildStart`, never keyed by
+  rolldown's context objects, and module keys from the root Vite resolved, never a realpath of it.
+  See `tests/vite.test.ts`.
 
 ## Database and deployment
 

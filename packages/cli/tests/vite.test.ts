@@ -743,75 +743,43 @@ describe('hollwareChunks of hollware/vite', () => {
     )
   })
 
-  it('reads the output from build.rollupOptions when only that is set, and refuses one Vite would ignore there', () => {
-    for (const name of ['read', 'preview', 'lazy']) {
+  it('reads and writes the output only in build.rolldownOptions, and refuses one only in build.rollupOptions', () => {
+    for (const output of [
+      { codeSplitting: { groups: [{ name: 'startup' }] } },
+      [{ format: 'es' }, { format: 'cjs' }],
+      { codeSplitting: false },
+    ]) {
       expect(() =>
         configure(hollwareChunks(), 'worker', {
-          build: {
-            rollupOptions: { input: ENTRY, output: { codeSplitting: { groups: [{ name }] } } },
-          },
+          build: { rollupOptions: { input: ENTRY, output } },
         }),
       ).toThrow(
-        `hollwareChunks() adds the group ${name} of the environment worker itself: remove it from build.rollupOptions.output.codeSplitting.groups.`,
+        'hollwareChunks() writes its groups to build.rolldownOptions, where Vite reads the output, and the environment worker sets its output only in build.rollupOptions: move its build options to build.rolldownOptions.',
       )
     }
-    expect(() =>
-      configure(hollwareChunks(), 'worker', {
-        build: { rollupOptions: { input: ENTRY, output: [{ format: 'es' }, { format: 'cjs' }] } },
-      }),
-    ).toThrow(
-      'hollwareChunks() groups the chunks of a single output, and the environment worker has 2 in build.rollupOptions.output: give it one output object.',
+    const ignored = {
+      input: 'main.ts',
+      output: [
+        { codeSplitting: { groups: [{ name: 'lazy', test: (id: string) => id.endsWith('.ts') }] } },
+      ],
+    }
+    const config: Environment = {
+      build: {
+        rolldownOptions: {
+          input: ENTRY,
+          output: { codeSplitting: { groups: [{ name: 'startup', test: () => true }] } },
+        },
+        rollupOptions: ignored,
+      },
+    }
+    const result = configure(hollwareChunks(), 'worker', config)
+    expect(Object.keys(result?.build ?? {})).toEqual(['rolldownOptions'])
+    expect(installed(hollwareChunks(), 'worker', config).groups.map((group) => group.name)).toEqual(
+      ['read', 'preview', expect.any(Function)],
     )
+    expect(config.build?.rollupOptions).toBe(ignored)
     expect(
-      configure(hollwareChunks(), 'worker', {
-        build: { rollupOptions: { input: ENTRY, output: { codeSplitting: false } } },
-      }),
-    ).toBe(undefined)
-    expect(() =>
-      configure(hollwareChunks(), 'worker', {
-        build: {
-          rolldownOptions: { input: ENTRY },
-          rollupOptions: { output: { codeSplitting: { groups: [{ name: 'lazy' }] } } },
-        },
-      }),
-    ).toThrow(
-      'hollwareChunks() reads the output of the environment worker where Vite does, and Vite ignores build.rollupOptions when build.rolldownOptions is set: move its output to build.rolldownOptions.output.',
-    )
-    expect(() =>
-      configure(hollwareChunks(), 'worker', {
-        build: {
-          rolldownOptions: {
-            input: ENTRY,
-            output: { codeSplitting: { groups: [{ name: 'lazy' }] } },
-          },
-          rollupOptions: { input: ENTRY },
-        },
-      }),
-    ).toThrow(
-      'hollwareChunks() adds the group lazy of the environment worker itself: remove it from build.rolldownOptions.output.codeSplitting.groups.',
-    )
-    const shared = { input: ENTRY, output: { codeSplitting: { groups: [{ name: 'startup' }] } } }
-    expect(
-      installed(hollwareChunks(), 'worker', {
-        build: { rolldownOptions: shared, rollupOptions: shared },
-      }).groups.map((group) => group.name),
-    ).toEqual(['read', 'preview', expect.any(Function)])
-    expect(
-      installed(hollwareChunks(), 'worker', {
-        build: {
-          rolldownOptions: { input: ENTRY, output: shared.output },
-          rollupOptions: { output: shared.output },
-        },
-      }).groups,
-    ).toHaveLength(3)
-    const cloned = () => ({ codeSplitting: { groups: [{ name: 'startup', test: /startup/ }] } })
-    expect(
-      installed(hollwareChunks(), 'worker', {
-        build: {
-          rolldownOptions: { input: ENTRY, output: cloned() },
-          rollupOptions: { input: ENTRY, output: cloned() },
-        },
-      }).groups,
+      installed(hollwareChunks(), 'worker', { build: { rollupOptions: { input: ENTRY } } }).groups,
     ).toHaveLength(3)
   })
 
