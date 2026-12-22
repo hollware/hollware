@@ -7,6 +7,7 @@ import type { Auth } from '../app/lib/auth.ts'
 import {
   deleteRecipe,
   layoutChoice,
+  layoutRead,
   readLayouts,
   readRecipe,
   recipeNodes,
@@ -14,6 +15,7 @@ import {
   saveLayout,
   saveRecipe,
   validRecipeName,
+  type CollectionLayout,
   type StoredRecipe,
 } from '../app/lib/recipes.ts'
 
@@ -308,5 +310,42 @@ it('takes a recipe name as the server does', () => {
     false,
     false,
     false,
+  ])
+})
+
+it('saves a layout only once it holds what the site or the ChangeSet has, and says why not', () => {
+  const ours: CollectionLayout = { revision: 5, default: 'stack', field: 'recipe' }
+  const live: Record<string, CollectionLayout> = {
+    blog: { revision: 3, default: 'landing', field: null },
+  }
+  const reading = { querying: true, failed: false, held: undefined }
+  const failed = { querying: false, failed: true, held: { blog: ours } }
+  const retried = { querying: true, failed: true, held: { blog: ours } }
+  const none: Record<string, CollectionLayout | null> = { docs: null }
+  const held = { querying: false, failed: false, held: none }
+  const proposed = { querying: false, failed: false, held: { blog: ours, docs: null } }
+
+  expect([
+    layoutRead('blog', null, null),
+    layoutRead('blog', live, null),
+    layoutRead('docs', live, null),
+    layoutRead('blog', live, reading),
+    layoutRead('blog', live, failed),
+    layoutRead('blog', live, retried),
+    layoutRead('blog', live, { querying: false, failed: false, held: undefined }),
+    layoutRead('blog', live, held),
+    layoutRead('blog', live, proposed),
+    layoutRead('docs', live, proposed),
+  ]).toEqual([
+    { state: 'reading' },
+    { state: 'held', layout: live['blog'] },
+    { state: 'held', layout: null },
+    { state: 'reading' },
+    { state: 'unread' },
+    { state: 'reading' },
+    { state: 'reading' },
+    { state: 'held', layout: live['blog'] },
+    { state: 'held', layout: ours },
+    { state: 'held', layout: null },
   ])
 })

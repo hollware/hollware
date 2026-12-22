@@ -3,13 +3,19 @@ import { computed, ref, watch } from 'vue'
 import { useMessages } from '../i18n/index.ts'
 import { useDraft, type Draft } from '../lib/draft.ts'
 import { useTypedOver } from '../lib/kept.ts'
-import { layoutChoice, type CollectionLayout, type LayoutChoice } from '../lib/recipes.ts'
+import {
+  layoutChoice,
+  type CollectionLayout,
+  type LayoutChoice,
+  type LayoutRead,
+} from '../lib/recipes.ts'
 
 const NONE = '-'
 
 const props = defineProps<{
   collection: string
   layout: CollectionLayout | null | undefined
+  state: LayoutRead<CollectionLayout>['state']
   at: string
   recipes: readonly string[]
   busy: boolean
@@ -71,9 +77,11 @@ const choices = computed(() => [
       icon="i-lucide-save"
       variant="soft"
       :loading="busy"
-      :disabled="layout === undefined || locked"
+      :disabled="state !== 'held' || locked"
       @click="emit('save', draft, choice())"
     />
+    <p v-if="state === 'reading'" class="text-sm text-muted">{{ m.recipes.layoutReading }}</p>
+    <p v-else-if="state === 'unread'" class="text-sm text-error">{{ m.recipes.layoutsNotRead }}</p>
     <UAlert
       v-if="layout?.over !== undefined"
       color="warning"
