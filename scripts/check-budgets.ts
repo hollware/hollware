@@ -1,4 +1,4 @@
-import { parseSync, Visitor } from 'vite-plus'
+import { createBuilder, loadConfigFromFile, parseSync, Visitor } from 'vite-plus'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -349,6 +349,9 @@ export interface Violation {
     | 'startup-ceiling'
     | 'chunk-cycle'
     | 'lazy-chunk-count'
+    | 'rebuild-lookups'
+    | 'rebuild-cycle'
+    | 'rebuild-chunks'
   readonly message: string
 }
 
@@ -702,7 +705,7 @@ async function measureWrites(root: string, workerDirectory: string): Promise<Wri
   }
 }
 
-function findWorkerDirectory(outDir: string): string {
+export function findWorkerDirectory(outDir: string): string {
   const found = readdirSync(outDir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && existsSync(join(outDir, entry.name, 'wrangler.json')))
     .map((entry) => join(outDir, entry.name))
@@ -711,6 +714,99 @@ function findWorkerDirectory(outDir: string): string {
     throw new Error(`expected one Worker in the build at ${outDir}, found ${found.length}`)
   }
   return only
+}
+
+export interface Rebuild {
+  readonly asked: readonly string[]
+  readonly measurement: Measurement
+}
+
+export function checkRebuild(builds: readonly Rebuild[]): Violation[] {
+  const violations: Violation[] = []
+  for (const [index, build] of builds.entries()) {
+    const once = new Set(build.asked).size
+    if (once === 0 || once !== build.asked.length) {
+      violations.push({
+        rule: 'rebuild-lookups',
+        message: `Build ${index + 1} of the playground through one vite.config asked rolldown ${build.asked.length} times about ${once} modules through lazyChunks() of hollware/vite, which looks up each module of a build once: a lookup per name makes a build quadratic in its modules, and none means the build never named a lazy module.`,
+      })
+    }
+    for (const cycle of build.measurement.cycles) {
+      violations.push({
+        rule: 'rebuild-cycle',
+        message: `Build ${index + 1} of the playground through one vite.config has the chunks ${cycle.join(', ')}, which import each other: lazyChunks() of hollware/vite planned it with the graph of an earlier build.`,
+      })
+    }
+  }
+  const counts = builds.map(
+    (build) => build.measurement.modules.filter((module) => !module.startup).length,
+  )
+  if (new Set(counts).size > 1) {
+    violations.push({
+      rule: 'rebuild-chunks',
+      message: `Builds of the playground through one vite.config made ${counts.join(', ')} lazy chunks of one graph: lazyChunks() of hollware/vite carried a plan from one build into the next.`,
+    })
+  }
+  return violations
+}
+
+function isNamedGroup(value: unknown): value is Record<string, unknown> & { name: Function } {
+  return isRecord(value) && typeof value.name === 'function'
+}
+
+async function rebuildPlayground(root: string, outDir: string): Promise<Rebuild[]> {
+  const playground = join(root, 'apps/playground')
+  const loaded = await loadConfigFromFile(
+    { command: 'build', mode: 'production' },
+    join(playground, 'vite.config.ts'),
+    playground,
+    'silent',
+  )
+  if (loaded === null) throw new Error(`${playground}/vite.config.ts did not load`)
+  const output = loaded.config.build?.rolldownOptions?.output
+  const splitting = isRecord(output) ? output.codeSplitting : undefined
+  const groups = isRecord(splitting) && Array.isArray(splitting.groups) ? splitting.groups : []
+  const lazy: unknown = groups.find(isNamedGroup)
+  if (!isNamedGroup(lazy))
+    throw new Error('the playground names no codeSplitting group with a function')
+  const name = lazy.name
+  const wrapped = new WeakSet<object>()
+  const asked: string[][] = []
+  lazy.name = (id: unknown, graph: unknown): unknown => {
+    if (isRecord(graph) && !wrapped.has(graph)) {
+      wrapped.add(graph)
+      const lookup: unknown = graph.getModuleInfo
+      graph.getModuleInfo = (module: string): unknown => {
+        asked.at(-1)?.push(module)
+        return typeof lookup === 'function' ? Reflect.apply(lookup, graph, [module]) : null
+      }
+    }
+    return Reflect.apply(name, lazy, [id, graph])
+  }
+  const builds: Rebuild[] = []
+  for (let build = 0; build < 2; build += 1) {
+    const directory = join(outDir, `build-${build}`)
+    const lookups: string[] = []
+    asked.push(lookups)
+    const builder = await createBuilder(
+      {
+        ...loaded.config,
+        root: playground,
+        configFile: false,
+        logLevel: 'silent',
+        build: {
+          ...loaded.config.build,
+          outDir: directory,
+          manifest: true,
+          sourcemap: 'hidden',
+        },
+      },
+      null,
+    )
+    await builder.buildApp()
+    builds.push({ asked: lookups, measurement: measureBuild(findWorkerDirectory(directory)) })
+  }
+  return builds
 }
 
 function buildPlayground(root: string, outDir: string, env: NodeJS.ProcessEnv): string {
@@ -766,8 +862,9 @@ export async function main(root: string, argv: readonly string[]): Promise<numbe
     const measurement = measureBuild(workerDirectory, true)
     const startup = sizesOnly ? null : measureStartup(root, workerDirectory, env)
     const admin = measureAdmin(buildAdmin(root, join(outDir, 'admin'), env))
+    const rebuilt = await rebuildPlayground(root, join(outDir, 'rebuilds'))
     const ofWorker = checkRun(measurement, startup, budgets)
-    const violations = [...ofWorker, ...checkAdmin(admin, budgets)]
+    const violations = [...ofWorker, ...checkRebuild(rebuilt), ...checkAdmin(admin, budgets)]
     console.log(report(measurement, budgets))
     console.log(
       `  admin: ${kib(admin.entryGzipBytes)} before its first screen (ceiling ${budgets.adminEntry.gzipKiB} KiB), ${kib(admin.totalGzipBytes)} in all (ceiling ${budgets.admin.gzipKiB} KiB)`,
@@ -778,6 +875,9 @@ export async function main(root: string, argv: readonly string[]): Promise<numbe
         `  ${budgets.lazyPackages.packages.join(' and ')} and ${budgets.lazySources.files.length} sources of Hollware sit in ${lazy} lazy chunks, none in the startup modules`,
       )
     }
+    console.log(
+      `  rebuilt twice through one vite.config: ${rebuilt.map((build) => `${new Set(build.asked).size} modules looked up, ${build.measurement.modules.filter((module) => !module.startup).length} lazy chunks`).join('; ')}`,
+    )
     if (startup !== null) {
       console.log(
         `\nStartup, active time of \`wrangler check startup\`, ${RUNS} runs: median ${median(startup).toFixed(1)} ms (${startup.map((ms) => ms.toFixed(1)).join(', ')}) (ceiling ${budgets.startup.ms} ms)`,

@@ -5,9 +5,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vite-plus/test'
 import {
   checkAdmin,
   checkBudgets,
+  checkRebuild,
   checkRun,
   checkStartup,
   chunkCycles,
+  findWorkerDirectory,
   gzipBytes,
   measureAdmin,
   measureBuild,
@@ -487,6 +489,77 @@ describe('lazy chunk count', () => {
     expect(checkBudgets(measurement(1, 1, lazy(4)), counted).map(({ rule }) => rule)).toEqual([
       'lazy-chunk-count',
     ])
+  })
+})
+
+describe('checkRebuild', () => {
+  const built = (lazyChunks: number, cycles: string[][] = []): Measurement => ({
+    ...measurement(1, 1, [
+      module('index.js', true),
+      ...Array.from({ length: lazyChunks }, (_, n) => module(`${n}.js`, false)),
+    ]),
+    cycles,
+  })
+
+  it('passes two builds through one config that look each module up once and make the same lazy chunks', () => {
+    expect(
+      checkRebuild([
+        { asked: ['a', 'b', 'c'], measurement: built(2) },
+        { asked: ['c', 'a', 'b'], measurement: built(2) },
+      ]),
+    ).toEqual([])
+  })
+
+  it('fails a build that looks a module up twice or none, has a cycle, or makes other lazy chunks than the first', () => {
+    expect(
+      checkRebuild([
+        { asked: ['a', 'b', 'a'], measurement: built(2) },
+        { asked: [], measurement: built(3, [['x.js', 'y.js']]) },
+      ]),
+    ).toEqual([
+      {
+        rule: 'rebuild-lookups',
+        message:
+          'Build 1 of the playground through one vite.config asked rolldown 3 times about 2 modules through lazyChunks() of hollware/vite, which looks up each module of a build once: a lookup per name makes a build quadratic in its modules, and none means the build never named a lazy module.',
+      },
+      {
+        rule: 'rebuild-lookups',
+        message:
+          'Build 2 of the playground through one vite.config asked rolldown 0 times about 0 modules through lazyChunks() of hollware/vite, which looks up each module of a build once: a lookup per name makes a build quadratic in its modules, and none means the build never named a lazy module.',
+      },
+      {
+        rule: 'rebuild-cycle',
+        message:
+          'Build 2 of the playground through one vite.config has the chunks x.js, y.js, which import each other: lazyChunks() of hollware/vite planned it with the graph of an earlier build.',
+      },
+      {
+        rule: 'rebuild-chunks',
+        message:
+          'Builds of the playground through one vite.config made 2, 3 lazy chunks of one graph: lazyChunks() of hollware/vite carried a plan from one build into the next.',
+      },
+    ])
+  })
+})
+
+describe('findWorkerDirectory', () => {
+  it('finds the one directory of a build with a wrangler.json, whatever the other directories', () => {
+    write('client/index.html', '')
+    write('client/assets/a.js', '')
+    write('hollware_playground/wrangler.json', '{}')
+    write('aaa.json', '{}')
+    expect(findWorkerDirectory(directory)).toBe(join(directory, 'hollware_playground'))
+  })
+
+  it('refuses a build with no Worker or with two', () => {
+    write('client/index.html', '')
+    expect(() => findWorkerDirectory(directory)).toThrow(
+      `expected one Worker in the build at ${directory}, found 0`,
+    )
+    write('one/wrangler.json', '{}')
+    write('two/wrangler.json', '{}')
+    expect(() => findWorkerDirectory(directory)).toThrow(
+      `expected one Worker in the build at ${directory}, found 2`,
+    )
   })
 })
 

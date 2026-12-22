@@ -50,7 +50,8 @@ The hook runs `vp run check:commit` before each commit. Install Chromium once wi
   lazySources in startup, fails above startup.ms and reports write costs.
   It also rejects write handlers in the static imports of lazy RPC reads, any import cycle
   between chunks and a lazy chunk count outside `lazyChunks` in `budgets.json`. `lazyChunks()` of
-  `hollware/vite` merges lazy chunks without making one, planned from the module graph.
+  `hollware/vite` merges lazy chunks without making one, planned from each build's module graph,
+  which it checks by building the playground twice through one `vite.config`.
 
 ## Layout
 

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 export interface ChunkModule {
   readonly id: string
   readonly isEntry: boolean
@@ -30,15 +32,17 @@ const EXTERNAL_ID = /^[a-z][\d+.a-z-]+:/i
 function discover(
   start: readonly string[],
   graph: ChunkGraph,
-  known: Map<string, string | null>,
-): Map<string, ChunkModule> {
+  missing: Set<string>,
+  planned: ReadonlyMap<string, string | null>,
+): Map<string, ChunkModule> | null {
   const modules = new Map<string, ChunkModule>()
   const pending = [...start]
   for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
-    if (modules.has(id) || known.has(id)) continue
+    if (modules.has(id) || missing.has(id)) continue
+    if (planned.has(id)) return null
     const info = graph.getModuleInfo(id)
     if (info === null || (info.code === null && EXTERNAL_ID.test(id))) {
-      known.set(id, null)
+      missing.add(id)
       continue
     }
     modules.set(id, info)
@@ -184,15 +188,20 @@ function planComponent(
   return [...live].sort((a, b) => a - b).map((index) => groups[index]?.members ?? [])
 }
 
+function chunkName(members: readonly string[]): string {
+  const [first = ''] = members
+  return `lazy-${createHash('sha256').update(first).digest('hex').slice(0, 16)}`
+}
+
 export function planLazyChunks(
   start: readonly string[],
   graph: ChunkGraph,
   options: LazyChunksOptions,
 ): Map<string, string> {
   const names = new Map<string, string>()
-  const modules = discover(start, graph, new Map())
-  for (const [index, members] of planComponent(modules, options).entries()) {
-    for (const id of members) names.set(id, `lazy-${index}`)
+  const modules = discover(start, graph, new Set(), new Map()) ?? new Map<string, ChunkModule>()
+  for (const members of planComponent(modules, options)) {
+    for (const id of members) names.set(id, chunkName(members))
   }
   return names
 }
@@ -202,23 +211,39 @@ export interface LazyChunksGroup {
   readonly test: (id: string) => boolean
 }
 
+interface Build {
+  readonly planned: Map<string, string | null>
+  readonly missing: Set<string>
+  readonly named: Set<string>
+}
+
+const newBuild = (): Build => ({ planned: new Map(), missing: new Set(), named: new Set() })
+
 export function lazyChunks(options: LazyChunksOptions): LazyChunksGroup {
-  const builds = new WeakMap<ChunkGraph, Map<string, string | null>>()
-  const ordinals = new Map<string, number>()
+  const builds = new WeakMap<ChunkGraph, Build>()
   return {
     test: () => true,
     name: (id, graph) => {
-      const known = builds.get(graph) ?? new Map<string, string | null>()
-      builds.set(graph, known)
-      const modules = discover([id], graph, known)
-      for (const module of modules.keys()) known.set(module, null)
-      for (const members of planComponent(modules, options)) {
-        const [first = ''] = members
-        const ordinal = ordinals.get(first) ?? ordinals.size
-        ordinals.set(first, ordinal)
-        for (const member of members) known.set(member, `lazy-${ordinal}`)
+      let build = builds.get(graph)
+      if (build === undefined || build.named.has(id)) {
+        build = newBuild()
+        builds.set(graph, build)
       }
-      return known.get(id) ?? null
+      build.named.add(id)
+      if (build.planned.has(id) || build.missing.has(id)) return build.planned.get(id) ?? null
+      let modules = discover([id], graph, build.missing, build.planned)
+      if (modules === null) {
+        build = newBuild()
+        build.named.add(id)
+        builds.set(graph, build)
+        modules = discover([id], graph, build.missing, build.planned) ?? new Map()
+      }
+      for (const module of modules.keys()) build.planned.set(module, null)
+      for (const members of planComponent(modules, options)) {
+        const name = chunkName(members)
+        for (const member of members) build.planned.set(member, name)
+      }
+      return build.planned.get(id) ?? null
     },
   }
 }
