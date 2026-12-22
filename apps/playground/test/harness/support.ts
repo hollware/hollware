@@ -27,6 +27,7 @@ export async function seedOwnerToken(
   server: TestHarness,
   scopes: readonly string[] = ALL_SCOPES,
   site: string = SITE_KEY,
+  bounds: string | null = null,
 ): Promise<string> {
   const env = await server.getWorker<{ DB: Database }>(HOLLWARE_WORKER).getEnv()
   const now = new Date().toISOString()
@@ -43,9 +44,17 @@ export async function seedOwnerToken(
       "INSERT INTO members (id, site_id, user_id, role, created_at, updated_at) VALUES (?1, ?2, ?3, 'owner', ?4, ?4)",
     ).bind(newId('mbr'), site, userId, now),
     env.DB.prepare(
-      `INSERT INTO tokens (id, site_id, user_id, label, hash, scopes, created_at, updated_at)
-          VALUES (?1, ?2, ?3, 'harness', ?4, ?5, ?6, ?6)`,
-    ).bind(newId('tok'), site, userId, await hashPersonalToken(token), JSON.stringify(scopes), now),
+      `INSERT INTO tokens (id, site_id, user_id, label, hash, scopes, created_at, updated_at, bounds)
+          VALUES (?1, ?2, ?3, 'harness', ?4, ?5, ?6, ?6, ?7)`,
+    ).bind(
+      newId('tok'),
+      site,
+      userId,
+      await hashPersonalToken(token),
+      JSON.stringify(scopes),
+      now,
+      bounds,
+    ),
   ])
   return token
 }
