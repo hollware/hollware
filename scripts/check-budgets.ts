@@ -1,3 +1,4 @@
+import { parseSync, Visitor } from 'vite-plus'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -108,6 +109,7 @@ export interface ModuleSize {
   readonly file: string
   readonly bytes: number
   readonly gzipBytes: number
+  readonly read?: 'published' | 'preview' | undefined
   readonly startup: boolean
   readonly packages: readonly string[]
   readonly sources: readonly string[]
@@ -145,10 +147,42 @@ function readJson(path: string): unknown {
   return JSON.parse(readFileSync(path, 'utf8'))
 }
 
-function sourcesOf(path: string): string[] {
+const READERS = [
+  'rpc/methods',
+  'db/reads',
+  'db/indexed',
+  'ops/read-handlers',
+  'ops/get-entry',
+  'ops/resolve',
+  'ops/describe-site',
+  'ops/list-entries',
+  'ops/search',
+].map((name) => '/server/src/' + name + '.ts')
+const PREVIEW = '/server/src/ops/candidate.ts'
+
+function sourcesOf(path: string, reads: Set<string>): string[] {
   if (!existsSync(`${path}.map`)) return []
   const map = readJson(`${path}.map`)
   const sources = isRecord(map) && Array.isArray(map.sources) ? map.sources : []
+  const contents = isRecord(map) && Array.isArray(map.sourcesContent) ? map.sourcesContent : []
+  for (const [i, source] of sources.entries()) {
+    if (typeof source !== 'string' || !READERS.some((file) => source.endsWith(file))) continue
+    const text: unknown = contents[i]
+    if (typeof text !== 'string')
+      throw new Error(`Missing source text for ${source} in ${path}.map`)
+    new Visitor({
+      ImportExpression({ source: node }) {
+        const name =
+          node.type === 'Literal'
+            ? node.value
+            : node.type === 'TemplateLiteral' && node.expressions.length === 0
+              ? node.quasis[0]?.value.cooked
+              : null
+        if (typeof name === 'string' && name.startsWith('.') && name.endsWith('.ts'))
+          reads.add(resolve(dirname(path), dirname(source), name).split('\\').join('/'))
+      },
+    }).visit(parseSync(source, text).program)
+  }
   return sources.filter((source): source is string => typeof source === 'string')
 }
 
@@ -168,7 +202,7 @@ function ownSourcesIn(path: string, sources: readonly string[]): string[] {
     .sort()
 }
 
-function startupFiles(directory: string, main: string): Set<string> {
+function graphOf(directory: string) {
   const manifestPath = join(directory, '.vite', 'manifest.json')
   if (!existsSync(manifestPath)) {
     throw new Error(`${manifestPath} does not exist: the build must write its Vite manifest`)
@@ -176,31 +210,37 @@ function startupFiles(directory: string, main: string): Set<string> {
   const manifest = readJson(manifestPath)
   const chunks = isRecord(manifest) ? Object.values(manifest).filter(isRecord) : []
   const byKey = new Map(Object.entries(isRecord(manifest) ? manifest : {}))
-  const entry = chunks.find((chunk) => chunk.file === main)
-  if (entry === undefined) throw new Error(`the Vite manifest has no chunk for ${main}`)
-  const files = new Set<string>()
-  const pending: unknown[] = [entry]
-  for (let chunk = pending.pop(); chunk !== undefined; chunk = pending.pop()) {
-    if (!isRecord(chunk) || typeof chunk.file !== 'string' || files.has(chunk.file)) continue
-    files.add(chunk.file)
-    if (Array.isArray(chunk.imports)) {
-      for (const key of chunk.imports) pending.push(byKey.get(String(key)))
+  return (roots: string[]) => {
+    const files = new Set<string>()
+    const pending: unknown[] = roots.map((root) => {
+      const entry = chunks.find((chunk) => chunk.file === root)
+      if (entry === undefined) throw new Error(`the Vite manifest has no chunk for ${root}`)
+      return entry
+    })
+    for (let chunk = pending.pop(); chunk !== undefined; chunk = pending.pop()) {
+      if (!isRecord(chunk) || typeof chunk.file !== 'string' || files.has(chunk.file)) continue
+      files.add(chunk.file)
+      if (Array.isArray(chunk.imports)) {
+        for (const key of chunk.imports) pending.push(byKey.get(String(key)))
+      }
     }
+    return files
   }
-  return files
 }
 
-export function measureBuild(directory: string): Measurement {
+export function measureBuild(directory: string, requireReaders = false): Measurement {
   const config = readJson(join(directory, 'wrangler.json'))
   const main = isRecord(config) && typeof config.main === 'string' ? config.main : undefined
   if (main === undefined) throw new Error(`${directory}/wrangler.json has no "main"`)
-  const startup = startupFiles(directory, main)
+  const closure = graphOf(directory)
+  const startup = closure([main])
+  const roots = new Set<string>()
   const modules = moduleFiles(directory)
     .sort()
     .map((file): ModuleSize => {
       const path = join(directory, file)
       const content = readFileSync(path)
-      const sources = sourcesOf(path)
+      const sources = sourcesOf(path, roots)
       return {
         file,
         bytes: content.length,
@@ -213,11 +253,32 @@ export function measureBuild(directory: string): Measurement {
   if (!modules.some((module) => module.file === main)) {
     throw new Error(`the main module ${main} is not among the files of ${directory}`)
   }
+  if (requireReaders) {
+    for (const file of READERS) {
+      if (!modules.some((m) => m.sources.some((source) => source.endsWith(file))))
+        throw new Error(`Missing RPC reader ${file} in the source maps`)
+    }
+  }
+  const reachable = (preview: boolean) =>
+    closure(
+      modules
+        .filter(
+          (m) =>
+            !m.startup &&
+            m.sources.some((source) => roots.has(source) && source.endsWith(PREVIEW) === preview),
+        )
+        .map((m) => m.file),
+    )
+  const published = reachable(false)
+  const previews = reachable(true)
   const sum = (selected: readonly ModuleSize[]) =>
     selected.reduce((total, module) => total + module.gzipBytes, 0)
   return {
     main,
-    modules,
+    modules: modules.map((m) => ({
+      ...m,
+      read: published.has(m.file) ? 'published' : previews.has(m.file) ? 'preview' : undefined,
+    })),
     startupGzipBytes: sum(modules.filter((module) => module.startup)),
     totalGzipBytes: sum(modules),
   }
@@ -250,6 +311,7 @@ export interface Violation {
     | 'total-ceiling'
     | 'admin-entry-ceiling'
     | 'admin-ceiling'
+    | 'read-imports-write'
     | 'not-lazy'
     | 'no-lazy-chunk'
     | 'warm-write-ceiling'
@@ -304,6 +366,29 @@ export function checkBudgets(measurement: Measurement, budgets: Budgets): Violat
     ),
   ]
 
+  for (const m of measurement.modules) {
+    if (!m.read) continue
+    const heavy =
+      m.packages.find(
+        (name) =>
+          budgets.lazyPackages.packages.includes(name) &&
+          !(
+            name === '@cfworker/json-schema' &&
+            m.read === 'preview' &&
+            m.sources.some((s) => s.endsWith(PREVIEW))
+          ),
+      ) ??
+      m.sources.find((source) =>
+        /\/server\/src\/(?:mcp\/endpoint|ops\/(?:index|publish|create-draft|update-draft|trash|grants|menus|blocks|block-types|move|unpublish|schedule-unpublish)|db\/writes|http\/gateway|oauth\/grants)\.ts$/.test(
+          source,
+        ),
+      )
+    if (heavy)
+      violations.push({
+        rule: 'read-imports-write',
+        message: `An RPC read loads ${heavy} through ${m.file}.`,
+      })
+  }
   const withMaps = measurement.modules.some((module) => module.packages.length > 0)
   for (const name of budgets.lazyPackages.packages) {
     const inStartup = measurement.modules.filter(
@@ -596,7 +681,7 @@ export async function main(root: string, argv: readonly string[]): Promise<numbe
   const outDir = mkdtempSync(join(tmpdir(), 'check-budgets-'))
   try {
     const workerDirectory = buildPlayground(root, outDir, env)
-    const measurement = measureBuild(workerDirectory)
+    const measurement = measureBuild(workerDirectory, true)
     const startup = sizesOnly ? null : measureStartup(root, workerDirectory, env)
     const admin = measureAdmin(buildAdmin(root, join(outDir, 'admin'), env))
     const ofWorker = checkRun(measurement, startup, budgets)

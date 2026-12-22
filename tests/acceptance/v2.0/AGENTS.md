@@ -1,0 +1,27 @@
+# Guarantees of 2.0
+
+The ChangeSets of phase 1 run on a site that keeps its content in its SiteStore (`tests/acceptance/v2.0/support/suite.ts`), from an agent over MCP and a person of the admin over `/v1/ops`. "An agent cannot break your site" holds for an agent without `content:publish`, `schema:admin` or `site:owner`: an owner who gives one of them to an agent lets it change the site on its own.
+
+- AC-2.0-1: an agent changes five entries and a redirect in a ChangeSet, and every read of the site, over RPC and its pages, stays as it was.
+- AC-2.0-2: no agent approves, activates or rolls back, even with the owner's own token and every scope; only a person of the admin does, signed in as `auth.decideWith` asks.
+- AC-2.0-3: a contract that fails now blocks the activation of an approved ChangeSet, which writes nothing.
+- AC-2.0-4: a change to the ChangeSet, or anything the site publishes after the approval, voids it, and the activation answers void.
+- AC-2.0-5: a scheduled activation does not run once the site published something before its time, and the audit says why.
+- AC-2.0-6: of twenty activations at once one puts the whole ChangeSet live in one release, and other approvals go void.
+- AC-2.0-7: a rollback brings every read back to the release, publishes after it included, but `BOOKKEEPING` of `tests/acceptance/v2.0/support/site.ts`, and the history lists both.
+- AC-2.0-8: a preview link opens once and shows every page the ChangeSet changes to that browser only (`tests/acceptance/v2.0/preview.test.ts`).
+- AC-2.0-9: an agent without `content:publish` goes through every operation it may write with, and every read of the site stays as it was, but `BOOKKEEPING`.
+- AC-2.0-10: the release of a ChangeSet names the generation and the hash its approval names.
+- AC-2.0-11: every page a ChangeSet changes is served, once it goes live, as its preview showed it (`tests/acceptance/v2.0/preview.test.ts`).
+- AC-2.0-12: a scheduled activation fails as blocked under a contract that fails at its time, as an activation then would.
+- AC-2.0-13: an approval names the generation, hash and base the person saw, and answers conflict once the ChangeSet or the site moved since.
+- AC-2.0-15: taking a page off the site, directly or in a ChangeSet, names the published pages that link to it before anything changes.
+- AC-2.0-16: a draft that names another translation group changes nothing the site publishes, and a ChangeSet that puts a new group live moves the entry and its translations to it (`tests/acceptance/v2.0/translations.test.ts`).
+- AC-2.0-17: purging an entry that was in an activated, an abandoned and an open ChangeSet takes it out of them and voids the open one's approval, and the backup holds the editorial site, no entry a ChangeSet created, and the open ChangeSet apart (`tests/acceptance/v2.0/purge-backup.test.ts`).
+- AC-2.0-18: a ChangeSet of twelve entries of 48 KB, over the cap of one answer of MCP, is read a page at a time and each entry whole, over MCP.
+- AC-2.0-19: a ChangeSet whose approval the site voided by publishing one of its entries is rebased over MCP, approved again and goes live with both changes.
+- AC-2.0-20: an agent reads the outline of an entry and one section of it over MCP, changes that section alone in a ChangeSet, and once it goes live a site reads that section over RPC and HTTP with the release that put it live, the other sections keeping their ids (`tests/acceptance/v2.0/partial-reads.test.ts`).
+- AC-2.0-21: `where` answers unavailable until the cron fills the index, then filters what the site publishes alike over MCP, RPC and HTTP, and follows a ChangeSet that goes live and its rollback (`tests/acceptance/v2.0/field-index.test.ts`).
+- AC-2.0-22: a ChangeSet that moves an entry the site moved elsewhere since names the place both moved when rebased over MCP, keeps its own once the agent settles it, and puts the entry there once approved again.
+- AC-2.0-23: an export edited outside Hollware goes back with `hollware import`: an unedited file writes nothing, an edited section changes alone and every section keeps its id, the import writes its manifest again so the directory is edited and imported once more, a change of the site since the export is reported in conflict and not written over, and `--changeset` leaves the site as it was (`tests/acceptance/v2.0/cli-export.test.ts`).
+- AC-2.0-24: `where` and `orderBy` in the preview of a ChangeSet filter and order what it would publish, its items over what the site publishes, before the cron fills the index and after (`tests/acceptance/v2.0/field-index-preview.test.ts`).

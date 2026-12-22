@@ -17,7 +17,7 @@ import {
 import { commandGroups } from './lib/commands.ts'
 import { me, useSiteMenu, type Me } from './lib/me.ts'
 import { openEntry } from './lib/open-entry.ts'
-import { signInTrouble } from './lib/guard.ts'
+import { tellSignInTrouble } from './lib/guard.ts'
 import { filesGone } from './lib/stale.ts'
 import { releaseNotesUrl, type Release } from './lib/release.ts'
 import { admin, operation } from './lib/queries.ts'
@@ -48,7 +48,11 @@ watch(
   },
   { immediate: true },
 )
-watch(signInTrouble, (trouble) => trouble && toast.add({ title: trouble.message, color: 'error' }))
+tellSignInTrouble(
+  toast,
+  () => m.value.pane.tryAgain,
+  () => window.location.reload(),
+)
 const signed = computed(() => route.matched.length > 0 && route.meta['open'] !== true)
 
 const meQuery = useQuery({ ...admin<Me>('me'), enabled: signed })
@@ -414,7 +418,24 @@ const initial = computed(() => (me.value?.user?.name ?? '?').trim().charAt(0).to
         :placeholder="m.search.placeholder"
       />
 
-      <RouterView />
+      <UDashboardPanel v-if="me === null" id="main">
+        <template #body>
+          <UAlert
+            v-if="meQuery.error.value !== null"
+            color="error"
+            :title="m.account.failed"
+            :actions="[
+              {
+                label: m.pane.tryAgain,
+                loading: meQuery.asyncStatus.value === 'loading',
+                onClick: () => void meQuery.refetch(),
+              },
+            ]"
+          />
+          <p v-else role="status">{{ m.common.loading }}</p>
+        </template>
+      </UDashboardPanel>
+      <RouterView v-else />
       <ShortcutsHelp v-model:open="shortcutsOpen" />
     </UDashboardGroup>
   </UApp>

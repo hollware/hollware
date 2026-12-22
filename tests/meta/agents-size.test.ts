@@ -16,6 +16,23 @@ describe('AGENTS.md size', () => {
   })
 
   describe('self-test: the guard fails on a bad fixture', () => {
+    it('counts UTF-8 bytes and separators on the ancestor chain only', () => {
+      const docs = [
+        file('AGENTS.md', '€'.repeat(10_000)),
+        file('a/AGENTS.md', 'a'.repeat(2766)),
+        file('ab/AGENTS.md', 'b'),
+        file('a/b/AGENTS.md', 'x'),
+      ]
+      expect(checkAgentsSize({ docs, max: 12_000 })).toEqual([
+        {
+          rule: 'agents-size/chain',
+          file: 'a/b/AGENTS.md',
+          message:
+            'the instruction chain uses 32771 bytes, over 32 KiB: move version-specific detail to its own boundary',
+        },
+      ])
+    })
+
     it('accepts a file exactly at the limit', () => {
       expect(
         checkAgentsSize({ docs: [file('AGENTS.md', 'x'.repeat(12_000))], max: 12_000 }),
@@ -44,7 +61,12 @@ describe('AGENTS.md size', () => {
       ).toEqual([])
       expect(
         checkAgentsSize({ docs: [file('AGENTS.md', '\u{1F600}'.repeat(12_001))], max: 12_000 }),
-      ).toHaveLength(1)
+      ).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ rule: 'agents-size/too-long' }),
+          expect.objectContaining({ rule: 'agents-size/chain' }),
+        ]),
+      )
     })
   })
 })

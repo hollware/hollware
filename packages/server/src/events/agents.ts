@@ -145,7 +145,9 @@ export async function deliverToAgent(
   try {
     await send(deps, agent, payload, minted.grant, ready)
   } catch (error) {
-    await revokeGrant(deps, minted.id).catch(() => undefined)
+    await revokeGrant(deps, minted.id).catch(() =>
+      deps.deferred?.(new Error(`Could not revoke agent grant ${minted.id}`)),
+    )
     throw error
   }
 }

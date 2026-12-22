@@ -309,10 +309,7 @@ describe('an agent subscribed by service binding', () => {
       let calls = 0
       const bound = deps(world, site, {
         fetch: net.fetch,
-        secret: (name) => {
-          moved = true
-          return name === 'AGENT_SECRET' ? SECRET : undefined
-        },
+        secret: (name) => (name === 'AGENT_SECRET' ? SECRET : undefined),
         binding: () => {
           moved = true
           return {
@@ -324,18 +321,27 @@ describe('an agent subscribed by service binding', () => {
         holds: async () => !moved,
       })
 
-      const result = await deliverEvent(bound, event)
+      const sign = crypto.subtle.sign.bind(crypto.subtle)
+      const signing = vi.spyOn(crypto.subtle, 'sign').mockImplementation(async (...args) => {
+        moved = true
+        return sign(...args)
+      })
+
+      const result = await deliverEvent(bound, event).finally(() => signing.mockRestore())
 
       const attempts = await world.db
         .prepare('SELECT subscriber FROM deliveries WHERE event_id = ?1')
         .bind(event)
         .all()
 
-      expect({ result, calls: calls + net.sent.length, attempts: attempts.results }).toEqual({
-        result: 'moved',
-        calls: 0,
-        attempts: [],
-      })
+      expect({ result, moved, calls: calls + net.sent.length, attempts: attempts.results }).toEqual(
+        {
+          result: 'moved',
+          moved: true,
+          calls: 0,
+          attempts: [],
+        },
+      )
       expect((await grantsOf(world)).map((grant) => grant.revoked_at !== null)).toEqual([true])
     },
   )
@@ -356,7 +362,9 @@ describe('an agent subscribed by service binding', () => {
     })
     const answers = [false]
     let calls = 0
+    const failures: unknown[] = []
     const bound = deps(world, site, {
+      deferred: (error) => failures.push(error),
       people: away,
       binding: () => ({
         handle: async () => {
@@ -372,6 +380,10 @@ describe('an agent subscribed by service binding', () => {
       .bind(event)
       .all()
 
+    const grant = await env.DB.prepare('SELECT id FROM agent_grants WHERE site_id=?1')
+      .bind(world.tenant.key)
+      .first<string>('id')
+    expect(failures).toEqual([new Error(`Could not revoke agent grant ${grant}`)])
     expect({ result, calls, attempts: attempts.results }).toEqual({
       result: 'moved',
       calls: 0,

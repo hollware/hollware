@@ -317,4 +317,8 @@ export const SITE_MIGRATIONS: readonly (readonly string[])[] = [
     'CREATE INDEX published_links_entry ON published_links (site_id,entry_id,revision_id,routes)',
     'CREATE TRIGGER published_links_publication AFTER UPDATE OF published_rev ON entries BEGIN DELETE FROM published_links WHERE site_id = NEW.site_id AND entry_id = NEW.id AND revision_id IS NOT NEW.published_rev; END',
   ],
+  [
+    'ALTER TABLE `outbox` ADD `abandon` integer DEFAULT false NOT NULL',
+    'ALTER TABLE `outbox` ADD `dispatch` integer',
+  ],
 ]

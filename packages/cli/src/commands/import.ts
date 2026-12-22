@@ -1,7 +1,10 @@
 import {
+  assetIdOf,
+  EXTENSIONS,
   isRefusal,
   createDraft,
   describeSite,
+  getAsset,
   getChangeset,
   getEntry,
   isPersonalToken,
@@ -21,6 +24,7 @@ import { parseFlags } from '../args.ts'
 import { CliError, UsageError } from '../errors.ts'
 import { printable } from '../format.ts'
 import { readCorpus, type ContentFile, type Corpus } from '../import/corpus.ts'
+import { translationGroupIn } from '../import/frontmatter-values.ts'
 import {
   corpusFromNotion,
   NotionReadError,
@@ -386,7 +390,7 @@ async function importNotion(
                     key: image.key,
                     filename: image.filename,
                     alt: image.alt,
-                    data: () => Buffer.from(image.bytes).toString('base64'),
+                    data: () => Buffer.from(image.bytes),
                   })),
                 },
         }
@@ -485,7 +489,8 @@ export interface PendingImage {
   filename: string
   alt: string
   alts?: Readonly<Record<string, string>>
-  data: () => string
+  data: () => Buffer<ArrayBuffer>
+  planned?: { digest: string; id: string }
 }
 
 interface Images {
@@ -544,9 +549,20 @@ async function importFiles({
     const saved = given === undefined ? undefined : ofThisSite(site.key, given, directory, out)
     const manifest = saved?.manifest
     const changeset = asked === undefined ? undefined : await openChangeset(session, asked)
-    const moved = await uploadImages(session, images, dryRun, out)
-    const files = withAssetIds(corpus.files, moved)
-    const checks = await validateAll(session, files, changeset)
+    if (dryRun && images) out(`Would upload ${count(images.list.length, 'image')} ${images.from}.`)
+    const planned = new Map<string, string>()
+    for (const image of images?.list ?? []) {
+      const digest = sha256(image.data())
+      const legacy = 'ast_' + digest.slice(0, 26)
+      const { asset } = await session.call(getAsset, { id: legacy })
+      image.planned = {
+        digest,
+        id: asset?.sha256 === digest ? legacy : await assetIdOf(site.key, digest),
+      }
+      planned.set(image.key, image.planned.id)
+    }
+    const files = withAssetIds(corpus.files, planned)
+    const checks = await claimedOnce(await validateAll(session, files, changeset), site.collections)
     if (changeset !== undefined) checkRoots(checks, changeset)
     if (dryRun) out(dryRunReport(checks))
     const refused = checks.filter(
@@ -559,6 +575,7 @@ async function importFiles({
       )
       return 0
     }
+    await uploadImages(session, images, changeset, out)
     out(`Validated ${count(checks.length, 'file')}: none would be refused.`)
 
     const synced = new Map<string, Exported>()
@@ -689,6 +706,33 @@ async function openChangeset(session: Session, id: string): Promise<string> {
   return id
 }
 
+async function claimedOnce(checks: Check[], collections: readonly Described[]): Promise<Check[]> {
+  const fields = new Map(collections.map((one) => [one.name, one.translationGroupField] as const))
+  const claims = new Map<string, Check[]>()
+  for (const check of checks) {
+    const field = fields.get(check.file.collection) ?? null
+    const group = field === null ? null : await translationGroupIn(check.file.markdown, field)
+    if (field === null || group === null) continue
+    const key = JSON.stringify([check.file.collection, check.file.locale, group])
+    claims.set(key, [...(claims.get(key) ?? []), check])
+  }
+  for (const [key, claimants] of claims) {
+    if (claimants.length < 2) continue
+    const [collection = '', locale = '', group = ''] = JSON.parse(key) as string[]
+    for (const check of claimants) {
+      const others = claimants.filter((one) => one !== check).map((one) => one.file.path)
+      check.refusals.push({
+        contract: 'unique-translation',
+        severity: 'error',
+        path: `/frontmatter/${fields.get(collection) ?? ''}`,
+        message: `${others.join(', ')} claims the translation group ${JSON.stringify(group)} in ${locale} too.`,
+        fix: 'Give each file of a locale its own translation group, or import the files one at a time.',
+      })
+    }
+  }
+  return checks
+}
+
 function checkRoots(checks: readonly Check[], changeset: string): void {
   const nested = checks.filter(
     (check) => check.file.parent !== undefined && check.found?.outcome === 'not_found',
@@ -768,7 +812,8 @@ async function arrange(
   let failed = 0
   const placed = new Map<string, number>()
   const touched = new Set<string>()
-  for (const { file, summary } of entries) {
+  for (const imported of entries) {
+    const { file, summary } = imported
     if (!nested.has(file.collection)) continue
     const parent = file.parent ?? null
     const siblings = `${file.collection}\u0000${file.locale}\u0000${parent ?? ''}`
@@ -786,6 +831,8 @@ async function arrange(
         slug: file.slug,
       })
       if (current.entry === undefined) throw new ToolFailure('get_entry not_found')
+      if (current.entry.id !== summary.id || current.entry.version !== summary.version)
+        throw new ToolFailure('the entry changed before it could be moved')
       if (fits(current.entry)) continue
       const answer = await session.call(moveEntry, {
         id: current.entry.id,
@@ -798,6 +845,12 @@ async function arrange(
           `move_entry ${answer.outcome}${answer.reason === undefined ? '' : ` (${answer.reason})`}`,
         )
       }
+      if (
+        answer.entry?.id !== summary.id ||
+        answer.entry.version !== summary.version + Number(answer.outcome === 'moved')
+      )
+        throw new ToolFailure('the entry changed while it was moved')
+      imported.summary = answer.entry
       touched.add(siblings)
       if (current.entry.parent !== parent)
         touched.add(`${file.collection}\u0000${file.locale}\u0000${current.entry.parent ?? ''}`)
@@ -1047,10 +1100,22 @@ async function writeDrafts(
     failed: 0,
     entries: [],
   }
-  const record = async (file: ContentFile): Promise<void> => {
+  const record = async (
+    file: ContentFile,
+    written: EntrySummary | undefined,
+    markdown: string | undefined,
+  ): Promise<void> => {
     if (manifest === undefined) return
     const { entry } = await findEntry(session, file, changeset)
-    if (entry !== undefined) synced.set(file.path, recordOf(entry, file.markdown))
+    if (
+      !entry ||
+      !written ||
+      entry.id !== written.id ||
+      entry.version !== written.version ||
+      entry.markdown !== (markdown ?? file.markdown)
+    )
+      throw new Conflict('the entry changed before the import could record its revision')
+    synced.set(file.path, recordOf(entry, file.markdown))
   }
   const fresh = new Map(checks.map((check) => [check.file, check.verdict]))
   const known = new Map(checks.map((check) => [check.file, check.found]))
@@ -1081,7 +1146,7 @@ async function writeDrafts(
         if (created.outcome !== 'saved' || created.entry === undefined) {
           throw new ToolFailure(`create_draft ${created.outcome}${refusalReasons(created.verdict)}`)
         }
-        await record(file)
+        await record(file, created.entry, created.markdown)
         drafts.created += 1
         drafts.entries.push({ file, summary: created.entry })
         out(draftLine('created', label, created.entry, created.verdict))
@@ -1092,6 +1157,8 @@ async function writeDrafts(
           `the site has an entry at this path, ${current.id}, that the export did not have`,
         )
       }
+      if (exported !== undefined && current.id !== exported.id)
+        throw new Conflict('the exported entry no longer owns this path')
       if (exported !== undefined && sha256(file.markdown) === exported.sha256) {
         drafts.unchanged += 1
         drafts.entries.push({ file, summary: current })
@@ -1100,6 +1167,10 @@ async function writeDrafts(
       }
       const base =
         exported === undefined || current.revision === exported.revision ? current : exported
+      if (base === exported && current.version < exported.version)
+        throw new Conflict(
+          `the site is at version ${current.version}, and the export was of version ${exported.version}`,
+        )
       if (base === exported && current.version === exported.version) {
         throw new Conflict(
           `the site is at version ${current.version} with another revision than ${exported.revision}, the one the export or the last import had`,
@@ -1122,7 +1193,7 @@ async function writeDrafts(
         )
       }
       if (updated.outcome === 'saved' || updated.outcome === 'unchanged') {
-        await record(file)
+        await record(file, updated.entry, updated.markdown)
         const entry = updated.entry ?? current
         const kind = updated.outcome === 'saved' ? 'updated' : 'unchanged'
         drafts[kind] += 1
@@ -1311,7 +1382,7 @@ function pendingOf(found: LocalImages): Images | undefined {
         key: image.key,
         filename: image.filename,
         alt: image.alt,
-        data: () => readFileSync(image.path).toString('base64'),
+        data: () => readFileSync(image.path),
       })),
   }
 }
@@ -1338,7 +1409,8 @@ function manifestImages(root: string, directory: string): Images | undefined {
     .map((name): PendingImage => {
       const { alt, alts, filename } = manifest[name] ?? {}
       if (
-        !/^ast_[0-9a-f]{26}\.[a-z]+$/.test(name) ||
+        !/^ast_[0-9a-f]{26}\./.test(name) ||
+        !Object.values(EXTENSIONS).includes(name.slice(31)) ||
         typeof alt !== 'string' ||
         !(alts === undefined || isAlts(alts))
       ) {
@@ -1352,7 +1424,7 @@ function manifestImages(root: string, directory: string): Images | undefined {
         filename: typeof filename === 'string' && filename !== '' ? filename : name,
         alt,
         ...(alts === undefined ? {} : { alts }),
-        data: () => readFileSync(join(root, '_assets', name)).toString('base64'),
+        data: () => readFileSync(join(root, '_assets', name)),
       }
     })
   return { from: `of ${directory}/_assets`, list }
@@ -1361,23 +1433,24 @@ function manifestImages(root: string, directory: string): Images | undefined {
 export async function uploadImages(
   session: Session,
   images: Images | undefined,
-  dryRun: boolean,
+  changeset: string | undefined,
   out: (message: string) => void,
 ): Promise<Map<string, string>> {
   const moved = new Map<string, string>()
   if (images === undefined) return moved
-  if (dryRun) {
-    out(`Would upload ${count(images.list.length, 'image')} ${images.from}.`)
-    return moved
-  }
   let created = 0
   let existing = 0
   for (const image of images.list) {
-    const answer = await session.call(uploadAsset, {
-      filename: image.filename,
-      alt: image.alt,
-      data: image.data(),
-    })
+    const { filename, alt } = image
+    const data = image.data()
+    if (image.planned && image.planned.digest !== sha256(data))
+      throw new CliError(
+        `The file ${printable(image.name)} changed after validation. Run the import again.`,
+      )
+    const answer =
+      data.length > 3 * 1024 * 1024 - 8192
+        ? await session.putAsset(filename, alt, data)
+        : await session.call(uploadAsset, { filename, alt, data: data.toString('base64') })
     if (answer.outcome === 'created') created += 1
     else if (answer.outcome === 'exists') existing += 1
     else {
@@ -1388,9 +1461,18 @@ export async function uploadImages(
     if (answer.asset === undefined) {
       throw new CliError(`could not upload ${printable(image.name)}: Hollware answered no asset.`)
     }
+    if (image.planned && image.planned.id !== answer.asset.id)
+      throw new CliError(
+        `The uploaded file ${printable(image.name)} differs from the one validated. Check the file and run the import again.`,
+      )
     if (answer.asset.id !== image.key) moved.set(image.key, answer.asset.id)
     for (const [locale, alt] of Object.entries(image.alts ?? {})) {
-      await session.call(updateAsset, { id: answer.asset.id, alt, locale })
+      if (answer.asset.alts?.[locale] === alt) continue
+      if (changeset)
+        out(
+          `Skipped ${printable(locale)} alt text for ${answer.asset.id}. Asset translations are live outside the ChangeSet.`,
+        )
+      else await session.call(updateAsset, { id: answer.asset.id, alt, locale })
     }
   }
   out(`Images: ${created} uploaded, ${existing} already there.`)

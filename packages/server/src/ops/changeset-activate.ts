@@ -1,4 +1,3 @@
-import { changesetReferrers, stableReferrers } from './referrers.ts'
 import { HollwareError, newId, type ResolvedCollection, type ResolvedSite } from '@hollware/core'
 import type {
   ActivationItem,
@@ -17,7 +16,7 @@ import { approvalOf, generationOf } from './changesets.ts'
 import { collectionOfEntry } from './collections.ts'
 import { sortKeyOf } from './draft.ts'
 import { eventFor } from './event.ts'
-import { moveOf, movesIn } from './changeset-plan.ts'
+import { activationOrder, moveOf, movesIn, referrersIn } from './changeset-plan.ts'
 import { brokenMenuLinks } from './menus.ts'
 import { brokenBlocksOf, brokenLayoutsOf, inGeneration } from './changeset-review.ts'
 import { definitionChanged, productionChanged, unlessMoved } from './layout-basis.ts'
@@ -27,10 +26,6 @@ import { definitionWrite, mirrored, withDeletions } from './promotion.ts'
 import { writePlan } from './write-plan.ts'
 import { descendantsSnapshot, treeOf } from './tree.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
-
-function depth(view: ChangesetEntryView): number {
-  return view.entry.slugPath.split('/').length
-}
 
 function parentOf(view: ChangesetEntryView) {
   const { parentId, slug, slugPath } = view.entry
@@ -232,9 +227,7 @@ async function prepare(
   if (definition === 'broken') return { answer: { outcome: 'conflict', changeset } }
   const outgoing = definition === 'none' ? context.site : definition.was
   const place = places(context)
-  const ordered = generation.items.toSorted(
-    (a, b) => depth(a) - depth(b) || (a.entry.id < b.entry.id ? -1 : 1),
-  )
+  const ordered = activationOrder(generation.items)
   const items: ActivationItem[] = []
   const replacedDrafts: string[] = []
   const trees = new Map<string, TreeScope>()
@@ -283,12 +276,7 @@ async function prepare(
     moves: movesIn(items),
     definition: written,
   })
-  const lost = [
-    ...(await changesetReferrers(context, input.id, plan)),
-    ...(definition === 'none'
-      ? []
-      : await stableReferrers(context, plan, context.store.lookup(site, input.id))),
-  ].find(({ verdict }) => !verdict.ok)
+  const lost = (await referrersIn(context, input.id, plan)).find(({ verdict }) => !verdict.ok)
   if (lost !== undefined) {
     return {
       answer: { outcome: 'blocked', changeset, failedEntry: lost.entry.id, verdict: lost.verdict },

@@ -132,6 +132,9 @@ function rowLabel(row: MenuRow): string {
 }
 
 const picking = ref<number | null>(null)
+watch(stale, (closed) => {
+  if (closed) picking.value = null
+})
 const pickOpen = computed({
   get: () => picking.value !== null,
   set: (open: boolean) => {
@@ -152,13 +155,14 @@ const found = computed(() =>
 )
 
 function findFor(index: number) {
+  if (stale.value) return
   words.value = ''
   picking.value = index
 }
 
 function pick(entry: { id: string; frontmatter: Record<string, unknown>; slugPath: string }) {
   const index = picking.value
-  if (index === null) return
+  if (stale.value || index === null) return
   const title = typeof entry.frontmatter['title'] === 'string' ? entry.frontmatter['title'] : ''
   entryNames.value = new Map(entryNames.value).set(entry.id, title || entry.slugPath)
   patch(index, { link: { entry: entry.id } })

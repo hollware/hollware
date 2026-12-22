@@ -1,10 +1,19 @@
+import { unionViolations } from './answers.ts'
 import type { ActivationItem, ChangesetEntryView, StoredEntry } from '../ports.ts'
+import { depthOf } from './tree.ts'
 import { collectionOfEntry } from './collections.ts'
 import { plannedPaths } from './move-plan.ts'
 import { definitionWrite, withDeletions } from './promotion.ts'
 import { changesetReferrers, stableReferrers } from './referrers.ts'
 import type { OperationContext } from './types.ts'
 import { writePlan, type PlannedMove, type WritePlan } from './write-plan.ts'
+
+export function activationOrder(items: readonly ChangesetEntryView[]) {
+  return items.toSorted(
+    ({ entry: a }, { entry: b }) =>
+      depthOf(a.slugPath) - depthOf(b.slugPath) || (a.id < b.id ? -1 : 1),
+  )
+}
 
 export async function moveOf(
   context: OperationContext,
@@ -58,8 +67,13 @@ export async function changesetPlan(
   const made = definitionWrite(context.site.key, generation.definition, at)
   if (made === 'broken') return null
   const moves: PlannedMove[] = []
-  for (const view of generation.items) {
-    if (view.born || view.movedFrom === null) continue
+  for (const view of activationOrder(generation.items)) {
+    if (
+      view.born ||
+      view.movedFrom === null ||
+      !context.site.collections.has(view.entry.collection)
+    )
+      continue
     const production = await context.store.findEntryById(context.site.key, view.entry.id, 'head')
     if (production === null) continue
     const { planned } = await moveOf(context, view, production.entry, at)
@@ -93,12 +107,32 @@ export async function plannedReferrers(
     generation,
     context.clock.now().toISOString(),
   )
-  if (plan === null) return []
-  const seen = new Set<string>()
-  return [
-    ...(await changesetReferrers(context, changeset, plan)),
-    ...(plan.was === plan.site
-      ? []
-      : await stableReferrers(context, plan, context.store.lookup(context.site.key, changeset))),
-  ].filter(({ entry }) => !seen.has(entry.id) && seen.add(entry.id) !== undefined)
+  return plan === null ? [] : referrersIn(context, changeset, plan)
+}
+
+export async function referrersIn(context: OperationContext, changeset: string, plan: WritePlan) {
+  const first = await changesetReferrers(context, changeset, plan)
+  if (plan.was === plan.site) return first
+  const byId = new Map(first.map((row) => [row.entry.id, row]))
+  for (const row of await stableReferrers(
+    context,
+    plan,
+    context.store.lookup(context.site.key, changeset),
+  )) {
+    const held = byId.get(row.entry.id)
+    if (!held) byId.set(row.entry.id, row)
+    else {
+      const errors = unionViolations(held.verdict.errors, row.verdict.errors)
+      byId.set(row.entry.id, {
+        ...held,
+        verdict: {
+          ...held.verdict,
+          ok: errors.length === 0,
+          errors,
+          warnings: unionViolations(held.verdict.warnings, row.verdict.warnings),
+        },
+      })
+    }
+  }
+  return [...byId.values()]
 }

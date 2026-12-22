@@ -5,12 +5,13 @@ import {
   type EntryLookup,
   type Verdict,
 } from '@hollware/core'
-import type { PublishWrite, UnpublishWrite } from '../ports.ts'
+import type { EntryView, PublishWrite, UnpublishWrite } from '../ports.ts'
 import { actorOf } from './actor.ts'
 import {
   conflictAt,
   entrySummary,
   refusalVerdict,
+  unionViolations,
   verdictView,
   type EntrySummary,
 } from './answers.ts'
@@ -20,7 +21,7 @@ import { processFor } from './markdown-for.ts'
 import { eventFor } from './event.ts'
 import { productionBasis } from './layout-basis.ts'
 import { menusLinking } from './menu-read.ts'
-import { brokenReferrers, type Retiring } from './referrers.ts'
+import { brokenReferrers, unwritten, type Retiring } from './referrers.ts'
 import { treeOf } from './tree.ts'
 import type { OperationContext } from './types.ts'
 
@@ -31,6 +32,7 @@ export interface Member {
 }
 
 export interface Checked {
+  readonly revision: string
   readonly summary: EntrySummary
   readonly published: string | null
   readonly collection: ReturnType<typeof collectionOfEntry>
@@ -116,15 +118,13 @@ export async function checkChangeset(
   const actor = actorOf(context)
   const now = context.clock.now().toISOString()
   const whole = await productionBasis(context)
-  const basis = { version: whole.version }
-  const lookup = lookupFor(
-    context.store.lookup(site),
-    new Set(input.publish.map((member) => member.id)),
-    new Set(input.unpublish.map((member) => member.id)),
-  )
+  const basis = context.site.families.size ? whole : { version: whole.version }
+  const publishing = new Set(input.publish.map(({ id }) => id))
+  const leaving = new Set(input.unpublish.map(({ id }) => id))
+  const lookup = lookupFor(context.store.lookup(site), publishing, leaving)
   const unpublishes: UnpublishWrite[] = []
   const retiring: Retiring[] = []
-  const leaving = new Set(input.unpublish.map((member) => member.id))
+  const arriving = new Map<string, EntryView>()
   for (const member of input.unpublish) {
     const found = await context.store.findEntryById(site, member.id, 'head')
     if (found === null) return { outcome: 'not_found' as const, failedEntry: member.id }
@@ -179,11 +179,12 @@ export async function checkChangeset(
     })
   }
   const checked: Checked[] = []
-  const changing = new Set([...leaving, ...input.publish.map((member) => member.id)])
+  const changing = new Set([...leaving, ...publishing])
   for (const member of input.publish) {
     const found = await context.store.findEntryById(site, member.id, 'head')
     if (found === null) return { outcome: 'not_found' as const, failedEntry: member.id }
     const { entry, revision } = found
+    arriving.set(entry.id, { ...found, entry: { ...entry, status: 'published' } })
     if (
       (member.version !== undefined && entry.version !== member.version) ||
       (member.revision !== undefined && entry.headRevision !== member.revision)
@@ -243,6 +244,7 @@ export async function checkChangeset(
       }
     }
     checked.push({
+      revision: revision.id,
       summary,
       published: group,
       collection,
@@ -270,35 +272,50 @@ export async function checkChangeset(
     })
   }
   const acknowledged = new Set(input.acknowledgeWarnings.map(warningKey))
-  const pending = checked.find(({ verdict }) =>
-    verdict.warnings.some((warning) => !acknowledged.has(warningKey(warning))),
-  )
-  if (pending !== undefined) {
-    return {
-      outcome: 'needs_acknowledgement' as const,
-      entry: pending.summary,
-      verdict: verdictView(pending.verdict),
-      failedEntry: pending.write.entryId,
-    }
-  }
-  const referrers = await brokenReferrers(
-    context,
-    retiring,
-    lookup,
-    new Set(input.publish.map((member) => member.id)),
-  )
-  const broken =
-    referrers.find(({ verdict }) => !verdict.ok) ??
-    referrers.find(({ verdict }) =>
-      verdict.warnings.some((warning) => !acknowledged.has(warningKey(warning))),
-    )
+  const referrers = await brokenReferrers(context, retiring, lookup, publishing, {
+    ...unwritten(context.site, context.site),
+    arriving,
+  })
+  const broken = referrers.find(({ verdict }) => !verdict.ok)
   if (broken !== undefined) {
     return {
-      outcome: broken.verdict.ok ? ('needs_acknowledgement' as const) : ('blocked' as const),
-      entry: broken.entry,
+      outcome: 'blocked' as const,
+      entry: checked.find(({ summary }) => summary.id === broken.entry.id)?.summary ?? broken.entry,
       verdict: broken.verdict,
       failedEntry: broken.entry.id,
     }
   }
-  return { outcome: 'checked' as const, checked, unpublishes, basis: whole }
+  if (referrers.length) {
+    const extra = new Map(referrers.map(({ entry, verdict }) => [entry.id, verdict.warnings]))
+    for (const [index, item] of checked.entries()) {
+      const rendered = extra.get(item.write.entryId)
+      if (!rendered?.length) continue
+      const warnings = unionViolations(item.verdict.warnings, rendered)
+      const verdict = { ...item.verdict, warnings }
+      const acknowledged = warnings.map(({ contract, path }) => ({ contract, path }))
+      checked[index] = { ...item, verdict, write: { ...item.write, verdict, acknowledged } }
+    }
+  }
+  const judged = [
+    ...checked.map(({ summary, verdict }) => ({ entry: summary, verdict })),
+    ...referrers.filter(({ entry }) => !publishing.has(entry.id)),
+  ]
+  const warnings = judged.flatMap(({ verdict }) => verdict.warnings)
+  const pending = judged.find(({ verdict }) =>
+    verdict.warnings.some((w) => !acknowledged.has(warningKey(w))),
+  )
+  if (pending)
+    return {
+      outcome: 'needs_acknowledgement' as const,
+      entry: pending.entry,
+      failedEntry: pending.entry.id,
+      verdict: verdictView({ ...pending.verdict, warnings }),
+    }
+  return {
+    outcome: 'checked' as const,
+    checked,
+    unpublishes,
+    basis: whole,
+    acknowledged: warnings.map(({ contract, path }) => ({ contract, path })),
+  }
 }

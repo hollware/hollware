@@ -1,7 +1,8 @@
 import { HollwareError, type ErrorCode } from '@hollware/core'
 import { DurableObject } from 'cloudflare:workers'
 
-import type { D1Like } from '../db/d1.ts'
+import { connect, type D1Like } from '../db/d1.ts'
+import type { EventRef } from '../db/events.ts'
 import { archivedRefusal, unreachableRefusal } from '../db/errors.ts'
 import { createSiteStore, type SiteContent } from '../db/store.ts'
 import type { GrantUsage } from '../db/refusals.ts'
@@ -77,6 +78,24 @@ export class SiteStore extends DurableObject<SiteStoreEnv> {
       row.updated_at,
     )
     return site
+  }
+
+  async deferEvent(site: string, event: EventRef, now: string, abandon: boolean): Promise<boolean> {
+    if (this.ctx.id.name !== undefined && this.ctx.id.name !== site)
+      throw new Error('The event belongs to another site')
+    const { pendEvent, findEvent } = await import('../db/events.ts')
+    const db = connect(this.#db)
+    const row = await findEvent(db, site, event.id)
+    if (row?.state === 'abandoned')
+      return (
+        event.generation >= (row.dispatch ?? row.generation) &&
+        event.generation <= row.generation &&
+        this.ctx.storage.sql
+          .exec('SELECT 1 FROM sites WHERE id = ?1 AND deleted_at IS NULL', site)
+          .toArray().length > 0
+      )
+    await pendEvent(db, site, { ...event, abandon }, now)
+    return false
   }
 
   async wake(site: string): Promise<void> {

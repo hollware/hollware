@@ -6,7 +6,7 @@ import { liveIn } from './changesets.ts'
 import { notOpen } from './changeset-open.ts'
 import { plannedRedirect, redirectView } from './redirects.ts'
 import { collectionOfEntry } from './collections.ts'
-import { judgedBasis, withLiveDefinition } from './layout-basis.ts'
+import { productionBasis, withLiveDefinition } from './layout-basis.ts'
 import { refuseVersionSlug } from './versions.ts'
 import { plannedPaths } from './move-plan.ts'
 import { takenFrom } from './route-owner.ts'
@@ -109,10 +109,6 @@ async function moveOnce(
     )
   }
   const leaves = entry.status === 'published' && slug !== entry.slug
-  if (leaves) {
-    const referrers = await slugReferrers(context, entry)
-    if (referrers.length > 0) return { outcome: 'blocked', entry: entrySummary(found), referrers }
-  }
   const published = [entry, ...descendants].filter((one) => one.status === 'published')
   const answered = published.some(({ locale, slugPath: was }) => {
     const path = `${slugPath}${was.slice(entry.slugPath.length)}`
@@ -159,6 +155,11 @@ async function moveOnce(
     descendants,
     at: context.clock.now().toISOString(),
   })
+  const basis = pathChanged ? await productionBasis(context) : undefined
+  if (pathChanged) {
+    const referrers = await slugReferrers(context, entry, slug, slugPath, planned)
+    if (referrers.length > 0) return { outcome: 'blocked', entry: entrySummary(found), referrers }
+  }
   const { events } = planned
   const written = await context.store.moveEntry(site, {
     entryId: entry.id,
@@ -172,11 +173,10 @@ async function moveOnce(
     events,
     redirects: planned.redirects,
     descendants: descendantsSnapshot(descendants),
-    livePaths: planned.livePaths,
+    livePaths: pathChanged ? planned.livePaths : [],
     tree: treeOf(context.site, entry.collection, entry.locale),
-    ...(leaves
-      ? { naming: { ...namingOf(context, entry), basis: await judgedBasis(context) } }
-      : {}),
+    ...(basis ? { basis } : {}),
+    ...(leaves ? { naming: namingOf(context, entry) } : {}),
   })
   switch (written.outcome) {
     case 'moved': {

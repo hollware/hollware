@@ -2,11 +2,12 @@ import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 
 import { alternatesOf, linkedPages } from '../../src/db/alternates.ts'
-import { blockUses } from '../../src/db/blocks.ts'
+import { blockUses } from '../../src/db/block-reads.ts'
 import { connect, type Db } from '../../src/db/d1.ts'
+import { redirectPlan } from '../../src/db/definitions.ts'
 import { unsentEvents } from '../../src/db/events.ts'
 import { linksTo } from '../../src/db/links.ts'
-import { menuTargets } from '../../src/db/menus.ts'
+import { menuTargets } from '../../src/db/menu-targets.ts'
 import { People } from '../../src/db/people.ts'
 import { findSummaries, searchEntries, summariesBySlug } from '../../src/db/reads.ts'
 import {
@@ -15,7 +16,7 @@ import {
   reviewItemsOf,
   revisionMarkdown,
 } from '../../src/db/reviews.ts'
-import { translationStates } from '../../src/db/translations.ts'
+import { translationStates } from '../../src/db/translation-states.ts'
 import { listsOf, oneOf } from '../../src/db/lists.ts'
 import { entries } from '../../src/db/site-schema.ts'
 import { enqueue, type EventMessage } from '../../src/events/run.ts'
@@ -347,8 +348,8 @@ describe('lists longer than the parameters a statement takes', () => {
     expect(rows.map((row) => row.id).sort()).toEqual([live.id, translation.id].sort())
   })
 
-  it('reads the links to the last of keys and of pages larger than the 2 MiB that SQLite takes in one value', async () => {
-    const { live, site } = await seeded()
+  it('reads the links to the last of keys, of pages and of dropped redirects larger than the 2 MiB that SQLite takes in one value', async () => {
+    const { live, draft, site } = await seeded()
     const sql = siteSql(site)
     await sql
       .prepare(
@@ -367,6 +368,16 @@ describe('lists longer than the parameters a statement takes', () => {
           "INSERT INTO redirects (id, site_id, collection, locale, from_slug, from_path, entry_id, created_at, updated_at) VALUES ('rdr_old', ?1, 'blog', 'en', 'old', 'old', ?2, ?3, ?3)",
         )
         .bind(site, live.id, NOW),
+      sql
+        .prepare(
+          "INSERT INTO published_links (id, site_id, entry_id, revision_id, routes, target, href, created_at, updated_at) VALUES ('pln_gone', ?1, ?2, ?3, 'r', 'blog/en/gone', '/blog/gone/', ?4, ?4)",
+        )
+        .bind(site, live.id, live.revisionId, NOW),
+      sql
+        .prepare(
+          "INSERT INTO redirects (id, site_id, collection, locale, from_slug, from_path, entry_id, created_at, updated_at) VALUES ('rdr_gone', ?1, 'blog', 'en', 'gone', 'gone', ?2, ?3, ?3)",
+        )
+        .bind(site, draft.id, NOW),
     ])
     const long = Array.from({ length: 70 }, (_, at) => `blog/en/${at}${'ñ'.repeat(50_000)}`)
     const bound: unknown[] = []
@@ -389,6 +400,7 @@ describe('lists longer than the parameters a statement takes', () => {
       routes: 'r',
       keys: [...long, 'blog/en/last'],
       to: [...long, live.id],
+      dropped: [...long, 'blog/en/slug:gone'],
       after: '',
       limit: 20,
     })
@@ -398,8 +410,44 @@ describe('lists longer than the parameters a statement takes', () => {
         id: live.id,
         collection: 'blog',
         locale: live.locale,
-        hrefs: ['/blog/last/', '/blog/old/'],
+        hrefs: ['/blog/last/', '/blog/old/', '/blog/gone/'],
       },
+    ])
+    expect(
+      bound.filter((value) => new TextEncoder().encode(String(value)).length > 2_097_152),
+    ).toEqual([])
+  })
+
+  it('plans the redirects of a promotion past the last of the kept and dropped redirects larger than the 2 MiB that SQLite takes in one value', async () => {
+    const { live, translation, site } = await seeded()
+    const sql = siteSql(site)
+    const long = Array.from({ length: 70 }, (_, at) => `news/en/${at}${'ñ'.repeat(50_000)}`)
+    const bound: unknown[] = []
+    const watched = connect({
+      prepare: (query: string) =>
+        new Proxy(sql.prepare(query), {
+          get: (held, method) => {
+            const value: unknown = Reflect.get(held, method)
+            if (method !== 'bind') return typeof value === 'function' ? value.bind(held) : value
+            return (...params: unknown[]) => {
+              bound.push(...params)
+              return held.bind(...params)
+            }
+          },
+        }),
+      batch: sql.batch.bind(sql),
+    })
+
+    const planned = await redirectPlan(watched, site, {
+      changeset: null,
+      promotions: [{ from: 'blog', to: 'news' }],
+      deletions: [],
+      kept: [...long.map((path) => [path, live.id] as const), [`news/en/${live.slug}`, live.id]],
+      dropped: [...long, `news/es/path:${translation.slug}`],
+    })
+
+    expect(planned?.redirects.map(({ locale, fromPath }) => `${locale}/${fromPath}`)).toEqual([
+      `es/${translation.slug}`,
     ])
     expect(
       bound.filter((value) => new TextEncoder().encode(String(value)).length > 2_097_152),

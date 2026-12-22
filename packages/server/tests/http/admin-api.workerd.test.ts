@@ -357,6 +357,17 @@ describe("the admin's own routes", () => {
       .bind(NOW, trashed)
       .run()
 
+    const created = await env.DB.prepare('SELECT created_at FROM sites WHERE id=?1')
+      .bind(SITE_KEY)
+      .first<string>('created_at')
+    await env.DB.prepare("UPDATE sites SET created_at='2030-01-01' WHERE id=?1")
+      .bind(SITE_KEY)
+      .run()
+    const account = await call(worker, owner.access, '/v1/admin/me')
+    const blocked = await call(worker, owner.access, `/v1/admin/entries/${trashed}/purge`, {})
+    await env.DB.prepare('UPDATE sites SET created_at=?2 WHERE id=?1').bind(SITE_KEY, created).run()
+    expect([blocked.status, account.status]).toEqual([503, 200])
+
     const answers = [
       await call(worker, editor, `/v1/admin/entries/${trashed}/purge`, {}),
       await call(worker, owner.access, `/v1/admin/entries/${live}/purge`, {}),
@@ -470,6 +481,7 @@ describe("the admin's own routes", () => {
       delivery(failed, SITE_KEY, null, 'agent:reviewer'),
       event(active, SITE_KEY, 'site.changed', '{}', null, 'queued'),
       delivery(active, SITE_KEY, null, 'agent:reviewer'),
+      delivery(active, SITE_KEY, NOW, 'agent:writer'),
     ])
     await routed(env.DB, OTHER_SITE_KEY).batch([
       event(foreign, OTHER_SITE_KEY, 'site.changed', '{}', NOW),
@@ -481,7 +493,7 @@ describe("the admin's own routes", () => {
     ).json<{ deliveries: { event: string }[] }>()
     const agents = await (
       await call(worker, owner, '/v1/admin/agents/deliveries')
-    ).json<{ deliveries: { event: string }[] }>()
+    ).json<{ deliveries: { event: string; agent: string; deliveredAt: string | null }[] }>()
     const answers = [
       await call(worker, owner, `/v1/admin/events/${failed}/retry`, {}),
       await call(worker, owner, `/v1/admin/events/${delivered}/retry`, {}),
@@ -496,8 +508,15 @@ describe("the admin's own routes", () => {
 
     const ours = [failed, delivered, foreign, succeeded, obsolete, active]
     expect(
-      agents.deliveries.filter((one) => ours.includes(one.event)).map((one) => one.event),
-    ).toEqual([active, failed, delivered])
+      agents.deliveries
+        .filter((one) => ours.includes(one.event))
+        .map(({ event, agent, deliveredAt }) => [event, agent, deliveredAt]),
+    ).toEqual([
+      [active, 'reviewer', null],
+      [active, 'writer', NOW],
+      [failed, 'reviewer', null],
+      [delivered, 'reviewer', NOW],
+    ])
     expect(listed.deliveries.filter((one) => ours.includes(one.event))).toEqual([
       {
         event: active,

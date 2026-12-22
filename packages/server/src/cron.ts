@@ -28,9 +28,9 @@ import { mayActivate, scopesNow } from './schedule/standing.ts'
 import { runDueActivations, runDueSchedules, runDueUnpublishes } from './schedule/run.ts'
 import { semanticOfEnv } from './semantic/cloudflare.ts'
 import { healVectors, refreshRelated } from './semantic/index-entry.ts'
-import { definitionVersionOf } from './structure/compiling.ts'
+import { creationOf, definitionVersionOf } from './structure/compiling.ts'
 import type { SiteRegistry } from './structure/registry.ts'
-import { heldVersion, listedSite, repairDefinition } from './structure/repair.ts'
+import { holdsSite, listedSite, repairDefinition } from './structure/repair.ts'
 import { openSealed } from './structure/seal.ts'
 import { createSecretStore, createStructureStore } from './structure/store.ts'
 
@@ -50,6 +50,8 @@ export interface CronDeps {
 export type Cron = Pick<HollwareWorker, 'scheduled' | 'queue'>
 
 const TRASHED_PER_RUN = 5
+
+const RESTORE_WINDOW_MS = 30 * 86_400_000
 
 export const IN_TRASH = `SELECT id FROM sites WHERE deleted_at IS NOT NULL ORDER BY id LIMIT ?2
   OFFSET (?1 * ?2) % max(1, (SELECT count(*) FROM sites WHERE deleted_at IS NOT NULL))`
@@ -173,18 +175,24 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
         const site = await standing(given, content, work)
         if (site === undefined) return
         const behind = work.version > (definitionVersionOf(site) ?? 0)
-        let told = false
+        let reported = false
         const deferred = () => {
-          if (told) return
-          told = true
+          if (reported) return
+          reported = true
           writeLog({ kind: 'cron_deferred', site: site.key, reason: 'definition_behind' })
         }
         if (behind) deferred()
         const current = async (): Promise<ResolvedSite | null> => {
           const one = sites.get(site.key)
           if (one === undefined) return null
-          const held = await heldVersion(content, site.key)
-          if (held <= (definitionVersionOf(one) ?? 0) && sites.get(site.key) === one) return one
+          const held = await holdsSite(
+            env.DB,
+            content,
+            site.key,
+            definitionVersionOf(one) ?? 0,
+            creationOf(one),
+          )
+          if (held && sites.get(site.key) === one) return one
           deferred()
           return null
         }
@@ -262,7 +270,8 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
             run: async () => {
               const backups = backupBucketOf(env)
               const one = backups === undefined ? null : await current()
-              if (backups === undefined || one === null) return
+              const created = one && creationOf(one)
+              if (backups === undefined || one === null || !created) return
               const at = new Date(controller.scheduledTime)
               const backup = await backUpSite(
                 content,
@@ -270,6 +279,7 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
                 one,
                 at,
                 async () => (await current()) === one,
+                created,
               )
               if (backup === 'made') writeLog({ kind: 'backup', site: site.key, outcome: backup })
             },
@@ -312,6 +322,7 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
               const one = await current()
               if (one === null) return
               await sweepOutbox({
+                gaveUp: (site, event) => told(env, site, event.id, 'event.abandon'),
                 queue: env.EVENTS,
                 deps: deliveryDeps(env, one, async () => (await current()) === one),
                 events,
@@ -385,8 +396,14 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
         const site = sites.get(key)
         if (site === undefined) return (await listedSite(env.DB, key)) === null ? null : 'wait'
         const holds = async () => {
-          const held = await heldVersion(siteDb(env, key), key)
-          return held <= (definitionVersionOf(site) ?? 0) && sites.get(key) === site
+          const held = await holdsSite(
+            env.DB,
+            siteDb(env, key),
+            key,
+            definitionVersionOf(site) ?? 0,
+            creationOf(site),
+          )
+          return held && sites.get(key) === site
         }
         const held = () =>
           holds().catch((error: unknown) => {
@@ -416,6 +433,21 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
         },
         (site, event) => told(env, site, event.id, 'event.abandon'),
         dead,
+        async ({ site, id, generation = 0, abandon, deferredAt }) => {
+          const now = clock.now()
+          const held = await env.SITES.get(env.SITES.idFromName(site)).deferEvent(
+            site,
+            { id, generation },
+            now.toISOString(),
+            dead || abandon === true,
+          )
+          if (!held) return null
+          if (deferredAt === undefined || Date.parse(deferredAt) > now.getTime())
+            return now.toISOString()
+          if (now.getTime() - Date.parse(deferredAt) < RESTORE_WINDOW_MS) return deferredAt
+          writeLog({ kind: 'event_dropped', site, id, generation, deferredAt })
+          return null
+        },
       )
       await sendLater(env.EVENTS, later, dead)
     },

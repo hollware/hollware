@@ -29,14 +29,16 @@ const check = (input: { playground: TextFile; starter: TextFile; conformance?: T
 const config = (path: string, build: string, resolve = RESOLVE) =>
   file(path, `export default defineConfig({\n${resolve}  build: {\n${build}\n  },\n})\n`)
 
-const STARTUP = `    minify: true,
+const STARTUP = String.raw`    minify: true,
     rolldownOptions: {
       output: {
         chunkFileNames: '[hash].js',
         codeSplitting: {
           groups: [
             { name: 'startup', tags: ['$initial'] },
-            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 16_384 },
+            { name: 'read', test: /\/(alternates|block-reads|menu-targets|revision-reads|translation-states|cloudflare|fallbacks|indexed|layout-read|menu-read|parts|redirects|search|versions|where)(?:\.ts|-[0-9a-f]+\.mjs)$/ },
+            { name: 'preview', test: '/candidate' },
+            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 98_304 },
           ],
         },
       },
@@ -76,10 +78,16 @@ describe('worker build', () => {
     it('reports a build whose lazy chunks are not merged, or merged up to another size', () => {
       for (const unmerged of [
         STARTUP.replace(
-          "            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 16_384 },\n",
+          "            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 98_304 },\n",
           '',
         ),
-        STARTUP.replace('16_384', '0'),
+        STARTUP.replace('98_304', '0'),
+        STARTUP.replace('indexed|', ''),
+        STARTUP.replace('menu-targets', 'menus'),
+        STARTUP.replace('/candidate', '/other'),
+        STARTUP.split('\n')
+          .filter((line) => !line.includes("name: 'read'"))
+          .join('\n'),
       ]) {
         expect(
           check({
@@ -98,9 +106,9 @@ describe('worker build', () => {
     it('reports groups in another order, or another group before them', () => {
       const startup = "            { name: 'startup', tags: ['$initial'] },\n"
       const lazy =
-        "            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 16_384 },\n"
+        "            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 98_304 },\n"
       for (const moved of [
-        STARTUP.replace(startup + lazy, lazy + startup),
+        STARTUP.replace(startup, '').replace(lazy, lazy + startup),
         STARTUP.replace(startup, "            { name: 'all', priority: 1 },\n" + startup),
       ]) {
         expect(

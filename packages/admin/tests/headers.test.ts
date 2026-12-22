@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve, relative } from 'node:path'
 import { resolveConfig } from 'vite-plus'
 import { describe, expect, it } from 'vite-plus/test'
 
@@ -31,18 +31,20 @@ describe('the headers of the admin assets', () => {
     )
     const plugin = resolved.plugins.find(({ name }) => name === 'hollware-asset-headers')
     const root = mkdtempSync(join(tmpdir(), 'admin-build-'))
-    mkdirSync(join(root, 'client'), { recursive: true })
+    expect(resolve(resolved.root, resolved.build.outDir)).toBe(join(admin, 'dist/client/admin'))
+    mkdirSync(join(root, 'dist/client'), { recursive: true })
 
     Reflect.apply(Object(plugin).configResolved, plugin, [
-      { root: join(admin, 'app'), build: { outDir: join(root, 'client', 'admin') } },
+      { root: join(root, relative(admin, resolved.root)), build: resolved.build },
     ])
     Reflect.apply(Object(plugin).closeBundle, plugin, [])
 
-    expect([resolved.build.outDir, readFileSync(join(root, 'client', '_headers'), 'utf8')]).toEqual(
-      [
-        '../dist/client/admin',
-        '/admin/assets/*\n  X-Content-Type-Options: nosniff\n  Cross-Origin-Resource-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n',
-      ],
-    )
+    expect([
+      resolved.build.outDir,
+      readFileSync(join(root, 'dist/client', '_headers'), 'utf8'),
+    ]).toEqual([
+      '../dist/client/admin',
+      '/admin/assets/*\n  X-Content-Type-Options: nosniff\n  Cross-Origin-Resource-Policy: same-origin\n  Strict-Transport-Security: max-age=31536000\n',
+    ])
   })
 })

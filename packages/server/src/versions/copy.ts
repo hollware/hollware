@@ -573,6 +573,7 @@ function finish(sql: SqlStorage, job: Job, at: string, end: Ending): void {
 }
 
 type Owed = {
+  readonly created: string
   readonly version: number
   readonly change: string
   readonly at: string
@@ -588,11 +589,11 @@ type OwedJob = { readonly id: string; readonly site: string }
 function owedOf(sql: SqlStorage, job: OwedJob) {
   const [row] = sql
     .exec<Owed>(
-      `SELECT j.mirror_version AS version, j.mirror_change AS change, j.mirror_at AS at,
+      `SELECT s.created_at AS created, j.mirror_version AS version, j.mirror_change AS change, j.mirror_at AS at,
           j.mirror_before AS before, j.mirror_after AS after, j.mirror_deleted_at AS deleted,
           o.actor_user_id AS user,
           o.actor_meta AS meta
-        FROM jobs AS j LEFT JOIN operations AS o ON o.id = j.operation_id AND o.site_id = j.site_id
+        FROM jobs AS j JOIN sites AS s ON s.id=j.site_id LEFT JOIN operations AS o ON o.id = j.operation_id AND o.site_id = j.site_id
         WHERE j.id = ?1 AND j.site_id = ?2`,
       job.id,
       job.site,
@@ -605,7 +606,12 @@ function owedOf(sql: SqlStorage, job: OwedJob) {
       : { userId: row.user, meta: row.meta === null ? null : JSON.parse(row.meta) }
   return {
     actor,
-    committed: { version: row.version, definition: row.after, deletedAt: row.deleted },
+    committed: {
+      createdAt: row.created,
+      version: row.version,
+      definition: row.after,
+      deletedAt: row.deleted,
+    },
     change: { id: row.change, at: row.at, before: row.before, after: row.after },
   }
 }

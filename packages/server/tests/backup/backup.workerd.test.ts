@@ -11,6 +11,7 @@ import { callRaw, textOf } from '../mcp/support.ts'
 import { boot, restoreLogs, SITE_KEY } from '../http/support.ts'
 import { blogPost, warmUpComark } from '../ops/support.ts'
 import { createPost, newWorld, publishPost } from '../ops/world.ts'
+import { siteSql } from '../support/store.ts'
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)
@@ -33,8 +34,8 @@ describe('the daily backup', () => {
       markdown:
         '---\ntitle: Changed\ndescription: d\ndate: 2026-10-01\ntags: [a]\ntranslationGroup: kept\n---\nChanged.\n',
     })
-    await env.MEDIA.put(backupKey(site, '2026-09-01'), '{}')
-    await env.MEDIA.put(backupKey(site, '2026-09-20'), '{}')
+    await env.MEDIA.put(backupKey(site + '@2026-01-01T00:00:00.000Z', '2026-09-01'), '{}')
+    await env.MEDIA.put(backupKey(site + '@2026-01-01T00:00:00.000Z', '2026-09-20'), '{}')
 
     const early = await backUpSite(
       world.db,
@@ -42,6 +43,7 @@ describe('the daily backup', () => {
       world.tenant.site,
       at('2026-10-18T02:59:00.000Z'),
       async () => true,
+      '2026-01-01T00:00:00.000Z',
     )
     const made = await backUpSite(
       world.db,
@@ -49,6 +51,7 @@ describe('the daily backup', () => {
       world.tenant.site,
       at('2026-10-18T03:00:00.000Z'),
       async () => true,
+      '2026-01-01T00:00:00.000Z',
     )
     const again = await backUpSite(
       world.db,
@@ -56,10 +59,11 @@ describe('the daily backup', () => {
       world.tenant.site,
       at('2026-10-18T09:00:00.000Z'),
       async () => true,
+      '2026-01-01T00:00:00.000Z',
     )
 
     expect([early, made, again]).toEqual(['not_yet', 'made', 'done'])
-    const object = await env.MEDIA.get(backupKey(site, '2026-10-18'))
+    const object = await env.MEDIA.get(backupKey(site + '@2026-01-01T00:00:00.000Z', '2026-10-18'))
     const backup: Backup = JSON.parse((await object?.text()) ?? '{}')
     expect([backup.hollware, backup.site, backup.at]).toEqual([
       'backup/2',
@@ -77,8 +81,12 @@ describe('the daily backup', () => {
       ['en', 'kept', true, false],
       ['es', 'guardado', false, true],
     ])
-    expect(await env.MEDIA.head(backupKey(site, '2026-09-01'))).toBeNull()
-    expect(await env.MEDIA.head(backupKey(site, '2026-09-20'))).not.toBeNull()
+    expect(
+      await env.MEDIA.head(backupKey(site + '@2026-01-01T00:00:00.000Z', '2026-09-01')),
+    ).toBeNull()
+    expect(
+      await env.MEDIA.head(backupKey(site + '@2026-01-01T00:00:00.000Z', '2026-09-20')),
+    ).not.toBeNull()
   })
 
   it("follows the site's setting: its retention, and none when it turns them off", async () => {
@@ -86,12 +94,14 @@ describe('the daily backup', () => {
     const site = world.tenant.site
     const week = { ...site, backups: { enabled: true, retentionDays: 7 } }
     const off = { ...site, backups: { enabled: false, retentionDays: 7 } }
-    await env.MEDIA.put(backupKey(site.key, '2026-10-10'), '{}')
-    await env.MEDIA.put(backupKey(site.key, '2026-10-12'), '{}')
+    await env.MEDIA.put(backupKey(site.key + '@2026-01-01T00:00:00.000Z', '2026-10-10'), '{}')
+    await env.MEDIA.put(backupKey(site.key + '@2026-01-01T00:00:00.000Z', '2026-10-12'), '{}')
+    const legacy = backupKey(site.key, '2025-01-01')
+    await env.MEDIA.put(legacy, 'legacy')
     const dates = async () =>
-      (await env.MEDIA.list({ prefix: `backups/${site.key}/` })).objects.map((object) =>
-        object.key.slice(-15, -5),
-      )
+      (
+        await env.MEDIA.list({ prefix: `backups/${site.key}@2026-01-01T00:00:00.000Z/` })
+      ).objects.map((object) => object.key.slice(-15, -5))
 
     const made = await backUpSite(
       world.db,
@@ -99,14 +109,17 @@ describe('the daily backup', () => {
       week,
       at('2026-10-18T03:00:00.000Z'),
       async () => true,
+      '2026-01-01T00:00:00.000Z',
     )
     const kept = await dates()
+    expect(await (await env.MEDIA.get(legacy))?.text()).toBe('legacy')
     const none = await backUpSite(
       world.db,
       env.MEDIA,
       off,
       at('2026-10-20T04:00:00.000Z'),
       async () => true,
+      '2026-01-01T00:00:00.000Z',
     )
     const later = await dates()
     const dropped = await backUpSite(
@@ -115,18 +128,20 @@ describe('the daily backup', () => {
       off,
       at('2026-10-21T03:02:00.000Z'),
       async () => true,
+      '2026-01-01T00:00:00.000Z',
     )
 
     expect([made, none, dropped]).toEqual(['made', 'off', 'off'])
     expect(kept).toEqual(['2026-10-12', '2026-10-18'])
     expect(later).toEqual(['2026-10-12', '2026-10-18'])
     expect(await dates()).toEqual(['2026-10-18'])
+    expect(await (await env.MEDIA.get(legacy))?.text()).toBe('legacy')
   })
 
-  it('drops no old one by a retention the site no longer has once it is made', async () => {
+  it('neither stores the snapshot nor expires old backups after the site changes', async () => {
     const world = await newWorld(env.DB, 'backup-held')
     const site = world.tenant.site
-    await env.MEDIA.put(backupKey(site.key, '2026-09-01'), '{}')
+    await env.MEDIA.put(backupKey(site.key + '@2026-01-01T00:00:00.000Z', '2026-09-01'), '{}')
     const off = { ...site, backups: { ...site.backups, enabled: false } }
 
     const made = await backUpSite(
@@ -135,6 +150,7 @@ describe('the daily backup', () => {
       site,
       at('2026-10-18T03:00:00.000Z'),
       async () => false,
+      '2026-01-01T00:00:00.000Z',
     )
     const none = await backUpSite(
       world.db,
@@ -142,10 +158,16 @@ describe('the daily backup', () => {
       off,
       at('2026-10-19T03:00:00.000Z'),
       async () => false,
+      '2026-01-01T00:00:00.000Z',
     )
 
-    expect([made, none]).toEqual(['made', 'off'])
-    expect(await env.MEDIA.head(backupKey(site.key, '2026-09-01'))).not.toBeNull()
+    expect([made, none]).toEqual(['not_yet', 'off'])
+    expect(
+      await env.MEDIA.head(backupKey(site.key + '@2026-01-01T00:00:00.000Z', '2026-10-18')),
+    ).toBeNull()
+    expect(
+      await env.MEDIA.head(backupKey(site.key + '@2026-01-01T00:00:00.000Z', '2026-09-01')),
+    ).not.toBeNull()
   })
 
   it('is listed newest first, and is unavailable without the bucket', async () => {
@@ -156,6 +178,7 @@ describe('the daily backup', () => {
       world.tenant.site,
       at('2026-10-16T05:00:00.000Z'),
       async () => true,
+      '2026-01-01T00:00:00.000Z',
     )
     await backUpSite(
       world.db,
@@ -163,9 +186,13 @@ describe('the daily backup', () => {
       world.tenant.site,
       at('2026-10-17T05:00:00.000Z'),
       async () => true,
+      '2026-01-01T00:00:00.000Z',
     )
 
-    const listed = await listBackups({}, { ...world.context(), backups: backupsIn(env.MEDIA) })
+    const listed = await listBackups(
+      {},
+      { ...world.context(), backups: backupsIn(env.MEDIA, '2026-01-01T00:00:00.000Z') },
+    )
     const none = await listBackups({}, { ...world.context(), backups: null })
 
     expect(listed.backups?.map((backup) => backup.date)).toEqual(['2026-10-17', '2026-10-16'])
@@ -213,8 +240,9 @@ describe('the backup of a site with ChangeSets', () => {
       world.tenant.site,
       at('2026-10-18T03:00:00.000Z'),
       async () => true,
+      '2026-01-01T00:00:00.000Z',
     )
-    const object = await env.MEDIA.get(backupKey(site, '2026-10-18'))
+    const object = await env.MEDIA.get(backupKey(site + '@2026-01-01T00:00:00.000Z', '2026-10-18'))
     const backup: Backup = JSON.parse((await object?.text()) ?? '{}')
 
     expect(
@@ -303,8 +331,11 @@ describe('a site rebuilt from its backup', () => {
       world.tenant.site,
       at('2026-10-18T03:00:00.000Z'),
       async () => true,
+      '2026-01-01T00:00:00.000Z',
     )
-    const object = await env.BACKUPS.get(backupKey(world.tenant.key, '2026-10-18'))
+    const object = await env.BACKUPS.get(
+      backupKey(world.tenant.key + '@2026-01-01T00:00:00.000Z', '2026-10-18'),
+    )
     const backup: Backup = JSON.parse((await object?.text()) ?? '{}')
     const rebuilt = await newWorld(env.DB, 'backup-rebuilt')
     const drafts = []
@@ -380,11 +411,19 @@ describe('a site rebuilt from its backup', () => {
   })
 })
 
+async function scope() {
+  const created = await env.DB.prepare('SELECT created_at FROM sites WHERE id=?1')
+    .bind(SITE_KEY)
+    .first<string>('created_at')
+  return SITE_KEY + '@' + created
+}
 describe('list_backups', () => {
   it('lists the backups of BACKUPS over MCP and over /v1/ops, and those of MEDIA without it', async () => {
     const owner = await seedToken(env.DB, SITE_KEY, { expiresAt: '2026-12-01T00:00:00.000Z' })
-    await env.BACKUPS.put(backupKey(SITE_KEY, '2026-10-20'), '{}')
-    await env.MEDIA.put(backupKey(SITE_KEY, '2026-10-19'), '{}')
+    await env.BACKUPS.put(backupKey(await scope(), '2026-10-20'), '{}')
+    await env.MEDIA.put(backupKey(await scope(), '2026-10-19'), '{}')
+    await env.BACKUPS.put(backupKey(SITE_KEY, '2026-10-21'), '{}')
+    await env.BACKUPS.put(backupKey(SITE_KEY + '@2025-01-01T00:00:00.000Z', '2026-10-22'), '{}')
     const both = boot({ handlers, bindings: { MEDIA: env.MEDIA, BACKUPS: env.BACKUPS } })
     const alone = boot({ handlers, bindings: { MEDIA: env.MEDIA } })
     const overOps = async (worker: typeof both) =>
@@ -417,11 +456,13 @@ describe('GET /v1/backups/<date>', () => {
       expiresAt: '2026-12-01T00:00:00.000Z',
       scopes: ['content:read', 'content:write', 'content:publish', 'schema:admin'],
     })
-    await env.BACKUPS.put(backupKey(SITE_KEY, '2026-10-18'), '{"hollware":"backup/2"}')
-    await env.MEDIA.put(backupKey(SITE_KEY, '2026-10-18'), '{"in":"media"}')
+    await env.BACKUPS.put(backupKey(await scope(), '2026-10-18'), '{"hollware":"backup/2"}')
+    await env.MEDIA.put(backupKey(await scope(), '2026-10-18'), '{"in":"media"}')
     const worker = boot({ bindings: { MEDIA: env.MEDIA, BACKUPS: env.BACKUPS } })
     const alone = boot({ bindings: { MEDIA: env.MEDIA } })
 
+    await env.BACKUPS.put(backupKey(SITE_KEY, '2026-10-19'), '{}')
+    await env.BACKUPS.put(backupKey(SITE_KEY + '@2025-01-01T00:00:00.000Z', '2026-10-19'), '{}')
     const mine = await worker.send('/v1/backups/2026-10-18', { token: owner.token })
     const missing = await worker.send('/v1/backups/2026-10-19', { token: owner.token })
     const none = await worker.send('/v1/backups/2026-10-18')
@@ -437,5 +478,58 @@ describe('GET /v1/backups/<date>', () => {
     ])
     expect(mine.headers.get('cache-control')).toBe('private, no-store')
     expect(unscoped.headers.get('www-authenticate')).toContain('scope="site:owner"')
+    const created = await env.DB.prepare('SELECT created_at FROM sites WHERE id=?1')
+      .bind(SITE_KEY)
+      .first<string>('created_at')
+    const stamp = (at: string | null) =>
+      env.DB.prepare('UPDATE sites SET created_at=?1 WHERE id=?2').bind(at, SITE_KEY).run()
+    await stamp('2026-12-01T00:00:00.000Z')
+    try {
+      expect((await worker.send('/v1/backups/2026-10-18', { token: owner.token })).status).toBe(503)
+    } finally {
+      await stamp(created)
+    }
+  })
+
+  it('serves the backup of a trashed site to its owner, and never one of a site of the same key made before', async () => {
+    const owner = await seedToken(env.DB, SITE_KEY, { expiresAt: '2026-12-01T00:00:00.000Z' })
+    const worker = boot({ bindings: { BACKUPS: env.BACKUPS } })
+    await worker.ready()
+    const before = await scope()
+    const created = before.slice(SITE_KEY.length + 1)
+    await env.BACKUPS.put(backupKey(before, '2026-10-12'), '{"hollware":"trashed"}')
+    const set = (sql: string, ...values: unknown[]) =>
+      Promise.all(
+        [env.DB, siteSql(SITE_KEY)].map((store) =>
+          store
+            .prepare(sql)
+            .bind(...values, SITE_KEY)
+            .run(),
+        ),
+      )
+    const download = () => worker.send('/v1/backups/2026-10-12', { token: owner.token })
+    expect((await worker.send('/v1/site', { token: owner.token })).status).toBe(200)
+    try {
+      await set('UPDATE sites SET deleted_at = ?1 WHERE id = ?2', '2026-10-13T12:00:01.000Z')
+      const trashed = await download()
+      worker.clock.set('2026-10-13T12:30:00.000Z')
+      const trashedLater = await download()
+      await set(
+        'UPDATE sites SET deleted_at = NULL, created_at = ?1 WHERE id = ?2',
+        '2026-10-13T12:00:02.000Z',
+      )
+      const recreated = await download()
+      worker.clock.set('2026-10-13T13:00:00.000Z')
+      const refreshed = await download()
+
+      expect([trashed.status, await trashed.text()]).toEqual([200, '{"hollware":"trashed"}'])
+      expect([trashedLater.status, await trashedLater.text()]).toEqual([
+        200,
+        '{"hollware":"trashed"}',
+      ])
+      expect([recreated.status, refreshed.status]).toEqual([503, 404])
+    } finally {
+      await set('UPDATE sites SET deleted_at = NULL, created_at = ?1 WHERE id = ?2', created)
+    }
   })
 })

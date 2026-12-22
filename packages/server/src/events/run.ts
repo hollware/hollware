@@ -32,6 +32,7 @@ export interface EventMessage {
   readonly id: string
   readonly generation?: number
   readonly abandon?: boolean
+  readonly deferredAt?: string
 }
 
 export interface EventQueue {
@@ -84,6 +85,7 @@ export async function sendLater(
 }
 
 export async function sweepOutbox(input: {
+  readonly gaveUp?: (site: DeliveryDeps['site'], event: EventRef) => Promise<void>
   readonly queue: EventQueue | undefined
   readonly deps: DeliveryDeps
   readonly events: readonly EventRef[]
@@ -96,7 +98,9 @@ export async function sweepOutbox(input: {
   }
   let swept = 0
   for (const event of events) {
-    const finished = await finish(deps, event)
+    const finished = event.abandon
+      ? await settle(deps, event, input.gaveUp ?? (async () => {}))
+      : await finish(deps, event)
     if (finished === 'moved') break
     if (finished === 'delivered') swept += 1
   }
@@ -111,17 +115,47 @@ export interface EventDelivery {
 
 export function isEventMessage(body: unknown): body is EventMessage {
   if (typeof body !== 'object' || body === null) return false
-  const { site, id, generation = 0, abandon = false }: Partial<Record<string, unknown>> = body
+  const {
+    site,
+    id,
+    generation = 0,
+    abandon = false,
+    deferredAt,
+  }: Partial<Record<string, unknown>> = body
   return (
     typeof site === 'string' &&
     typeof id === 'string' &&
     Number.isSafeInteger(generation) &&
     Number(generation) >= 0 &&
-    typeof abandon === 'boolean'
+    typeof abandon === 'boolean' &&
+    (deferredAt === undefined ||
+      (typeof deferredAt === 'string' && Number.isFinite(Date.parse(deferredAt))))
   )
 }
 
 export type Standing = (site: string) => Promise<DeliveryDeps | 'wait' | null>
+
+async function settle(
+  deps: DeliveryDeps,
+  event: EventRef,
+  gaveUp: (site: DeliveryDeps['site'], event: EventRef) => Promise<void>,
+) {
+  const stored = await findEvent(deps.db, deps.site.key, event.id)
+  if (!(await holds(deps))) return 'moved'
+  const settled =
+    stored &&
+    (await abandonEvent(
+      deps.db,
+      deps.site.key,
+      event,
+      deps.clock.now().toISOString(),
+      wantedBy(deps, JSON.parse(stored.payload)),
+      deps.version,
+    ))
+  if (settled === 'abandoned') await gaveUp(deps.site, event)
+  if (settled === 'recovered') await deps.recovered?.(event)
+  return settled || (await holds(deps)) ? 'gone' : 'moved'
+}
 
 export async function consumeEvents(
   messages: readonly EventDelivery[],
@@ -129,25 +163,9 @@ export async function consumeEvents(
   failed: (event: EventMessage, error: unknown) => void,
   gaveUp: (site: DeliveryDeps['site'], event: EventRef) => Promise<void>,
   dead = false,
+  unlisted?: (event: EventMessage) => Promise<string | null>,
 ): Promise<EventDelivery[]> {
   const later: EventDelivery[] = []
-  const settle = async (deps: DeliveryDeps, event: EventRef) => {
-    const stored = await findEvent(deps.db, deps.site.key, event.id)
-    if (!(await holds(deps))) return 'moved'
-    const settled =
-      stored &&
-      (await abandonEvent(
-        deps.db,
-        deps.site.key,
-        event,
-        deps.clock.now().toISOString(),
-        wantedBy(deps, JSON.parse(stored.payload)),
-        deps.version,
-      ))
-    if (settled === 'abandoned') await gaveUp(deps.site, event)
-    if (settled === 'recovered') await deps.recovered?.(event)
-    return settled || (await holds(deps)) ? 'gone' : 'moved'
-  }
   for (const message of messages) {
     const { body } = message
     const deps = isEventMessage(body) ? await standing(body.site) : null
@@ -156,16 +174,33 @@ export async function consumeEvents(
       continue
     }
     if (deps === null || !isEventMessage(body)) {
+      if (isEventMessage(body) && unlisted) {
+        try {
+          const deferredAt = await unlisted(body)
+          if (deferredAt !== null) {
+            later.push({
+              body: { ...body, deferredAt },
+              ack: () => message.ack(),
+              retry: () => message.retry(),
+            })
+            continue
+          }
+        } catch (error) {
+          failed(body, error)
+          message.retry()
+          continue
+        }
+      }
       message.ack()
       continue
     }
     const event = { id: body.id, generation: body.generation ?? 0 }
-    const verdict = await (dead || body.abandon === true ? settle : finish)(deps, event).catch(
-      (error: unknown) => {
-        failed(body, error)
-        return 'retry'
-      },
-    )
+    const verdict = await (
+      dead || body.abandon === true ? settle(deps, event, gaveUp) : finish(deps, event)
+    ).catch((error: unknown) => {
+      failed(body, error)
+      return 'retry'
+    })
     if (verdict === 'moved') later.push(message)
     else if (verdict === 'retry') message.retry()
     else message.ack()

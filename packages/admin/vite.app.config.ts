@@ -5,7 +5,7 @@ import { defineConfig } from 'vite-plus'
 import { assetHeaders } from './headers.ts'
 
 export default defineConfig({
-  root: 'app',
+  root: fileURLToPath(new URL('./app', import.meta.url)),
   base: '/admin/',
   plugins: [
     vue(),

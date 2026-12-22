@@ -22,9 +22,10 @@ export function warningsOf(output: PublishOutput): readonly Warning[] {
   return output.verdict?.warnings ?? []
 }
 
-function question(output: PublishOutput, warnings: readonly Warning[]): string {
-  const subject =
-    output.entry === undefined
+function question(output: PublishOutput, warnings: readonly Warning[], group: boolean): string {
+  const subject = group
+    ? 'this group'
+    : output.entry === undefined
       ? 'this entry'
       : `${output.entry.collection}/${output.entry.locale}/${output.entry.slug}`
   const count = warnings.length === 1 ? '1 warning' : `${warnings.length} warnings`
@@ -36,15 +37,15 @@ function question(output: PublishOutput, warnings: readonly Warning[]): string {
   return [`Publish ${subject} with ${count}?`, '', ...lines].join('\n')
 }
 
-export function askToAcknowledge(output: PublishOutput): InputRequiredResult {
+export function askToAcknowledge(output: PublishOutput, input: PublishInput): InputRequiredResult {
   return inputRequired({
     inputRequests: {
       [QUESTION_KEY]: inputRequired.elicit({
-        message: question(output, warningsOf(output)),
+        message: question(output, warningsOf(output), input.group.length > 0),
         requestedSchema: form,
       }),
     },
-    requestState: JSON.stringify(output),
+    requestState: JSON.stringify([input, output]),
   })
 }
 
@@ -53,7 +54,7 @@ export interface Reply {
   readonly asked: PublishOutput
 }
 
-function askedIn(state: unknown): PublishOutput | undefined {
+function askedIn(state: unknown, input: PublishInput): PublishOutput | undefined {
   if (typeof state !== 'string') return undefined
   let json: unknown
   try {
@@ -61,14 +62,15 @@ function askedIn(state: unknown): PublishOutput | undefined {
   } catch {
     return undefined
   }
-  const parsed = publish.output.safeParse(json)
+  if (!Array.isArray(json) || JSON.stringify(json[0]) !== JSON.stringify(input)) return undefined
+  const parsed = publish.output.safeParse(json[1])
   return parsed.success && parsed.data.outcome === 'needs_acknowledgement' ? parsed.data : undefined
 }
 
-export function replyTo(mcp: ServerContext): Reply | null {
+export function replyTo(mcp: ServerContext, input: PublishInput): Reply | null {
   const answer = inputResponse(mcp.mcpReq.inputResponses, QUESTION_KEY)
   if (answer.kind !== 'elicit') return null
-  const asked = askedIn(mcp.mcpReq.requestState())
+  const asked = askedIn(mcp.mcpReq.requestState(), input)
   if (asked === undefined) return null
   const accepted = acceptedContent(mcp.mcpReq.inputResponses, QUESTION_KEY, form)
   return { given: accepted?.acknowledge === true, asked }

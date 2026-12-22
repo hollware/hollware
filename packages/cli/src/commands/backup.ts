@@ -158,8 +158,11 @@ export async function backup(argv: readonly string[], io: Io): Promise<number> {
   const root = resolve(io.cwd, directory)
   checkTarget(root, directory)
   const token = await readToken(io, values['token-file'])
-  const url = new URL(`/v1/backups/${date}`, endpoint)
-  const response = await fetch(url, { headers: { authorization: `Bearer ${token}` } })
+  const url = new URL(`v1/backups/${date}`, endpoint)
+  const response = await fetch(url, {
+    redirect: 'error',
+    headers: { authorization: `Bearer ${token}` },
+  })
   if (response.status === 404) {
     throw new CliError(
       `there is no backup of ${date}: "hollware backup list" says which there are.`,
@@ -237,7 +240,8 @@ export async function backup(argv: readonly string[], io: Io): Promise<number> {
     {}
   const missing: string[] = []
   for (const asset of listOf(record, 'assets').filter(isBackupAsset)) {
-    const response = await fetch(new URL(`/v1/assets/${asset.id}/original`, endpoint), {
+    const response = await fetch(new URL(`v1/assets/${asset.id}/original`, endpoint), {
+      redirect: 'error',
       headers: { authorization: `Bearer ${token}` },
     })
     const bytes = response.ok ? new Uint8Array(await response.arrayBuffer()) : null

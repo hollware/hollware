@@ -1,4 +1,5 @@
 import { recipeName } from '@hollware/core'
+import type { Messages } from '../i18n/en.ts'
 import type { Api, Input, Output } from './api.ts'
 import type { Held } from './draft.ts'
 
@@ -17,6 +18,32 @@ export interface LayoutChoice {
   readonly default: string | null
   readonly field: string
   readonly over?: LayoutChoice
+}
+
+export type LayoutRead<Layout> =
+  | { readonly state: 'held'; readonly layout: Layout | null }
+  | { readonly state: 'reading' | 'unread' }
+
+export function layoutRead<Layout>(
+  collection: string,
+  live: Readonly<Record<string, Layout | null>> | null,
+  changeset: {
+    readonly querying: boolean
+    readonly failed: boolean
+    readonly held: Readonly<Record<string, Layout | null>> | undefined
+  } | null,
+): LayoutRead<Layout> {
+  if (live === null) return { state: 'reading' }
+  const published = Object.hasOwn(live, collection) ? (live[collection] ?? null) : null
+  if (changeset === null) return { state: 'held', layout: published }
+  if (changeset.querying) return { state: 'reading' }
+  if (changeset.failed) return { state: 'unread' }
+  const { held } = changeset
+  if (held === undefined) return { state: 'reading' }
+  return {
+    state: 'held',
+    layout: Object.hasOwn(held, collection) ? (held[collection] ?? null) : published,
+  }
 }
 
 export function layoutChoice(layout: CollectionLayout | null): LayoutChoice {
@@ -123,25 +150,23 @@ function layoutOf(value: unknown): CollectionLayout | null {
 export async function readLayouts(
   api: Api,
   changeset: string,
+  text: Messages,
 ): Promise<Readonly<Record<string, CollectionLayout | null>>> {
   const read = await api.call('get_changeset', { id: changeset })
-  const { hash } = read
-  const generation = read.changeset?.generation
-  if (hash === undefined || generation === undefined) {
-    throw new Error(`The ChangeSet ${changeset} was not read: ${read.outcome}`)
-  }
-  if (read.changeset?.status !== 'open') {
-    throw new Error(
-      `The ChangeSet ${changeset} is no longer open: it is ${String(read.changeset?.status)}.`,
-    )
-  }
+  const errors = text.changesets.rebase
+  const { hash, changeset: summary } = read
+  if (summary === undefined) throw new Error(errors.not_found)
+  if (summary.status !== 'open') throw new Error(errors.not_open)
+  const { generation } = summary
+  if (hash === undefined || generation === undefined) throw new Error(errors.conflict)
   const layouts = await Promise.all(
     (read.layouts ?? []).map(async ({ name, stale }) => {
       const one = await api.call('get_changeset', {
         id: changeset,
         definition: { kind: 'layouts', name, generation, hash },
       })
-      if (one.outcome !== 'ok') throw new Error(`The ChangeSet ${changeset} changed as it was read`)
+      if (one.outcome !== 'ok' || !one.changeset) throw new Error(errors.conflict)
+      if (one.changeset.status !== 'open') throw new Error(errors.not_open)
       const proposed = layoutOf(one.definition?.value)
       if (!stale) return [name, proposed] as const
       const live = layoutOf(one.definition?.was)

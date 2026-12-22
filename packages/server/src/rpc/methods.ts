@@ -15,7 +15,7 @@ import {
 import type * as z from 'zod'
 import type { Principal } from '../auth/types.ts'
 import type { D1Like } from '../db/d1.ts'
-import { definitionVersionOf } from '../structure/compiling.ts'
+import { creationOf, definitionVersionOf } from '../structure/compiling.ts'
 import { contentStore, siteDb } from '../site/content.ts'
 import type { HollwareEnv, HollwareRpc } from '../index.ts'
 import { describeError } from '../mcp/errors.ts'
@@ -25,8 +25,6 @@ import { resolvePath } from '../ops/resolve.ts'
 import type { ReadHandlers } from '../ops/read-handlers.ts'
 import type { OperationContext } from '../ops/types.ts'
 import type { CandidateView, Clock } from '../ports.ts'
-import { semanticOfEnv } from '../semantic/cloudflare.ts'
-import { mediaOfEnv } from '../media/cloudflare.ts'
 import type { ReadCache } from './read-cache.ts'
 
 export interface RpcLogEntry {
@@ -51,6 +49,16 @@ export interface RpcDeps {
 }
 
 const UNCACHED_METHODS: ReadonlySet<string> = new Set(['search'])
+
+const compilations = new WeakMap<ResolvedSite, string>()
+
+function compilationOf(site: ResolvedSite): string {
+  const known = compilations.get(site)
+  if (known !== undefined) return known
+  const made = crypto.randomUUID()
+  compilations.set(site, made)
+  return made
+}
 
 export type RpcEnv = Pick<
   HollwareEnv,
@@ -186,10 +194,13 @@ export async function run<Schema extends z.ZodType, Output>(
   } catch (error) {
     throw forCaller(deps, requestId, method, error)
   }
-  const store = contentStore(env)
-  let resolved: ResolvedSite
-  try {
-    resolved =
+  const answer = async () => {
+    const [{ semanticOfEnv }, { mediaOfEnv }] = await Promise.all([
+      import('../semantic/cloudflare.ts'),
+      import('../media/cloudflare.ts'),
+    ])
+    const store = contentStore(env)
+    const resolved =
       typeof view === 'object' &&
       'changeset' in view &&
       (served.families.size > 0 ||
@@ -199,36 +210,37 @@ export async function run<Schema extends z.ZodType, Output>(
             await import('../ops/candidate.ts')
           ).candidateSite({ site: served, store }, view.changeset)
         : served
-  } catch (error) {
-    throw forCaller(deps, requestId, method, error)
+
+    const context = asReader({
+      site: resolved,
+      principal: BINDING_PRINCIPAL,
+      view,
+      store,
+      clock: deps.clock,
+      client: null,
+      requestId,
+      semantic: semanticOfEnv(env),
+      media: mediaOfEnv(env, content),
+    })
+    if (resolved.families.size === 0 && Reflect.get(Object(input), 'contentVersion') === undefined)
+      return handler(input, context)
+    const versions = await import('../ops/versions.ts')
+    const internal = versions.toInternal(context, { name: method, effect: 'read' }, input)
+    return versions.toPublic(resolved, await handler(internal as typeof input, context))
   }
-  const context = asReader({
-    site: resolved,
-    principal: BINDING_PRINCIPAL,
-    view,
-    store,
-    clock: deps.clock,
-    client: null,
-    requestId,
-    semantic: semanticOfEnv(env),
-    media: mediaOfEnv(env, siteDb(env, site)),
-  })
-  const answer =
-    resolved.families.size === 0 && Reflect.get(Object(input), 'contentVersion') === undefined
-      ? () => handler(input, context)
-      : async () => {
-          const versions = await import('../ops/versions.ts')
-          const internal = versions.toInternal(context, { name: method, effect: 'read' }, input)
-          return versions.toPublic(resolved, await handler(internal as typeof input, context))
-        }
   const judged = definitionVersionOf(served)
+  const created = creationOf(served)
   const unmoved = async () => {
     if (judged === undefined || method === 'redeem') return
     const held = await content
-      .prepare('SELECT version FROM sites WHERE id = ?1')
+      .prepare('SELECT version, created_at AS createdAt FROM sites WHERE id = ?1')
       .bind(site)
-      .first<number>('version')
-    if ((held ?? 0) > judged || deps.sites.get(site) !== served) throw changing()
+      .first<{ readonly version: number; readonly createdAt: string }>()
+    if (deps.sites.get(site) !== served) throw changing()
+    if (held === null) return
+    if (held.version > judged || (created !== undefined && held.createdAt !== created)) {
+      throw changing()
+    }
   }
   const settled = async () => {
     const answered = await answer().then(
@@ -244,7 +256,7 @@ export async function run<Schema extends z.ZodType, Output>(
     if (deps.reads === undefined || tag === undefined) return await settled()
     let kept = true
     const value = await deps.reads.cache.remember(
-      JSON.stringify([site, judged, tag, method, input]),
+      JSON.stringify([site, compilationOf(served), judged, tag, method, input]),
       () => {
         kept = false
         return settled()

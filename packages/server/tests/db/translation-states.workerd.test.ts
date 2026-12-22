@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 
 import { connect } from '../../src/db/d1.ts'
 import { listTranslations, waitingQuery, waitingTranslations } from '../../src/db/reads.ts'
-import { translationStates } from '../../src/db/translations.ts'
+import { translationStates } from '../../src/db/translation-states.ts'
 import type { SiteStore } from '../../src/site/object.ts'
 import { env } from 'cloudflare:workers'
 import { seedSite } from '../support/sites.ts'

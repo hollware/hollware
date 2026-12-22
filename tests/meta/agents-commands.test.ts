@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vite-plus/test'
 import rootConfig from '../../vite.config.ts'
-import { checkAgentsCommands, commandsOf, type PackageScripts } from '../guards/agents-commands.ts'
+import {
+  checkAgentsCommands,
+  checkTaskList,
+  commandsOf,
+  type PackageScripts,
+} from '../guards/agents-commands.ts'
 import { describeViolations } from '../guards/types.ts'
 import { file } from '../support/fixtures.ts'
 import { readRepoFiles, repoFiles } from '../support/repo.ts'
@@ -45,7 +50,7 @@ const messages = (text: string) =>
   check(text).map((violation) => `${violation.rule}: ${violation.message}`)
 
 describe('commands in AGENTS.md', () => {
-  it('every vp run task, pnpm script and node file they cite exists', () => {
+  it('lists every root task and cites only existing tasks, scripts and files', () => {
     const docs = readRepoFiles(isAgentsFile)
     expect(docs.map((doc) => doc.path)).toEqual(
       expect.arrayContaining(['AGENTS.md', 'tests/AGENTS.md']),
@@ -75,10 +80,28 @@ describe('commands in AGENTS.md', () => {
       packages: packagesWithScripts(),
       files: new Set(repoFiles()),
     })
-    expect(describeViolations(violations)).toEqual([])
+    expect(describeViolations([...violations, ...checkTaskList(docs, rootTasks())])).toEqual([])
   })
 
   describe('self-test: the guard fails on a bad fixture', () => {
+    it('requires the root to list a task even when a package cites it', () => {
+      expect(
+        checkTaskList(
+          [
+            file('AGENTS.md', '`pnpm exec vp run check:push`'),
+            file('pkg/AGENTS.md', '`vp run bench`'),
+          ],
+          new Set(['check:push', 'bench']),
+        ),
+      ).toEqual([
+        {
+          rule: 'agents-commands/unlisted-task',
+          file: 'AGENTS.md',
+          message: 'add `vp run bench` to the root instructions',
+        },
+      ])
+    })
+
     it('accepts commands that refer to real tasks, scripts and files', () => {
       const text = [
         '`vp run check:push` `vp run -r build` `pnpm exec vp run check:commit`',

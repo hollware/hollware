@@ -40,8 +40,8 @@ const STATUS: Readonly<Record<string, number>> = {
   unavailable: 503,
 }
 
-function json(body: unknown, status = 200): Response {
-  return Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
+function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  return Response.json(body, { status, headers: { 'cache-control': 'no-store', ...headers } })
 }
 
 const problem = (status: number, code: string, message: string, fix: string) =>
@@ -88,17 +88,25 @@ export function installAssetUpload(app: Hono<GatewayEnv>, options: AssetUploadOp
         await audited(null, { errorCode: 'insufficient_scope' })
         return insufficientScope(uploadAssetSpec.scopes, options.metadataUrl(c))
       }
-      const context: OperationContext = {
-        ...options.context(c, site, requestId),
-        principal,
-        view: 'head',
-        client: CLIENT,
-        requestId,
-      }
       try {
+        const context: OperationContext = {
+          ...(await options.context(c, site, requestId)),
+          principal,
+          view: 'head',
+          client: CLIENT,
+          requestId,
+        }
         return await proceed({ site, context, audited })
       } catch (error) {
         await audited(null, { errorCode: error instanceof HollwareError ? error.code : 'internal' })
+        const body = c.req.raw.body
+        if (body !== null && !body.locked && !c.req.raw.bodyUsed) {
+          await body.cancel().catch(() => undefined)
+        }
+        if (error instanceof HollwareError && error.code === 'unavailable') {
+          const { code, message, fix } = error
+          return json({ code, message, fix }, 503, { 'retry-after': '60' })
+        }
         options.log({
           kind: 'request_error',
           requestId,

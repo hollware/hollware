@@ -22,7 +22,12 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             { name: 'startup', tags: ['$initial'] },
-            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 16_384 },
+            {
+              name: 'read',
+              test: /\/(alternates|block-reads|menu-targets|revision-reads|translation-states|cloudflare|fallbacks|indexed|layout-read|menu-read|parts|redirects|search|versions|where)(?:\.ts|-[0-9a-f]+\.mjs)$/,
+            },
+            { name: 'preview', test: '/candidate' },
+            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 98_304 },
           ],
         },
       },

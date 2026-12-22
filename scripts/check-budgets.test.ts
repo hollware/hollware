@@ -84,7 +84,7 @@ describe('budgets.json', () => {
     )
 
     expect(budgets.main.gzipKiB).toBe(128)
-    expect(budgets.total.gzipKiB).toBe(571)
+    expect(budgets.total.gzipKiB).toBe(566)
     expect(budgets.adminEntry.gzipKiB).toBe(227)
     expect(budgets.admin.gzipKiB).toBe(1012)
     expect(budgets.startup.ms).toBe(50)
@@ -99,6 +99,10 @@ describe('budgets.json', () => {
     expect(budgets.lazySources.files).toEqual([
       'packages/server/src/ops/index.ts',
       'packages/server/src/ops/redirects.ts',
+      'packages/server/src/ops/search.ts',
+      'packages/server/src/db/events.ts',
+      'packages/server/src/semantic/cloudflare.ts',
+      'packages/server/src/media/cloudflare.ts',
       'packages/server/src/ops/publish.ts',
       'packages/server/src/rpc/ops-calls.ts',
       'packages/server/src/cron.ts',
@@ -135,7 +139,7 @@ describe('budgets.json', () => {
       'packages/server/src/ops/port-plan.ts',
       'packages/server/src/versions/port.ts',
       'packages/server/src/ops/menus.ts',
-      'packages/server/src/db/menus.ts',
+      'packages/server/src/db/menu-targets.ts',
       'packages/core/src/menus/stored.ts',
       'packages/core/src/menus/tree.ts',
       'packages/server/src/ops/menu-read.ts',
@@ -146,7 +150,7 @@ describe('budgets.json', () => {
       'packages/server/src/db/fallbacks.ts',
       'packages/server/src/ops/translation-source.ts',
       'packages/server/src/ops/translation-compare.ts',
-      'packages/server/src/db/translations.ts',
+      'packages/server/src/db/translation-states.ts',
       'packages/server/src/boundary.ts',
       'packages/server/src/db/refusals.ts',
       'packages/server/src/db/grants.ts',
@@ -170,7 +174,7 @@ describe('budgets.json', () => {
       'packages/server/src/ops/blocks.ts',
       'packages/server/src/ops/block-types.ts',
       'packages/server/src/ops/block-migrations.ts',
-      'packages/server/src/db/blocks.ts',
+      'packages/server/src/db/block-reads.ts',
       'packages/server/src/derived/blocks.ts',
       'packages/core/src/blocks/stored.ts',
       'packages/core/src/blocks/instances.ts',
@@ -432,6 +436,91 @@ function buildFixture(): void {
 }
 
 describe('measureBuild', () => {
+  it('requires the actual readers in a release build', () => {
+    buildFixture()
+    expect(() => measureBuild(directory, true)).toThrow(
+      'Missing RPC reader /server/src/rpc/methods.ts',
+    )
+  })
+
+  it('allows the schema checker in the preview only while ordinary queries cannot load it', () => {
+    buildFixture()
+    const read = (query: string) => {
+      write(
+        'index.js.map',
+        JSON.stringify({
+          sources: ['/repo/packages/server/src/rpc/methods.ts'],
+          sourcesContent: ["import('../ops/candidate.ts')" + query],
+        }),
+      )
+      write(
+        'assets/lazy.js.map',
+        JSON.stringify({
+          sources: [
+            '/repo/packages/server/src/ops/candidate.ts',
+            '/repo/packages/server/src/ops/where.ts',
+            '/repo/node_modules/@cfworker/json-schema/index.js',
+          ],
+        }),
+      )
+      const budget = {
+        ...BUDGETS,
+        lazyPackages: { ...BUDGETS.lazyPackages, packages: ['@cfworker/json-schema'] },
+        lazySources: { ...BUDGETS.lazySources, files: [] },
+      }
+      return checkBudgets(measureBuild(directory), budget).map((v) => v.rule)
+    }
+    expect(read('')).toEqual([])
+    expect(read("; type X = typeof import('../ops/where.ts')")).toEqual([])
+    expect(read('; import(`../ops/where.ts`)')).toEqual(['read-imports-write'])
+    expect(read("; import('../ops/where.ts')")).toEqual(['read-imports-write'])
+  })
+
+  it('keeps the menu and block editors out of the published reader', () => {
+    const editors = ['menus', 'blocks', 'block-types', 'move', 'unpublish', 'schedule-unpublish']
+    const modules: ModuleSize[] = editors.map((name) => ({
+      ...module(name, false, [], ['/repo/packages/server/src/ops/' + name + '.ts']),
+      read: 'published',
+    }))
+    expect(
+      checkBudgets(measurement(1, 1, [...PLACED, ...modules]), BUDGETS).filter(
+        (v) => v.rule === 'read-imports-write',
+      ).length,
+    ).toBe(editors.length)
+  })
+
+  it('finds a write pulled in by a lazy RPC read through its static imports only', () => {
+    buildFixture()
+    write(
+      '.vite/manifest.json',
+      JSON.stringify({
+        main: { file: 'index.js', dynamicImports: ['parts'] },
+        parts: { file: 'assets/shared.js', imports: ['leaf'], dynamicImports: ['lazy'] },
+        leaf: { file: 'assets/leaf.js' },
+        lazy: { file: 'assets/lazy.js' },
+      }),
+    )
+    write(
+      'index.js.map',
+      JSON.stringify({
+        sources: ['/repo/packages/server/src/db/reads.ts'],
+        sourcesContent: ["import('./future-query.ts')"],
+      }),
+    )
+    write(
+      'assets/shared.js.map',
+      JSON.stringify({ sources: ['/repo/packages/server/src/db/future-query.ts'] }),
+    )
+    write('assets/leaf.js.map', JSON.stringify({ sources: [WRITES] }))
+    const found = checkBudgets(measureBuild(directory), BUDGETS)
+    expect(found).toEqual([
+      {
+        rule: 'read-imports-write',
+        message: 'An RPC read loads /repo/packages/server/src/db/writes.ts through assets/leaf.js.',
+      },
+    ])
+  })
+
   it('weighs each module by its gzipped bytes, and the startup and the whole by their sum', () => {
     buildFixture()
 

@@ -245,6 +245,29 @@ describe('hollware import of an export edited outside Hollware', () => {
     expect(stub.entries.get('blog/en/guide')?.revisions).toHaveLength(3)
   })
 
+  it('does not adopt a later edit as the base of a replayed import', async () => {
+    const stub = await site()
+    const dir = await exported(stub)
+    const path = join(dir, '_export.json')
+    const before = readFileSync(path, 'utf8')
+    edit(dir, 'blog/en/guide.md', EDITED)
+    await importOf(dir, stub.url)
+    writeFileSync(path, before)
+    const guide = stub.entries.get('blog/en/guide')
+    guide?.revisions.push(GUIDE + 'Theirs.\n')
+    if (guide) guide.version = 4
+    const retry = await importOf(dir, stub.url)
+    const kept = readFileSync(path, 'utf8')
+    edit(dir, 'blog/en/guide.md', EDITED + 'Another edit.\n')
+    const later = await importOf(dir, stub.url)
+    expect([
+      retry.code,
+      JSON.parse(kept).entries['blog/en/guide.md'].version,
+      later.code,
+      guide?.revisions.at(-1),
+    ]).toEqual([1, 2, 1, GUIDE + 'Theirs.\n'])
+  })
+
   it('leaves an entry the site changed since the export as the site has it, writes the rest, and says what to do', async () => {
     const stub = await site()
     const dir = await exported(stub)
@@ -614,6 +637,17 @@ describe('hollware import --changeset', () => {
     expect(stub.entries.get('blog/en/fresh')?.bornIn).toBe(CHANGESET)
   })
 
+  it('rejects another owner of the exported path before writing either entry', async () => {
+    const stub = await site()
+    const dir = await exported(stub)
+    const guide = stub.entries.get('blog/en/guide')
+    if (guide) stub.entries.set('blog/en/guide', { ...guide, id: id(944) })
+    edit(dir, 'blog/en/guide.md', EDITED)
+    const from = stub.calls.length
+    const result = await importOf(dir, stub.url)
+    expect([result.code, writes(stub, from)]).toEqual([1, []])
+  })
+
   it('writes the revision of the ChangeSet into _export.json: a second import into it writes on it, one into the site is in conflict', async () => {
     const stub = await site({ changesets: [changesetOf('open')] })
     const dir = await exported(stub)
@@ -636,8 +670,9 @@ describe('hollware import --changeset', () => {
     })
     edit(dir, 'blog/en/guide.md', `${AGAIN}More.\n`)
 
+    const before = stub.calls.length
     const outside = await importOf(dir, stub.url)
-
+    expect(writes(stub, before)).toEqual([])
     expect(outside.code).toBe(1)
     expect(outside.out).toContain(
       'conflict   blog/en/guide  the site is at version 2, and the export was of version 4',

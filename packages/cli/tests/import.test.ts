@@ -233,6 +233,71 @@ describe('hollware import validates every file first and writes nothing when one
     ])
   })
 
+  it.each([
+    ['two files of a locale claim one translation group', 'en', 1],
+    ['each locale has one claimant of a translation group', 'es', 0],
+  ] as const)('refuses, before it writes, an import where %s', async (_, other, code) => {
+    const stub = await serve({ declared: { blog: { translationGroupField: 'translationGroup' } } })
+    const dir = temp.make({
+      'blog/en/a.md': `---\ntitle: A\ntranslationGroup: shared\n---\n\n# A\n`,
+      [`blog/${other}/b.md`]: `---\ntitle: B\ntranslationGroup: "shared"\n---\n\n# B\n`,
+      'blog/en/c.md': `---\ntitle: C\ntranslationGroup: alone\n---\n\n# C\n`,
+    })
+
+    const { code: exit, err } = await runImport(dir, stub.url)
+
+    expect([exit, stub.entries.size]).toEqual([code, code === 1 ? 0 : 3])
+    expect(err).toEqual(
+      code === 1
+        ? [
+            [
+              'hollware import: 2 of 3 files would be refused, so nothing was written:',
+              '  blog/en/a.md: error [unique-translation] /frontmatter/translationGroup: blog/en/b.md claims the translation group "shared" in en too. Fix: Give each file of a locale its own translation group, or import the files one at a time.',
+              '  blog/en/b.md: error [unique-translation] /frontmatter/translationGroup: blog/en/a.md claims the translation group "shared" in en too. Fix: Give each file of a locale its own translation group, or import the files one at a time.',
+              'Fix them and run the import again.',
+            ].join('\n'),
+          ]
+        : [],
+    )
+  })
+
+  it.each([['2024'], ['null'], ['true'], ['""'], ['[shared]']])(
+    'writes every file whose translationGroup %s the server counts as no group',
+    async (value) => {
+      const stub = await serve({
+        declared: { blog: { translationGroupField: 'translationGroup' } },
+      })
+      const dir = temp.make({
+        'blog/en/a.md': `---\ntitle: A\ntranslationGroup: ${value}\n---\n\n# A\n`,
+        'blog/en/b.md': `---\ntitle: B\ntranslationGroup: ${value}\n---\n\n# B\n`,
+      })
+
+      const { code, err } = await runImport(dir, stub.url)
+
+      expect([code, err, stub.entries.size]).toEqual([0, [], 2])
+    },
+  )
+
+  it('reads a translation group as YAML, so a comment after it claims the same group', async () => {
+    const stub = await serve({ declared: { blog: { translationGroupField: 'translationGroup' } } })
+    const dir = temp.make({
+      'blog/en/a.md': `---\ntitle: A\ntranslationGroup: shared # en\n---\n\n# A\n`,
+      'blog/en/b.md': `---\ntitle: B\ntranslationGroup: 'shared'\n---\n\n# B\n`,
+    })
+
+    const { code, err } = await runImport(dir, stub.url)
+
+    expect([code, stub.entries.size]).toEqual([1, 0])
+    expect(err).toEqual([
+      [
+        'hollware import: 2 of 2 files would be refused, so nothing was written:',
+        '  blog/en/a.md: error [unique-translation] /frontmatter/translationGroup: blog/en/b.md claims the translation group "shared" in en too. Fix: Give each file of a locale its own translation group, or import the files one at a time.',
+        '  blog/en/b.md: error [unique-translation] /frontmatter/translationGroup: blog/en/a.md claims the translation group "shared" in en too. Fix: Give each file of a locale its own translation group, or import the files one at a time.',
+        'Fix them and run the import again.',
+      ].join('\n'),
+    ])
+  })
+
   it('does not write either when a validate call fails in words, and lists that file too', async () => {
     const stub = await serve({
       toolError: (call) =>
@@ -1395,6 +1460,50 @@ describe('hollware import puts each entry in its place in the tree', () => {
     expect(out.some((line) => line.startsWith('moved      help/es/facturacion/pagos'))).toBe(true)
   })
 
+  it.each(['replacement', 'edit', 'move response'])(
+    'stops before publishing a reordered draft after a concurrent %s',
+    async (race) => {
+      let reads = 0
+      const stub = await serve({
+        site: { key: 'help-site', locales: ['es'], collections: ['help'] },
+        declared: { help: { maxDepth: 3 } },
+        before(call, entries) {
+          if (
+            race === 'move response'
+              ? call.tool !== 'move_entry'
+              : call.tool !== 'get_entry' || call.args['slug'] !== 'b' || ++reads !== 2
+          )
+            return
+          for (const entry of entries.values()) {
+            if (entry.slug !== 'b') continue
+            if (race === 'replacement') entry.id = id(800)
+            else entry.version++
+          }
+        },
+      })
+      await runImport(temp.make({ 'help/es/a.md': post('A'), 'help/es/b.md': post('B') }), stub.url)
+      reads = 0
+      const result = await runImport(
+        temp.make({
+          'help/es/a.md': post('A'),
+          'help/es/b.md': post('B'),
+          '_order.json': JSON.stringify({ 'help/es': ['b', 'a'] }),
+        }),
+        stub.url,
+        ['--publish'],
+      )
+      expect([
+        result.code,
+        stub.calls.some(
+          (c) =>
+            c.tool === 'move_entry' &&
+            c.args['id'] === [...stub.entries.values()].find((entry) => entry.slug === 'b')?.id,
+        ),
+        tools(stub.calls).includes('publish'),
+      ]).toEqual([1, race === 'move response', false])
+    },
+  )
+
   it('orders siblings as the order file of an export says, and leaves the order alone without one', async () => {
     const stub = await helpSite()
     const files = {
@@ -1409,7 +1518,11 @@ describe('hollware import puts each entry in its place in the tree', () => {
       '_order.json': JSON.stringify({ 'help/es': ['p', 'p/c', 'p/a', 'p/b'] }),
     })
 
-    await runImport(ordered, stub.url)
+    const published = await runImport(ordered, stub.url, ['--publish'])
+    expect([published.code, [...stub.entries.values()].map((e) => e.published)]).toEqual([
+      0,
+      [0, 0, 0, 0],
+    ])
     const after = placesOf(stub)
     await runImport(temp.make(files), stub.url)
 

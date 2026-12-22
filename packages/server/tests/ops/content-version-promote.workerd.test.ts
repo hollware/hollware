@@ -10,6 +10,7 @@ import { generationOf } from '../../src/ops/changesets.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import { previewGrantsOf } from '../../src/preview/grants.ts'
+import { plannedReading, writePlan } from '../../src/ops/write-plan.ts'
 import { resolvePath } from '../../src/ops/resolve.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
 import type { ContentStore } from '../../src/ports.ts'
@@ -195,7 +196,7 @@ const reading =
     },
   })
 
-async function linking(world: World, href: string) {
+async function linking(world: World, href: string, warning = false) {
   const structure = await handlers.get_structure({}, world.context())
   const notes = structure.definition.collections['notes']
   if (notes === undefined) throw new Error('no notes')
@@ -211,7 +212,11 @@ async function linking(world: World, href: string) {
             ...notes,
             rules: [
               ...(notes.rules ?? []),
-              { rule: 'internal-links-resolve', severity: 'error', params: {} },
+              {
+                rule: 'internal-links-resolve',
+                severity: warning ? 'warning' : 'error',
+                params: {},
+              },
             ],
           },
         },
@@ -224,7 +229,7 @@ async function linking(world: World, href: string) {
     collection: 'notes',
     locale: 'en',
     slug: 'linked',
-    markdown: `---\ntitle: Linked\n---\n\nRead [the old page](${href}).\n`,
+    markdown: `---\ntitle: Linked\n${warning ? 'see: only-old\n' : ''}---\n\nRead [the old page](${href}).\n`,
   })
   const published = await world
     .writer()
@@ -287,7 +292,11 @@ async function approved(world: World, id: string) {
   return seen.generation
 }
 
-async function versionedNotes(world: World, visibility: 'private' | 'unlisted' | 'public') {
+async function versionedNotes(
+  world: World,
+  visibility: 'private' | 'unlisted' | 'public',
+  severity: 'error' | 'warning' = 'error',
+) {
   const structure = await handlers.get_structure({}, world.context())
   const docs = structure.definition.contentVersions?.['docs']
   const plain = structure.definition.collections['notes']
@@ -297,7 +306,8 @@ async function versionedNotes(world: World, visibility: 'private' | 'unlisted' |
     routes: { en: '/notes/:contentVersion/:slug/' },
     rules: [
       ...(plain.rules ?? []),
-      { rule: 'internal-links-resolve', severity: 'error' as const, params: {} },
+      { rule: 'internal-links-resolve', severity, params: {} },
+      { rule: 'images-have-alt', severity: 'warning' as const, params: {} },
     ],
   }
   const first = docs.versions['docs']
@@ -309,7 +319,13 @@ async function versionedNotes(world: World, visibility: 'private' | 'unlisted' |
       confirm: true,
       definition: {
         ...structure.definition,
-        collections: { ...structure.definition.collections, notes, 'notes@2': notes },
+        collections: {
+          ...structure.definition.collections,
+          notes,
+          'notes@2': notes,
+          pages: { ...notes, routes: { en: '/pages/:slug/' } },
+          home: { ...notes, singleton: true, routes: { en: '/' } },
+        },
         contentVersions: {
           ...structure.definition.contentVersions,
           notes: {
@@ -1140,6 +1156,393 @@ describe('a ChangeSet that promotes a content version', () => {
     ])
   })
 
+  async function copyWithSibling(visibility: 'public' | 'private') {
+    const world = await setUp()
+    await versionedNotes(world, visibility)
+    const page = await world.writer().createDraft({
+      collection: 'notes@2',
+      locale: 'en',
+      slug: 'guide',
+      markdown: '---\ntitle: Guide\n---\n\nRead [naming](/notes/2.x/naming/).\n',
+    })
+    const saved = await world
+      .writer()
+      .publish({ id: page.entry?.id ?? '', version: page.entry?.version ?? 0 })
+    expect(saved.outcome).toBe('published')
+    if (CREATE === undefined) throw new Error('no create_content_version')
+    await invoke(
+      handlers,
+      CREATE,
+      CREATE.input.parse({
+        collection: 'notes',
+        key: '3.x',
+        from: '2.x',
+        mode: 'published',
+        visibility: 'public',
+      }),
+      world.context(undefined, true),
+    )
+    const stub = env.SITES.get(env.SITES.idFromName(world.key))
+    while (
+      (await runInDurableObject(stub, (_: SiteStore, state) =>
+        jobStep(state.storage, env.DB, NOW),
+      )) !== null
+    );
+    await world.registry.refresh(env.DB, { force: true })
+    const structure = await handlers.get_structure({}, world.context())
+    expect(structure.definition.contentVersions?.['notes']?.versions['notes@3']?.state).toBe(
+      'ready',
+    )
+    const read = await world
+      .writer()
+      .getEntry({ collection: 'notes@3', locale: 'en', slug: 'guide', formats: ['html'] })
+    expect(read.entry?.html).toContain('/notes/3.x/naming/')
+    return { world, guide: page.entry?.id ?? '' }
+  }
+
+  it.each(['private', 'public'] as const)(
+    'keeps the source of a rewritten link in a %s sibling',
+    async (visibility) => {
+      const { world, guide } = await copyWithSibling(visibility)
+      const quiet = await world.writer().unpublish({ id: guide })
+      expect(quiet.outcome).toBe('unpublished')
+      const source = await world
+        .writer()
+        .getEntry({ collection: 'notes@2', locale: 'en', slug: 'naming' })
+      const id = source.entry?.id ?? ''
+      const off = await world.writer().unpublish({ id })
+      expect([off.outcome, off.referrers?.map(({ entry }) => entry.collection)]).toEqual([
+        'blocked',
+        ['notes@3'],
+      ])
+      if (visibility === 'private') {
+        const rename = await world
+          .writer()
+          .moveEntry({ id, version: source.entry?.version ?? 0, slug: 'changed' })
+        expect(rename.outcome).toBe('blocked')
+      }
+    },
+  )
+
+  it('keeps a public copy off the default route when it needs a private sibling rewrite', async () => {
+    const { world } = await copyWithSibling('private')
+    const moved = await world
+      .writer()
+      .setContentVersionAlias({ collection: 'notes', alias: 'stable', contentVersion: '3.x' })
+    expect(moved.outcome).toBe('invalid')
+  })
+
+  it.each(['private', 'public'] as const)(
+    'opens a copy by the pages the ChangeSet leaves in its %s sibling',
+    async (visibility) => {
+      const { world, guide } = await copyWithSibling(visibility)
+      await world.writer().unpublish({ id: guide })
+      const copied = { collection: 'notes', contentVersion: '3.x' }
+      await world.writer().updateContentVersion({ ...copied, visibility: 'private' })
+      const id = (await world.writer().createChangeset({ title: 'Open copy' })).changeset.id
+      await world.writer().updateContentVersion({ ...copied, visibility: 'public', changeset: id })
+      const page = await world.writer().getEntry({
+        collection: visibility === 'private' ? 'notes@2' : 'notes@3',
+        locale: 'en',
+        slug: 'naming',
+      })
+      const off = await world.writer().unpublish({ id: page.entry?.id ?? '', changeset: id })
+      const read = await agent(await inCandidate(world.context(), id)).getChangeset({ id })
+      const activated = await goLive(world, id)
+      expect([off.outcome, hrefs(read.referrers), activated.outcome]).toEqual([
+        'unpublished',
+        ...(visibility === 'private'
+          ? [[['guide', ['internal-links-resolve.missing /notes/2.x/naming/']]], 'blocked']
+          : [[], 'activated']),
+      ])
+    },
+  )
+
+  it('keeps the default while an incoming link needs a page that only it serves', async () => {
+    const world = await setUp()
+    await linking(world, '/docs/only-old/')
+    const moved = await world
+      .writer()
+      .setContentVersionAlias({ collection: 'docs', alias: 'stable', contentVersion: '2.x' })
+    expect(moved.outcome).toBe('invalid')
+  })
+
+  it.each(['private', 'public'] as const)(
+    'checks a republished guide after its twin disappears with a %s source',
+    async (visibility) => {
+      const { world } = await copyWithSibling(visibility)
+      const get = async (slug: string) =>
+        (await world.writer().getEntry({ collection: 'notes@3', locale: 'en', slug })).entry
+      const guide = await get('guide')
+      const naming = await get('naming')
+      const edit = await world.writer().updateDraft({
+        id: guide?.id ?? '',
+        version: guide?.version ?? 0,
+        markdown: '---\ntitle: Edited\n---\n\nRead [naming](/notes/2.x/naming/).\n',
+      })
+      const asked = await world.writer().requestReview({
+        id: guide?.id ?? '',
+        version: edit.entry?.version ?? 0,
+        unpublish: [{ id: naming?.id ?? '', version: naming?.version ?? 0 }],
+      })
+      expect([edit.outcome, asked.outcome]).toEqual([
+        'saved',
+        visibility === 'public' ? 'pending_review' : 'blocked',
+      ])
+    },
+  )
+
+  async function defaultGuide(severity: 'error' | 'warning', collection = 'notes') {
+    const world = await setUp()
+    await versionedNotes(world, 'private', severity)
+    const page = await world.writer().createDraft({
+      collection,
+      locale: 'en',
+      slug: 'guide',
+      markdown:
+        '---\ntitle: Guide\n---\n\nRead [naming](/notes/2.x/naming/).\n\n![](/images/edge.png)\n',
+    })
+    return { world, input: { id: page.entry?.id ?? '', version: page.entry?.version ?? 0 } }
+  }
+
+  it.each(['notes', 'pages'])(
+    'keeps a draft in %s offline when it links directly to a private page',
+    async (collection) => {
+      const { world, input } = await defaultGuide('error', collection)
+      const blocked = await world.writer().publish(input)
+      expect([blocked.outcome, blocked.entry?.status]).toEqual(['blocked', 'draft'])
+    },
+  )
+
+  it('accepts a link to the singleton arriving with a page and its own link to itself', async () => {
+    const world = await setUp()
+    await versionedNotes(world, 'private')
+    const create = async (collection: string, markdown: string) => {
+      const { entry } = await world
+        .writer()
+        .createDraft({ collection, locale: 'en', slug: collection, markdown })
+      return { id: entry?.id ?? '', version: entry?.version ?? 0 }
+    }
+    const home = await create('home', page('Home') + '\n[Home](/)\n')
+    const guide = await create('pages', page('Guide') + '\n[Home](/)\n')
+    const result = await world.writer().publish({ ...guide, group: [home] })
+    expect(result.outcome).toBe('published')
+  })
+
+  it('returns the pending review on a repeated request for one versioned page', async () => {
+    const world = await setUp()
+    await versionedNotes(world, 'private')
+    const { entry } = await world.writer().createDraft({
+      collection: 'notes',
+      locale: 'en',
+      slug: 'another',
+      markdown: page('Another'),
+    })
+    const input = { id: entry?.id ?? '', version: entry?.version ?? 0 }
+    const first = await world.writer().requestReview(input)
+    const again = await world.writer().requestReview(input)
+    expect([first.outcome, again.outcome, again.review?.id]).toEqual([
+      'pending_review',
+      'pending_review',
+      first.review?.id,
+    ])
+  })
+
+  it('does not offer a group that retires another page as a review of one page', async () => {
+    const { world, input } = await defaultGuide('warning')
+    const other = await world
+      .writer()
+      .getEntry({ collection: 'docs', locale: 'en', slug: 'only-old' })
+    const acknowledgeWarnings = [
+      { contract: 'images-have-alt', path: '/body' },
+      { contract: 'internal-links-resolve', path: '/body' },
+    ]
+    const group = await world.writer().requestReview({
+      ...input,
+      acknowledgeWarnings,
+      unpublish: [{ id: other.entry?.id ?? '', version: other.entry?.version ?? 0 }],
+    })
+    const single = await world.writer().requestReview({ ...input, acknowledgeWarnings })
+    expect([group.outcome, single.outcome]).toEqual(['pending_review', 'conflict'])
+  })
+
+  it('confirms warnings on different members of a publication together', async () => {
+    const world = await setUp()
+    await versionedNotes(world, 'private', 'warning')
+    const create = async (slug: string, body: string) => {
+      const { entry } = await world.writer().createDraft({
+        collection: 'notes',
+        locale: 'en',
+        slug,
+        markdown: page(slug) + '\n' + body + '\n',
+      })
+      return { id: entry?.id ?? '', version: entry?.version ?? 0 }
+    }
+    const input = {
+      ...(await create('cover', '![](/images/edge.png)')),
+      group: [await create('inside', '[Naming](/notes/2.x/naming/)')],
+    }
+    const asked = await world.writer().publish(input)
+    const acknowledgeWarnings =
+      asked.verdict?.warnings.map(({ contract, path }) => ({ contract, path })) ?? []
+    expect(acknowledgeWarnings.map((w) => w.contract)).toEqual([
+      'images-have-alt',
+      'internal-links-resolve',
+    ])
+    expect((await world.writer().publish({ ...input, acknowledgeWarnings })).outcome).toBe(
+      'published',
+    )
+  })
+
+  it('carries acknowledged reader warnings into the scheduled publication', async () => {
+    const { world, input } = await defaultGuide('warning')
+    const schedule = { ...input, publishAt: new Date(NOW.getTime() + 3600000).toISOString() }
+    const asked = await world.writer().publish(schedule)
+    expect(asked.outcome).toBe('needs_acknowledgement')
+    const acknowledgeWarnings =
+      asked.verdict?.warnings.map(({ contract, path }) => ({ contract, path })) ?? []
+    expect(acknowledgeWarnings).toEqual([
+      { contract: 'images-have-alt', path: '/body' },
+      { contract: 'internal-links-resolve', path: '/body' },
+    ])
+    const saved = await world.writer().publish({ ...schedule, acknowledgeWarnings })
+    expect([saved.outcome, saved.verdict?.warnings]).toEqual(['scheduled', asked.verdict?.warnings])
+    const job = await siteSql(world.key)
+      .prepare('SELECT acknowledged FROM schedules WHERE entry_id=?1')
+      .bind(input.id)
+      .first<string>('acknowledged')
+    expect(JSON.parse(job ?? '[]')).toEqual(acknowledgeWarnings)
+  })
+
+  it('rechecks the rendered link when its twin retires just before publication', async () => {
+    const { world } = await copyWithSibling('private')
+    const read = async (slug: string) =>
+      (await world.writer().getEntry({ collection: 'notes@3', locale: 'en', slug })).entry
+    const twin = await read('naming')
+    await world.writer().unpublish({ id: (await read('guide'))?.id ?? '' })
+    const guide = await read('guide')
+    const context = world.context()
+    let first = true
+    const writer = agent({
+      ...context,
+      store: {
+        ...context.store,
+        publishGroup: async (...args) => {
+          if (first) {
+            first = false
+            expect((await world.writer().unpublish({ id: twin?.id ?? '' })).outcome).toBe(
+              'unpublished',
+            )
+          }
+          return context.store.publishGroup(...args)
+        },
+      },
+    })
+    const result = await writer.publish({ id: guide?.id ?? '', version: guide?.version ?? 0 })
+    expect([first, result.outcome]).toEqual([false, 'blocked'])
+  })
+
+  it('checks a review of a copy even when no page is leaving', async () => {
+    const { world } = await copyWithSibling('private')
+    const read = async (slug: string) =>
+      (await world.writer().getEntry({ collection: 'notes@3', locale: 'en', slug })).entry
+    for (const slug of ['guide', 'naming']) {
+      const page = await read(slug)
+      expect((await world.writer().unpublish({ id: page?.id ?? '' })).outcome).toBe('unpublished')
+    }
+    const guide = await read('guide')
+    const twin = await read('naming')
+    const input = { id: guide?.id ?? '', version: guide?.version ?? 0 }
+    const alone = await world.writer().requestReview(input)
+    const together = await world
+      .writer()
+      .requestReview({ ...input, group: [{ id: twin?.id ?? '', version: twin?.version ?? 0 }] })
+    const partial = await world
+      .approver()
+      .approveReview({ id: together.review?.id ?? '', exclude: [twin?.id ?? ''] })
+    expect([alone.outcome, together.outcome, partial.outcome]).toEqual([
+      'blocked',
+      'pending_review',
+      'blocked',
+    ])
+  })
+
+  it('checks incoming links when the retiring default and its replacement swap visibility', async () => {
+    const world = await setUp()
+    await linking(world, '/docs/only-old/')
+    const docs = { collection: 'docs', contentVersion: '2.x' }
+    await world.approver().updateContentVersion({ ...docs, visibility: 'private' })
+    const changeset = (await world.writer().createChangeset({ title: 'Swap' })).changeset.id
+    await world.writer().updateContentVersion({ ...docs, visibility: 'public', changeset })
+    await world.writer().setContentVersionAlias({ ...docs, alias: 'stable', changeset })
+    await world
+      .writer()
+      .updateContentVersion({ ...docs, contentVersion: '1.x', visibility: 'private', changeset })
+    expect((await goLive(world, changeset)).outcome).toBe('blocked')
+  })
+
+  it('protects a staged guide losing the published twin that rewrites a private link', async () => {
+    const { world } = await copyWithSibling('private')
+    const id = (await world.writer().createChangeset({ title: 'Hide twin' })).changeset.id
+    const get = async (slug: string) =>
+      (await world.writer().getEntry({ collection: 'notes@3', locale: 'en', slug })).entry
+    const guide = await get('guide')
+    const page = await get('naming')
+    const edited = await world.writer().updateDraft({
+      id: guide?.id ?? '',
+      version: guide?.version ?? 0,
+      markdown: '---\ntitle: Updated\n---\n\nRead [naming](/notes/2.x/naming/).\n',
+      changeset: id,
+    })
+    const off = await world.writer().unpublish({ id: page?.id ?? '', changeset: id })
+    const read = await agent(await inCandidate(world.context(), id)).getChangeset({ id })
+    const activated = await goLive(world, id)
+    expect([edited.outcome, off.outcome, hrefs(read.referrers), activated.outcome]).toEqual([
+      'saved',
+      'unpublished',
+      [['guide', ['internal-links-resolve.missing /notes/2.x/naming/']]],
+      'blocked',
+    ])
+  })
+
+  it('opens a public copy with a link to a private sibling and protects the copy readers follow', async () => {
+    const { world } = await copyWithSibling('private')
+    const sibling = await world
+      .writer()
+      .getEntry({ collection: 'notes@3', locale: 'en', slug: 'naming' })
+    const off = await world.writer().unpublish({ id: sibling.entry?.id ?? '' })
+    expect([off.outcome, off.referrers?.map(({ entry }) => entry.slug)]).toEqual([
+      'blocked',
+      ['guide'],
+    ])
+  })
+
+  it('falls back to the next redirect by slug after a move drops the exact path', async () => {
+    const world = await setUp()
+    for (const path of ['one/old', 'two/old', 'three/old']) {
+      await world.sql
+        .prepare(
+          "INSERT INTO redirects (id,site_id,collection,locale,from_slug,from_path,entry_id,created_at,updated_at) VALUES (?1,?2,'docs','en','old',?3,?4,?5,?5)",
+        )
+        .bind(crypto.randomUUID(), world.key, path, world.intro, NOW.toISOString())
+        .run()
+    }
+    const context = world.reader()
+    const plan = writePlan({ was: context.site, site: context.site, view: 'published' })
+    const reader = plannedReading(context, {
+      ...plan,
+      dropped: new Set(['docs/en/path:one/old', 'docs/en/path:two/old']),
+    })
+    expect(
+      await reader.store.redirectOf(world.key, {
+        collection: 'docs',
+        locale: 'en',
+        slug: 'old',
+        slugPath: 'one/old',
+      }),
+    ).toMatchObject({ exact: false, fromPath: 'three/old' })
+  })
+
   it('shows a version only while its links and references reach versions readers can open', async () => {
     const world = await setUp()
     await versionedNotes(world, 'private')
@@ -1894,6 +2297,37 @@ describe('a ChangeSet that promotes a content version', () => {
     ]).toEqual(['moved', 'moved', 'activated', [world.onlyOld]])
   })
 
+  it('keeps the warning and the error of one note across both referrer passes', async () => {
+    const world = await setUp()
+    await linking(world, '/docs/1.x/fresh/', true)
+    const { id } = await promotion(world)
+    const fresh = await world.writer().getEntry({ collection: 'docs', locale: 'en', slug: 'fresh' })
+    await world.writer().unpublish({ id: fresh.entry?.id ?? '', changeset: id })
+    const preview = await agent(await inCandidate(world.context(), id)).getChangeset({ id })
+    expect(preview.referrers).toMatchObject([
+      {
+        entry: { slug: 'linked' },
+        verdict: {
+          ok: false,
+          errors: [{ path: '/frontmatter/see' }],
+          warnings: [{ path: '/body' }],
+        },
+      },
+    ])
+  })
+
+  it('keeps a historical redirect of the outgoing default after promotion', async () => {
+    const world = await setUp()
+    const target = await world.publish('docs', 'historical')
+    await world.writer().moveEntry({ id: target, version: 2, slug: 'current' })
+    const { id } = await promotion(world)
+    const live = await goLive(world, id)
+    expect([live.outcome, await redirected(world, 'docs@2', 'historical')]).toEqual([
+      'activated',
+      [target],
+    ])
+  })
+
   const linkedTo = async (world: World, href: string) => {
     await linking(world, href)
     const [linked] = await world.rows(
@@ -1926,7 +2360,9 @@ describe('a ChangeSet that promotes a content version', () => {
       changeset: id,
     })
 
+    const preview = await agent(await inCandidate(world.context(), id)).getChangeset({ id })
     const activated = await goLive(world, id)
+    expect(preview.referrers).toMatchObject([{ entry: { id: linked }, verdict: { ok: false } }])
 
     expect([away.outcome, taken.outcome, activated]).toMatchObject([
       'moved',
@@ -1935,34 +2371,57 @@ describe('a ChangeSet that promotes a content version', () => {
     ])
   })
 
-  it('activates no ChangeSet whose move of a page taken off writes over the redirect a link of a published page follows', async () => {
+  it('blocks a direct draft move that would remove a published redirect', async () => {
     const world = await setUp()
     const linked = await linkedTo(world, '/docs/fresh/')
     const fresh = await world.writer().getEntry({ collection: 'docs', locale: 'en', slug: 'fresh' })
-    const renamed = await world.writer().moveEntry({
-      id: fresh.entry?.id ?? '',
-      version: fresh.entry?.version ?? 0,
-      slug: 'cobros',
-    })
-    const again = await world.publish('docs', 'fresh')
-    const off = await world.writer().unpublish({ id: again })
-    const id = (await world.writer().createChangeset({ title: 'Again' })).changeset.id
-    const moved = await world.writer().moveEntry({
-      id: again,
-      version: await versionOf(world, again),
-      slug: 'nuevo',
-      changeset: id,
-    })
-
-    const activated = await goLive(world, id)
-
-    expect([renamed.outcome, off.outcome, moved.outcome, activated]).toMatchObject([
-      'moved',
-      'unpublished',
-      'moved',
-      { outcome: 'blocked', failedEntry: linked },
-    ])
+    await world
+      .writer()
+      .moveEntry({ id: fresh.entry?.id ?? '', version: fresh.entry?.version ?? 0, slug: 'away' })
+    const spare = await world
+      .writer()
+      .createDraft({ collection: 'docs', locale: 'en', slug: 'spare', markdown: page('spare') })
+    const moved = await world
+      .writer()
+      .moveEntry({ id: spare.entry?.id ?? '', version: spare.entry?.version ?? 0, slug: 'fresh' })
+    expect(moved).toMatchObject({ outcome: 'blocked', referrers: [{ entry: { id: linked } }] })
   })
+
+  it.each([{ slug: 'nuevo' }, { parent: 'folder' }])(
+    'blocks a ChangeSet move %j that overwrites a published redirect',
+    async (destination) => {
+      const world = await setUp()
+      await nested(world)
+      await world.publish('docs', 'folder')
+      const linked = await linkedTo(world, '/docs/fresh/')
+      const fresh = await world
+        .writer()
+        .getEntry({ collection: 'docs', locale: 'en', slug: 'fresh' })
+      const renamed = await world.writer().moveEntry({
+        id: fresh.entry?.id ?? '',
+        version: fresh.entry?.version ?? 0,
+        slug: 'cobros',
+      })
+      const again = await world.publish('docs', 'fresh')
+      const off = await world.writer().unpublish({ id: again })
+      const id = (await world.writer().createChangeset({ title: 'Again' })).changeset.id
+      const moved = await world.writer().moveEntry({
+        id: again,
+        version: await versionOf(world, again),
+        ...destination,
+        changeset: id,
+      })
+
+      const activated = await goLive(world, id)
+
+      expect([renamed.outcome, off.outcome, moved.outcome, activated]).toMatchObject([
+        'moved',
+        'unpublished',
+        'moved',
+        { outcome: 'blocked', failedEntry: linked },
+      ])
+    },
+  )
 
   it('deletes no version once the site published anything since its redirects were planned', async () => {
     let race: (() => Promise<unknown>) | null = null
@@ -2014,6 +2473,18 @@ describe('a ChangeSet that promotes a content version', () => {
     [
       'renames a page with a child',
       async (world: World) => {
+        await nested(world)
+        const before = await world.publish('docs', 'start')
+        const kid = await world.writer().createDraft({
+          collection: 'docs',
+          locale: 'en',
+          slug: 'child',
+          markdown: page('child'),
+          parent: 'start',
+        })
+        await world.writer().publish({ id: kid.entry?.id ?? '', version: kid.entry?.version ?? 0 })
+        await world.writer().moveEntry({ id: kid.entry?.id ?? '', version: 2, slug: 'kid' })
+        await world.writer().moveEntry({ id: before, version: 2, slug: 'begin' })
         const id = (await world.writer().createChangeset({ title: 'Rename' })).changeset.id
         const intro = await world
           .writer()
@@ -2024,6 +2495,16 @@ describe('a ChangeSet that promotes a content version', () => {
           slug: 'start',
           changeset: id,
         })
+        const child = await world.writer().createDraft({
+          collection: 'docs',
+          locale: 'en',
+          slug: 'child',
+          markdown: page('child'),
+          parent: 'intro',
+        })
+        await world
+          .writer()
+          .publish({ id: child.entry?.id ?? '', version: child.entry?.version ?? 0 })
         return id
       },
     ],
@@ -2034,15 +2515,13 @@ describe('a ChangeSet that promotes a content version', () => {
     const generation = await generationOf(context, id)
     if (generation === null) throw new Error('no generation')
     const plan = await changesetPlan(context, id, generation, NOW.toISOString())
-    const before = await world.rows(
-      'SELECT collection, locale, from_path AS path, entry_id AS entry FROM redirects ORDER BY 1, 2, 3',
-    )
+    const stored =
+      'SELECT collection, locale, from_path AS path, from_slug AS slug, entry_id AS entry FROM redirects ORDER BY 1, 2, 3'
+    const before = await world.rows(stored)
 
     const activated = await goLive(world, id)
 
-    const after = await world.rows(
-      'SELECT collection, locale, from_path AS path, entry_id AS entry FROM redirects ORDER BY 1, 2, 3',
-    )
+    const after = await world.rows(stored)
     const key = (row: Record<string, unknown>) =>
       `${String(row['collection'])}/${String(row['locale'])}/${String(row['path'])}`
     const was = new Map(before.map((row) => [key(row), row['entry']]))
@@ -2059,10 +2538,26 @@ describe('a ChangeSet that promotes a content version', () => {
       .filter(([path, entry]) => was.get(path) !== entry)
       .map(([path, entry]) => `${path} ${String(entry)}`)
 
+    const kept = new Set(after.map(key))
+    const place = (row: Record<string, unknown>) =>
+      `${String(row['collection'])}/${String(row['locale'])}/`
+    const removed = before.filter((row) => !kept.has(key(row))).map(key)
+    const dropped = before
+      .filter(
+        (row) =>
+          !planned.some((line) => line.startsWith(`${key(row)} `)) &&
+          (plan?.dropped.has(`${place(row)}path:${String(row['path'])}`) === true ||
+            plan?.dropped.has(`${place(row)}slug:${String(row['slug'])}`) === true),
+      )
+      .map(key)
+
     expect(activated.outcome).toBe('activated')
     expect(assumed.length).toBeGreaterThan(0)
     expect(written.toSorted((x, y) => x.localeCompare(y))).toEqual(
       planned.toSorted((x, y) => x.localeCompare(y)),
+    )
+    expect(removed.toSorted((x, y) => x.localeCompare(y))).toEqual(
+      dropped.toSorted((x, y) => x.localeCompare(y)),
     )
   })
 

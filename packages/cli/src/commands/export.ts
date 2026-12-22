@@ -476,7 +476,7 @@ async function readImages(
       images.push({ path: name, bytes: await download(new URL(asset.url), null, id) })
       urls.set(id, `${plan.assets.url}${name}`)
     } else {
-      const original = new URL(`/v1/assets/${id}/original`, plan.endpoint)
+      const original = new URL(`v1/assets/${id}/original`, plan.endpoint)
       const bytes = await download(original, plan.token, id)
       const format: AssetFormat = sniffAsset(bytes) ?? asset.originalFormat
       const name = `${id}.${EXTENSIONS[format]}`
@@ -507,7 +507,7 @@ async function readImages(
 async function download(url: URL, token: string | null, id: string): Promise<Uint8Array> {
   const response = await fetch(
     url,
-    token === null ? {} : { headers: { authorization: `Bearer ${token}` } },
+    token === null ? {} : { redirect: 'error', headers: { authorization: `Bearer ${token}` } },
   )
   if (!response.ok) {
     throw new CliError(

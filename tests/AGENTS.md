@@ -1,23 +1,23 @@
 # Tests
 
-In `tests/`: the guards of the repository's claims, the tests of its CI scripts and fixtures. A package's tests sit by its code.
+Repository guards, CI tests and fixtures live here. Package tests stay beside their code.
 
-- `tests/guards/` holds the guards: pure functions, `check...(input): Violation[]`, of repository facts as arguments, with no exceptions.
-- `tests/conventions/` tests one guard of a repository fact per file, `tests/meta/` one of the docs, tests and guards: on the repository and, in `describe('self-test: ...')`, on bad fixtures, asserting the exact violation.
-- `tests/support/` holds what guards stand on: the file list, readers of JSONC, Markdown, YAML, syntax trees and Vite+ tasks, fixtures.
+- `tests/guards/` exports pure `check...(input): Violation[]` functions without exceptions.
+- `tests/conventions/` checks repository facts. `tests/meta/` checks docs, tests and guards. One guard per file. Test the repository and assert exact violations on bad fixtures in `describe('self-test: ...')`.
+- `tests/support/` supplies fixtures, file lists and readers for JSONC, Markdown, YAML, syntax trees and Vite+ tasks.
 - `tests/ci/` runs the workflows' shell scripts (`tests/ci/AGENTS.md`).
-- `tests/acceptance/`: each stage's acceptance suite, named after its criteria (`tests/acceptance/AGENTS.md`).
+- `tests/acceptance/`: acceptance by stage (`tests/acceptance/AGENTS.md`).
 - `tests/conformance/`: the MCP conformance suite against `tests/conformance/worker`: runner, token proxy, probes, baselines, profile.
 - `tests/fixtures/` holds the tests' synthetic content (`tests/fixtures/README.md`).
 
-Run the guards with `pnpm exec vp test --project repo`. Prove one can fail with `node scripts/break-line.ts`. After a build, `node scripts/check-bins.ts` runs each bin with `--version`.
+Run `pnpm exec vp test --project repo`. Mutate with `node scripts/break-line.ts`. After a build, `node scripts/check-bins.ts` checks each bin with `--version`.
 
 ## Guards
 
-What each guard binds, one line per file of `tests/conventions/` and `tests/meta/`.
+One line per convention or meta guard.
 
 - `tests/conventions/manifests.test.ts`: packages share one manifest shape and version; `exports`/`bin` point at the source, `publishConfig` at `dist`; apps and templates are private; `tsconfig.base.json` sets `erasableSyntaxOnly`.
-- `tests/conventions/pre-push.test.ts`: pre-push runs `check:local` (changesets, `pnpm audit`), whose commands `ci.yml` (PRs, `main`), `release.yml`, `deploy.yml` verify, then the review; `scripts/commit-subjects.test.ts`: Conventional Commits.
+- `tests/conventions/pre-push.test.ts`: pre-push runs `check:local` (changesets, `pnpm audit`), whose commands `ci.yml` (PRs, `main`), `release.yml`, `deploy.yml` verify, with a review before signing. `scripts/review.test.ts` and `scripts/review/codex.test.ts` bind model-specific verdicts and read-only review tools. `scripts/commit-subjects.test.ts`: Conventional Commits.
 - `tests/conventions/build-order.test.ts`: `check:push` runs `vp check` and `vp test` before any build.
 - `tests/conventions/licenses.test.ts`: every package `LICENSE` is a byte copy of the root MIT one and its copyright line.
 - `tests/conventions/no-claude-md.test.ts`: no `CLAUDE.md`, tracked or not.
@@ -37,7 +37,7 @@ What each guard binds, one line per file of `tests/conventions/` and `tests/meta
 - `tests/conventions/wrangler-flags.test.ts`: every `wrangler.jsonc`: both `no_nodejs_compat` flags, no Node.js opt-in, no metrics outside `templates/`; a Hollware Worker (D1 `DB`): `global_fetch_strictly_public`, `SiteStore` in `new_sqlite_classes`; per env `OAUTH_KV`, `SITES` (its `SiteStore`), `secrets.required` `HOLLWARE_SECRET` if deployed, a cron, a consumer whose `<queue>-dlq` is consumed, but `WORKERS_WITHOUT_EVENTS`.
 - `tests/conventions/worker-projects.test.ts`: every Wrangler config sits in a workspace package defining `build` and a `types:check` that names a config inside it.
 - `tests/conventions/dev-port.test.ts`: the playground and the starter serve `vp dev` on a fixed port with `strictPort`, which their `HOLLWARE_PUBLIC_URL` names.
-- `tests/conventions/worker-build.test.ts`: the starter builds as the playground: chunks merged, hash-named; one JSON Schema.
+- `tests/conventions/worker-build.test.ts`: starter and playground split startup, reads and previews, merge lazy chunks up to 96 KiB, use hash names and one JSON Schema validator.
 - `tests/conventions/conformance-baselines.test.ts`: each revision's baseline names single checks with class and reason, none must-pass, at its recorded size; the profile keeps its claims.
 - `tests/conventions/workflow-pinning.test.ts`: every action is a commit SHA with its `# vX.Y.Z`.
 - `tests/conventions/workflow-permissions.test.ts`: `permissions: {}`, `id-token: write` only in `publish` and Scorecard, other writes per `WRITE_SCOPES`, no kept credentials, Scorecard rules.
@@ -60,6 +60,7 @@ What each guard binds, one line per file of `tests/conventions/` and `tests/meta
 - `tests/conventions/personal-email.test.ts`: no personal email address.
 - `tests/conventions/invisible-characters.test.ts`: no text file but `INVISIBLE_CHARACTER_FILES` holds an invisible or bidirectional character.
 - `tests/conventions/drizzle-api.test.ts`: `packages/server/src` uses no `db.query` or drizzle `relations`.
+- `tests/conventions/comark-yaml.test.ts`: comark writes no YAML.
 - `tests/conventions/moved-first.test.ts`: D1 drops `entries` after a trigger refuses unmoved sites.
 - `tests/conventions/legacy-role.test.ts`: no package source reads `users.role`; a site's roles are in `members`.
 - `tests/conventions/admin-isolation.test.ts`: only `packages/admin` imports `@hollware/admin`, but a project's `vite.config.ts` may import its root (`adminAssets()`).
@@ -71,10 +72,10 @@ What each guard binds, one line per file of `tests/conventions/` and `tests/meta
 - `tests/conventions/workerd-tests.test.ts`: `*.workerd.test.ts` names the tests importing `vitest` or `cloudflare:*`; no `fsModuleCache: true`.
 - `tests/conventions/mcp-directory.test.ts`: on `/mcp` and `/mcp/editorial`, but `MCP_DIRECTORY` (sizes `≤bytes`, the rest `×count`, each once): texts within 2 KiB; tools titled, hints as their effect has them but the test's; a description naming what it answers, or answering as a tool of its surface with that `outputSchema` or a part, not itself or a cycle; no name or title twice; no tool called that the surface lacks, but the test's references. Not caught: an unlisted name in prose with no call verb.
 - `tests/meta/agents-paths.test.ts`: backticked paths in `AGENTS.md` and `README.md` files exist.
-- `tests/meta/agents-commands.test.ts`: the `vp run`, `pnpm --filter` and `node` commands `AGENTS.md` cites exist.
+- `tests/meta/agents-commands.test.ts`: cited commands exist and root tasks are discoverable.
 - `tests/meta/markdown-links.test.ts`: relative links and anchors in every Markdown file lead somewhere.
 - `tests/meta/package-lists.test.ts`: Layout, README table and changeset README list the real packages.
-- `tests/meta/agents-size.test.ts`: every `AGENTS.md` stays within 12,000 characters.
+- `tests/meta/agents-size.test.ts`: 12,000 characters per file, 32 KiB per chain.
 - `tests/meta/test-projects.test.ts`: every test file is in a project of `vp test`, or under its own runner, a root task `check:local` runs.
 - `tests/meta/disabled-tests.test.ts`: no test is skipped, postponed, focused or conditioned, with no exception.
 - `tests/meta/test-bar.test.ts`: imports the TypeScript checker resolves, or a failure; no test whose own assertions (or else its hooks') only check that a value exists or was called; no expected value computed by code the test does not exercise, via aliases, `length`/`size`, builtin wrappers and support helpers, but `DERIVED_EXPECTED` (per test and callee); no mock of a module here, by path, constant, alias, `import()`. Not caught: other properties of a result, a helper's arguments.

@@ -39,3 +39,15 @@ export function withFrontmatterValues(
   if (!changed) return markdown
   return `${opening}${lines.join(newline)}${newline}${rest}`
 }
+
+export async function translationGroupIn(markdown: string, field: string): Promise<string | null> {
+  const { parseFrontmatter } = await import('comark')
+  let data: unknown
+  try {
+    data = parseFrontmatter(markdown.startsWith('\uFEFF') ? markdown.slice(1) : markdown).data
+  } catch {
+    return null
+  }
+  const value: unknown = typeof data === 'object' && data !== null ? Reflect.get(data, field) : null
+  return typeof value === 'string' && value !== '' ? value : null
+}

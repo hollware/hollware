@@ -59,7 +59,15 @@ export function fakeIndex(): VectorIndex & { readonly vectors: Map<string, Store
         if (options.summariesOnly === true && metadata.piece !== 0) continue
         matches.push({ id: vector.id, score: cosine(values, vector.values), metadata })
       }
-      return matches.sort((a, b) => b.score - a.score).slice(0, options.topK)
+      const seen = new Set<string>()
+      return matches
+        .sort((a, b) => b.score - a.score)
+        .filter(({ metadata: { entry } }) => {
+          if (seen.has(entry)) return false
+          seen.add(entry)
+          return true
+        })
+        .slice(0, options.topK)
     },
   }
 }

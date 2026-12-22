@@ -718,6 +718,85 @@ describe('an access token', () => {
     expect([late.status, marks, next.status]).toEqual([200, 4, 200])
   })
 
+  it('ends, keeping the grant, a renewal whose token another renewal spent unmarked while it could not mark it', async () => {
+    let phase: 'idle' | 'ours' | 'other' = 'idle'
+    let marks = 0
+    let reads = 0
+    let token = ''
+    let worker: ReturnType<typeof boot> | undefined
+    let clientId = ''
+    let other: Response | undefined
+    const kv = new Proxy(env.OAUTH_KV, {
+      get: (target, name) => {
+        const value: unknown = Reflect.get(target, name)
+        if (typeof value !== 'function') return value
+        return async (...args: unknown[]) => {
+          const key = String(args[0])
+          if (phase === 'other' && name === 'get' && key.startsWith('grant:') && ++reads === 2) {
+            return null
+          }
+          if (phase !== 'idle' && name === 'put' && key.startsWith('hollware:rotated:')) {
+            marks += 1
+            if (phase === 'ours' && marks === 1 && worker !== undefined) {
+              phase = 'other'
+              other = await refreshWith(worker, clientId, token)
+              phase = 'ours'
+            }
+            throw new Error('429')
+          }
+          return Reflect.apply(value, target, args)
+        }
+      },
+    })
+    worker = boot({ config: WITH_REGISTRATION, bindings: { OAUTH_KV: kv } })
+    const granted = await tokenFor(worker, 'editor')
+    clientId = granted.clientId
+    token = granted.tokens.refresh_token
+    phase = 'ours'
+
+    const ended = await refreshWith(worker, clientId, token)
+    phase = 'idle'
+    const { refresh_token } = await (other ?? new Response('{}')).clone().json<{
+      refresh_token: string
+    }>()
+    const next = await refreshWith(worker, clientId, refresh_token)
+
+    expect([other?.status, ended.status, marks, next.status]).toEqual([200, 400, 3, 200])
+    expect(await ended.json()).toMatchObject({ error: 'invalid_grant' })
+  })
+
+  it('tells a renewal whose grant was revoked while it could not mark it that the grant is gone, not to use another token', async () => {
+    let revoked = ''
+    let marks = 0
+    const kv = new Proxy(env.OAUTH_KV, {
+      get: (target, name) => {
+        const value: unknown = Reflect.get(target, name)
+        if (typeof value !== 'function') return value
+        return async (...args: unknown[]) => {
+          const key = String(args[0])
+          if (revoked !== '' && name === 'put' && key.startsWith('hollware:rotated:')) {
+            marks += 1
+            if (marks === 2) await env.OAUTH_KV.delete(revoked)
+            throw new Error('429')
+          }
+          return Reflect.apply(value, target, args)
+        }
+      },
+    })
+    const worker = boot({ config: WITH_REGISTRATION, bindings: { OAUTH_KV: kv } })
+    const { clientId, tokens } = await tokenFor(worker, 'editor')
+    const [userId, grantId] = tokens.refresh_token.split(':')
+    revoked = `grant:${userId}:${grantId}`
+
+    const ended = await refreshWith(worker, clientId, tokens.refresh_token)
+
+    expect([ended.status, marks]).toEqual([400, 2])
+    expect(await ended.json()).toEqual({
+      error: 'invalid_grant',
+      error_description: 'Grant not found',
+    })
+  })
+
   it('keeps the refresh token when KV cannot read it again after it could not mark it, and renews at the retry', async () => {
     let armed = false
     let marks = 0
@@ -773,15 +852,16 @@ describe('an access token', () => {
     })
   })
 
-  it('refuses a refresh token nobody was given, and keeps the grant it names', async () => {
+  it('refuses a refresh token nobody was given, marks no rotation of it, and keeps the grant it names', async () => {
     const worker = boot({ config: WITH_REGISTRATION })
     const { clientId, tokens } = await tokenFor(worker, 'editor')
     const [userId, grantId] = tokens.refresh_token.split(':')
 
     const forged = await refreshWith(worker, clientId, `${userId}:${grantId}:forged`)
+    const marked = await env.OAUTH_KV.list({ prefix: `hollware:rotated:${grantId}:` })
     const own = await refreshWith(worker, clientId, tokens.refresh_token)
 
-    expect([forged.status, own.status]).toEqual([400, 200])
+    expect([forged.status, marked.keys, own.status]).toEqual([400, [], 200])
   })
 
   it('counts the grace of a token from its own rotation, whatever is asked with the next one', async () => {

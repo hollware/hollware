@@ -122,8 +122,7 @@ export function createMcpEndpoint(options: McpEndpointOptions): McpEndpoint {
 
     const performPublish = async (): Promise<CallToolResult | InputRequiredResult> => {
       const publishInput = publish.input.parse(input)
-      const replied = replyTo(mcp)
-      const reply = replied?.asked.entry?.id === publishInput.id ? replied : null
+      const reply = replyTo(mcp, publishInput)
       if (reply !== null && !reply.given) {
         return answerResult(spec, record(readAnswer(spec, reply.asked)))
       }
@@ -133,7 +132,7 @@ export function createMcpEndpoint(options: McpEndpointOptions): McpEndpoint {
       const answer = await perform(publishInput)
       if (answer.outcome === 'needs_acknowledgement' && canElicitForm(era, envelope)) {
         const asked = publish.output.parse(answer.output)
-        if (warningsOf(asked).length > 0) return askToAcknowledge(asked)
+        if (warningsOf(asked).length > 0) return askToAcknowledge(asked, publishInput)
       }
       return answerResult(spec, answer)
     }

@@ -806,6 +806,22 @@ describe('a published entry another published entry links to or names', () => {
     ])
   })
 
+  it('follows the redirect to a page republished by the same review', async () => {
+    const { world, pagos, live } = await linked('referrers-republish')
+    await world.writer.moveEntry({ id: pagos.id, version: pagos.version, slug: 'cobros' })
+    const replacement = await world.page('pagos')
+    const taken = await world.writer.publish({ id: replacement.id, version: replacement.version })
+    const retired = await world.writer.unpublish({ id: pagos.id })
+    expect([taken.outcome, retired.outcome]).toEqual(['published', 'unpublished'])
+    const cobros = await live('help', 'cobros')
+    const asked = await world.writer.requestReview({
+      id: pagos.id,
+      version: cobros?.version ?? 0,
+      unpublish: [{ id: replacement.id, version: taken.entry?.version ?? 0 }],
+    })
+    expect(asked.outcome).toBe('pending_review')
+  })
+
   it('unpublishes a page that took the path a renamed page left, past links the redirect of that path keeps', async () => {
     const { world, pagos } = await linked('referrers-redirect-kept')
     const moved = await world.writer.moveEntry({
@@ -833,6 +849,33 @@ describe('a published entry another published entry links to or names', () => {
       [off.outcome, off.referrers ?? []],
       [cobros.outcome, cobros.referrers?.map(({ entry }) => entry.slug).toSorted()],
     ]).toEqual(['moved', 'published', ['unpublished', []], ['blocked', ['indice', 'memo']]])
+  })
+
+  it('keeps the loose redirect when a former publication would shadow it with a draft', async () => {
+    const { world, pagos } = await linked('loose-shadow')
+    await world.writer.moveEntry({ id: pagos.id, version: pagos.version, slug: 'cobros' })
+    await routed(env.DB, world.tenant.site.key)
+      .prepare(
+        "UPDATE redirects SET from_path='antes/pagos' WHERE site_id=?1 AND from_slug='pagos'",
+      )
+      .bind(world.tenant.site.key)
+      .run()
+    const made = await world.writer.createDraft({
+      collection: 'help',
+      locale: 'es',
+      slug: 'pagos',
+      markdown: '---\ntitle: Nuevos\n---\n\nOtros.\n',
+    })
+    const id = made.entry?.id ?? ''
+    await world.writer.publish({ id, version: made.entry?.version ?? 0 })
+    const off = await world.writer.unpublish({ id })
+    const read = await world.writer.getEntry({ collection: 'help', locale: 'es', slug: 'pagos' })
+    const moved = await world.writer.moveEntry({
+      id,
+      version: read.entry?.version ?? 0,
+      slug: 'tarifas',
+    })
+    expect([off.outcome, moved.outcome]).toEqual(['unpublished', 'blocked'])
   })
 
   it('is unpublished though a redirect a link follows reaches it, in a locale the site no longer routes', async () => {
@@ -1015,6 +1058,45 @@ describe('a published entry another published entry links to or names', () => {
     ]).toEqual(['published', 'blocked', ['libro'], 'blocked', ['libro']])
   })
 
+  it('rechecks a rename when another writer publishes a fallback link before the batch', async () => {
+    const { world, pagos } = await linked('referrers-late-link')
+    const context = world.context()
+    const site = { ...context.site, localeFallbacks: new Map([['en', ['es']]]) }
+    const writer = agent({ ...context, site })
+    const english = await writer.createDraft({
+      collection: 'help',
+      locale: 'en',
+      slug: 'pagos',
+      markdown: '---\ntitle: Payments\n---\n\nEnglish.\n',
+    })
+    const target = { id: english.entry?.id ?? '', version: english.entry?.version ?? 0 }
+    await writer.publish(target)
+    const created = await writer.createDraft({
+      collection: 'help',
+      locale: 'es',
+      slug: 'late',
+      markdown: '---\ntitle: Late\n---\n\n[Pagos](/en/help/pagos/).\n',
+    })
+    const moving = agent({
+      ...context,
+      site,
+      store: {
+        ...context.store,
+        moveEntry: async (...args) => {
+          const published = await writer.publish({
+            id: created.entry?.id ?? '',
+            version: created.entry?.version ?? 0,
+          })
+          expect(published.outcome).toBe('published')
+          expect((await writer.unpublish({ id: target.id })).outcome).toBe('unpublished')
+          return context.store.moveEntry(...args)
+        },
+      },
+    })
+    const renamed = await moving.moveEntry({ id: pagos.id, version: pagos.version, slug: 'cobros' })
+    expect(renamed).toMatchObject({ outcome: 'blocked', referrers: [{ entry: { slug: 'late' } }] })
+  })
+
   it('is kept on the site by a link to a locale whose readers fall back to it, and taken off past one that falls back to another', async () => {
     const { world } = await linked('referrers-fallbacks')
     const fallen = agent({
@@ -1041,6 +1123,12 @@ describe('a published entry another published entry links to or names', () => {
     const pagos = await world.writer.getEntry({ collection: 'help', locale: 'es', slug: 'pagos' })
 
     const withSpanish = await fallen.unpublish({ id: english.entry?.id ?? '' })
+    const renamed = await fallen.moveEntry({
+      id: pagos.entry?.id ?? '',
+      version: pagos.entry?.version ?? 0,
+      slug: 'cobros',
+    })
+    expect(renamed.referrers?.map(({ entry }) => entry.slug).toSorted()).toEqual(['enlace'])
     const spanish = await fallen.unpublish({ id: pagos.entry?.id ?? '' })
 
     expect([

@@ -48,6 +48,7 @@ export function createAuth(deps: AuthDeps) {
   let config: Promise<AdminConfig> | null = null
   let tokens: Tokens | null = null
   let refreshing: Promise<string | null> | null = null
+  let cancelRetry: (() => void) | undefined
   let leaving: { readonly weight: number } | null = null
   const { text } = deps
 
@@ -60,7 +61,7 @@ export function createAuth(deps: AuthDeps) {
       })
       .catch((error: unknown) => {
         config = null
-        throw error
+        throw error instanceof SignInError ? error : new SignInError(text().unavailable)
       })
     return config
   }
@@ -80,7 +81,7 @@ export function createAuth(deps: AuthDeps) {
 
   const exchange = async (
     body: Record<string, string>,
-    again = true,
+    retry?: Promise<void>,
   ): Promise<{ access_token: string; refresh_token?: string; expires_in?: number } | null> => {
     const settings = await loadConfig()
     const response = await deps.fetch('/oauth/token', {
@@ -93,9 +94,20 @@ export function createAuth(deps: AuthDeps) {
     })
     if (response.status === 429) throw new SignInError(text().tooMany)
     const renewing = body['grant_type'] === 'refresh_token' && response.status >= 500
-    if (renewing && again) {
-      await deps.wait(Math.min(Number(response.headers.get('retry-after')) || 1, 30) * 1000)
-      return exchange(body, false)
+    if (renewing && retry) {
+      const after = response.headers.get('retry-after') ?? ''
+      const delay = /^\d+$/.test(after)
+        ? Number(after) * 1000
+        : after.endsWith('GMT')
+          ? Date.parse(after) - deps.now()
+          : 1000
+      await Promise.race([
+        deps.wait(Number.isNaN(delay) ? 1000 : Math.max(0, Math.min(delay, 30000))),
+        retry,
+      ])
+      if (cancelRetry) return exchange(body)
+      if (tokens !== null) throw new SignInError(text().unavailable)
+      return null
     }
     if (renewing) throw new SignInError(text().unavailable)
     if (!response.ok) return null
@@ -107,8 +119,18 @@ export function createAuth(deps: AuthDeps) {
   }
 
   const refresh = async (held: Tokens, token: string): Promise<string | null> => {
-    const answer = await exchange({ grant_type: 'refresh_token', refresh_token: token })
-    if (tokens !== held) return null
+    const stop = Promise.withResolvers<void>()
+    cancelRetry = () => {
+      cancelRetry = undefined
+      stop.resolve()
+    }
+    const answer = await exchange(
+      { grant_type: 'refresh_token', refresh_token: token },
+      stop.promise,
+    ).catch((error: unknown) => {
+      throw error instanceof SignInError ? error : new SignInError(text().unavailable)
+    })
+    if (tokens !== held || (answer === null && !cancelRetry)) return null
     tokens = null
     if (answer === null) return null
     const access = keep(answer)
@@ -122,6 +144,7 @@ export function createAuth(deps: AuthDeps) {
     if (leaving !== null && leaving.weight >= weight) return
     const mine = { weight }
     leaving = mine
+    if (weight >= WEIGHT.switch) cancelRetry?.()
     try {
       await go(() => leaving === mine)
     } finally {
@@ -192,12 +215,14 @@ export function createAuth(deps: AuthDeps) {
         return null
       }
       refreshing ??= refresh(tokens, tokens.refresh).finally(() => {
+        cancelRetry = undefined
         refreshing = null
       })
       return refreshing
     },
 
     forget(): void {
+      cancelRetry?.()
       tokens = null
     },
 

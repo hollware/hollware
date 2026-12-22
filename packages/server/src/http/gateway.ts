@@ -1,4 +1,6 @@
-import { backupBucketOf, backupKey } from '../backup/run.ts'
+import { matchingSite } from '../structure/store.ts'
+import { creationOf } from '../structure/compiling.ts'
+import { backupBucketOf, backupKey, backupScope } from '../backup/run.ts'
 import { isSiteKey, type ResolvedAdmin, type ResolvedAuth, type ResolvedSite } from '@hollware/core'
 import { insufficientScope } from '../auth/index.ts'
 import { missingScopes } from '../auth/scopes.ts'
@@ -15,6 +17,7 @@ import {
   refreshTokenOf,
   reusedAnswer,
   spentRefresh,
+  spentAnswer,
   unrecordedAnswer,
 } from '../oauth/refresh-reuse.ts'
 import type { RequestPrincipal } from '../auth/types.ts'
@@ -261,7 +264,7 @@ export function createGateway(options: GatewayOptions): Gateway {
         requestId,
         resourceMetadataUrl: oauth(c.env.HOLLWARE_PUBLIC_URL).metadataUrls[resource],
         ...(resource === 'editorial' ? { profile: 'editorial' as const } : {}),
-        context: contextOf(c, site, requestId),
+        context: await contextOf(c, site, requestId),
         ...(principal.kind === 'read'
           ? {}
           : {
@@ -321,14 +324,13 @@ export function createGateway(options: GatewayOptions): Gateway {
         () => true,
         () => false,
       )
-    if (
-      reused === 'current' &&
-      !(await record()) &&
-      !(await record()) &&
-      (await spentRefresh(c.env.OAUTH_KV, refresh, now).catch(() => null)) !== 'retried'
-    ) {
-      log({ kind: 'renewal_refused', requestId: c.get('requestId'), grantId: refresh.grantId })
-      return unrecordedAnswer()
+    if (reused === 'current' && !(await record()) && !(await record())) {
+      const again = await spentRefresh(c.env.OAUTH_KV, refresh, now).catch(() => 'current' as const)
+      if (again === 'current') {
+        log({ kind: 'renewal_refused', requestId: c.get('requestId'), grantId: refresh.grantId })
+        return unrecordedAnswer()
+      }
+      if (again !== null && again !== 'retried') return spentAnswer()
     }
     if (reused !== null && reused !== 'current' && reused !== 'retried') {
       await oauth(c.env.HOLLWARE_PUBLIC_URL)
@@ -481,17 +483,29 @@ export function createGateway(options: GatewayOptions): Gateway {
     )
   })
 
+  const checkedStore = async (
+    env: HollwareEnv,
+    key: string,
+    options?: Parameters<typeof matchingSite>[4],
+  ) => {
+    const content = siteDb(env, key)
+    const site = sites.get(key)
+    const created = await matchingSite(env.DB, content, key, site && creationOf(site), options)
+    return { content, created }
+  }
+
   app.get('/v1/backups/:date', (c) =>
     protectWrites(c, 'v1', async (principal) => {
       if (missingScopes(principal, ['site:owner']).length > 0) {
         return insufficientScope(['site:owner'], oauth(c.env.HOLLWARE_PUBLIC_URL).metadataUrls.v1)
       }
+      const { created } = await checkedStore(c.env, principal.site, { trashed: 'allowed' })
       const date = c.req.param('date')
       const bucket = backupBucketOf(c.env)
       const object =
         bucket === undefined || !/^\d{4}-\d{2}-\d{2}$/.test(date)
           ? null
-          : await bucket.get(backupKey(principal.site, date))
+          : await bucket.get(backupKey(backupScope(principal.site, created), date))
       if (object === null) {
         return Response.json(
           {
@@ -517,7 +531,7 @@ export function createGateway(options: GatewayOptions): Gateway {
       const refused = refusedWholeSite(principal, oauth(c.env.HOLLWARE_PUBLIC_URL).metadataUrls.v1)
       if (refused !== null) return refused
       const id = c.req.param('id')
-      const media = mediaOfEnv(c.env, siteDb(c.env, principal.site))
+      const media = mediaOfEnv(c.env, (await checkedStore(c.env, principal.site)).content)
       const row =
         media === null || !ASSET_ID.test(id) ? null : await media.catalog.byId(principal.site, id)
       const file =

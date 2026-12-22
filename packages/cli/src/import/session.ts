@@ -1,3 +1,4 @@
+import { uploadAsset } from '@hollware/core'
 import {
   Client,
   InsufficientScopeError,
@@ -27,6 +28,11 @@ export interface ToolSpec<
 }
 
 export interface Session {
+  putAsset: (
+    filename: string,
+    alt: string,
+    data: Uint8Array<ArrayBuffer>,
+  ) => Promise<z.output<typeof uploadAsset.output>>
   call: <Input extends z.ZodType<Record<string, unknown>>, Output extends z.ZodType>(
     spec: ToolSpec<Input, Output>,
     input: z.input<Input>,
@@ -50,6 +56,32 @@ export async function openSession(endpoint: URL, token: string, version: string)
   }
   let tools: Promise<ReadonlySet<string>> | undefined
   return {
+    putAsset: async (filename, alt, body) => {
+      const url = new URL('v1/assets', endpoint)
+      url.search = new URLSearchParams({ filename, alt }).toString()
+      const response = await fetch(url, {
+        method: 'PUT',
+        body,
+        headers: { authorization: `Bearer ${token}` },
+        redirect: 'error',
+      }).catch((error: unknown) => {
+        throw explain(error, endpoint) ?? error
+      })
+      const payload: unknown = await response.json().catch(() => null)
+      const answer = uploadAsset.output.safeParse(payload)
+      if (answer.success && (response.ok || answer.data.problem)) return answer.data
+      const problem =
+        payload &&
+        typeof payload === 'object' &&
+        'message' in payload &&
+        typeof payload.message === 'string'
+          ? payload.message +
+            ('fix' in payload && typeof payload.fix === 'string' ? ' ' + payload.fix : '')
+          : "Check the file size and the site's media limits."
+      throw new ToolFailure(
+        `Could not upload ${printable(filename)} (HTTP ${response.status}). ${printable(problem)}`,
+      )
+    },
     call: async (spec, input) => {
       let result: CallToolResult
       try {

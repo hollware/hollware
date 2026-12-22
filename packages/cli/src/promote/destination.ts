@@ -50,8 +50,9 @@ export async function copyAssets(
         `an entry of the source shows the image ${id}, which the source does not have. Nothing was written.`,
       )
     }
-    const original = new URL(`/v1/assets/${id}/original`, from.endpoint)
+    const original = new URL(`v1/assets/${id}/original`, from.endpoint)
     const response = await fetch(original, {
+      redirect: 'error',
       headers: { authorization: `Bearer ${from.token}` },
     })
     if (!response.ok) {
@@ -59,7 +60,7 @@ export async function copyAssets(
         `could not download the image ${id} from the source (${response.status} from ${original.pathname}). Nothing was written.`,
       )
     }
-    const data = Buffer.from(await response.arrayBuffer()).toString('base64')
+    const data = Buffer.from(await response.arrayBuffer())
     list.push({
       name: id,
       key: id,
@@ -68,7 +69,7 @@ export async function copyAssets(
       data: () => data,
     })
   }
-  copy.moved = await uploadImages(to, { from: 'from the source', list }, false, () => undefined)
+  copy.moved = await uploadImages(to, { from: 'from the source', list }, undefined, () => undefined)
   return copy
 }
 

@@ -404,14 +404,6 @@ export async function dropDueUnpublish(
   return written === null ? null : written[1].length > 0
 }
 
-export async function unpublishOf(db: Db, site: string, entryId: string): Promise<string | null> {
-  const [row] = await db
-    .select({ at: unpublishes.unpublishAt })
-    .from(unpublishes)
-    .where(and(eq(unpublishes.siteId, site), eq(unpublishes.entryId, entryId)))
-  return row?.at ?? null
-}
-
 export async function dueUnpublishes(
   db: Db,
   site: string,

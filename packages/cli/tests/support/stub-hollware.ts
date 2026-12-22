@@ -136,7 +136,12 @@ export interface StubOptions {
   site?: { key: string; locales: string[]; collections: string[] }
   declared?: Record<
     string,
-    { components?: string[]; routes?: Record<string, string>; maxDepth?: number }
+    {
+      components?: string[]
+      routes?: Record<string, string>
+      maxDepth?: number
+      translationGroupField?: string
+    }
   >
   pageSize?: number
   redirects?: { from: string; to: string; fromPath: string | null; toPath: string | null }[]
@@ -267,6 +272,7 @@ export function startStub(options: StubOptions): Promise<StubServer> {
     bytes: asset.served.length,
     originalFormat: asset.originalFormat,
     originalBytes: asset.original.length,
+    sha256: createHash('sha256').update(asset.original).digest('hex'),
     alt: asset.alt,
     ...(asset.alts === undefined ? {} : { alts: asset.alts }),
     filename: asset.filename,
@@ -743,7 +749,7 @@ export function startStub(options: StubOptions): Promise<StubServer> {
           const original = new Uint8Array(Buffer.from(args.data ?? '', 'base64'))
           const bytes = createHash('sha256').update(original).digest('hex')
           const id = `ast_${createHash('sha256').update(`${site.key}:${bytes}`).digest('hex').slice(0, 26)}`
-          const found = assets.get(id)
+          const found = assets.get(id) ?? assets.get('ast_' + bytes.slice(0, 26))
           if (found !== undefined)
             return reply(uploadAsset.outcomes, { outcome: 'exists', asset: assetView(found) })
           const asset: StubAsset = {
@@ -802,7 +808,7 @@ export function startStub(options: StubOptions): Promise<StubServer> {
                     }),
                 schema: {},
                 routes: options.declared?.[name]?.routes ?? {},
-                translationGroupField: null,
+                translationGroupField: options.declared?.[name]?.translationGroupField ?? null,
                 tagsField: null,
                 sortByField: null,
                 components: (options.declared?.[name]?.components ?? []).map((component) => ({

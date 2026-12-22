@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { expect, it } from 'vitest'
 
+import { createStructureStore, mirror } from '../../src/structure/store.ts'
 import { siteDb } from '../../src/site/content.ts'
 import { repairDefinition } from '../../src/structure/repair.ts'
 import { seedSite } from '../support/sites.ts'
@@ -57,6 +58,56 @@ async function behind(trashed: string | null = null) {
     ).results.map(({ payload }) => JSON.parse(payload).cacheTags)
   return { site, content, listed, history, events }
 }
+
+it.each(['trash', 'restore'] as const)(
+  'refuses to %s the store of an earlier site',
+  async (action) => {
+    const deleted = action === 'trash' ? null : BEFORE
+    const { site, content } = await behind(deleted)
+    await env.DB.prepare("UPDATE sites SET created_at='2030-01-01' WHERE id=?1").bind(site).run()
+    const store = createStructureStore(
+      env.DB,
+      () => AT,
+      () => content,
+    )
+    await expect(store[action](site, { userId: 'other', meta: null })).rejects.toMatchObject({
+      code: 'unavailable',
+    })
+    expect(
+      await content.prepare('SELECT version,deleted_at FROM sites WHERE id=?1').bind(site).first(),
+    ).toEqual({ version: 7, deleted_at: deleted })
+  },
+)
+
+it('never repairs a recreated site from an older store with a higher version', async () => {
+  const { site, content, listed, history, events } = await behind()
+  await env.DB.prepare("UPDATE sites SET created_at = '2026-12-17' WHERE id = ?1").bind(site).run()
+  expect(await repairDefinition(env.DB, content, site, AT)).toBe(false)
+  expect([await listed(), await history(), await events()]).toEqual([
+    { version: 6, definition: LISTED, deleted_at: null },
+    [],
+    [],
+  ])
+})
+
+it('rejects a mirror already read before a site was recreated without recording it', async () => {
+  const { site, listed, history } = await behind()
+  const at = AT.toISOString()
+  await expect(
+    mirror(
+      env.DB,
+      site,
+      null,
+      at,
+      { createdAt: 'another-creation', version: 7, definition: LIVE, deletedAt: null },
+      { id: 'sit_replaced', at, before: LISTED, after: LIVE },
+    ),
+  ).rejects.toThrow('not recorded')
+  expect([await listed(), await history()]).toEqual([
+    { version: 6, definition: LISTED, deleted_at: null },
+    [],
+  ])
+})
 
 function failing(when: (query: string) => boolean): D1Database {
   return new Proxy(env.DB, {

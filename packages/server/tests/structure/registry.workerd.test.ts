@@ -2,6 +2,7 @@ import { HollwareError, type SiteDefinitionInput } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import type { D1Like } from '../../src/db/d1.ts'
+import { operationContext } from '../../src/http/operation-context.ts'
 import { handlers } from '../../src/ops/index.ts'
 import { createReadCache, createRpc } from '../../src/rpc/index.ts'
 import { siteDb } from '../../src/site/content.ts'
@@ -25,7 +26,11 @@ function key(name: string): string {
   return `${name}-${crypto.randomUUID().slice(0, 8)}`
 }
 
-async function write(site: string, definition: unknown, version: number, createdAt = 'now') {
+const FIRST = '2026-01-01T00:00:00.000Z'
+const AGAIN = '2026-02-01T00:00:00.000Z'
+const LISTING = 'SELECT id, version, created_at AS createdAt FROM sites'
+
+async function write(site: string, definition: unknown, version: number, createdAt = FIRST) {
   await env.DB.prepare(
     `INSERT INTO sites (id, definition, version, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, 'now')
      ON CONFLICT (id) DO UPDATE SET definition = excluded.definition, version = excluded.version`,
@@ -57,6 +62,33 @@ function around(
     },
   })
 }
+
+async function remove(site: string) {
+  await env.DB.prepare('DELETE FROM sites WHERE id = ?1').bind(site).run()
+}
+
+function pausing(at: (query: string) => boolean, read: 'after' | 'before') {
+  const reached = Promise.withResolvers<void>()
+  const gate = Promise.withResolvers<void>()
+  let paused = false
+  const db: D1Like = {
+    prepare: (query) => {
+      if (paused || !at(query)) return env.DB.prepare(query)
+      paused = true
+      const pause = async () => {
+        reached.resolve()
+        await gate.promise
+      }
+      return read === 'after'
+        ? around(env.DB.prepare(query), async () => undefined, pause)
+        : around(env.DB.prepare(query), pause)
+    },
+    batch: (statements) => env.DB.batch(statements),
+  }
+  return { db, reached: reached.promise, open: () => gate.resolve() }
+}
+
+const fetching = (query: string) => query.includes('WHERE id IN')
 
 function clock(start = 0) {
   let now = start
@@ -99,44 +131,270 @@ describe('the registry of sites', () => {
     expect([before, registry.keys.has(site)]).toEqual([true, false])
   })
 
-  it('serves the definition of a site made again that one cold refresh read, not the one another read before', async () => {
-    const site = key('made-again-cold')
+  it.each(['old', 'new'])(
+    'serves the replacement when the %s definition returns first',
+    async (first) => {
+      const site = key('made-again-cold')
+      await write(site, withStyle('One.'), 1)
+      const registry = createSiteRegistry({ now: () => new Date(0), log: () => undefined })
+      const paused = (
+        reached: () => void,
+        gate: Promise<unknown>,
+        read: 'after' | 'before',
+      ): D1Like => ({
+        prepare: (query) => {
+          if (!query.includes('WHERE id IN')) return env.DB.prepare(query)
+          const pause = async () => {
+            reached()
+            await gate
+          }
+          return read === 'after'
+            ? around(env.DB.prepare(query), async () => undefined, pause)
+            : around(env.DB.prepare(query), pause)
+        },
+        batch: (statements) => env.DB.batch(statements),
+      })
+      const [listed, listedGate] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+      const [read, readGate] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+      const listing = registry.refresh(paused(listed.resolve, listedGate.promise, 'before'))
+      await listed.promise
+      const reading = registry.refresh(paused(read.resolve, readGate.promise, 'after'), {
+        force: true,
+      })
+      await read.promise
+      await env.DB.prepare('DELETE FROM sites WHERE id = ?1').bind(site).run()
+      await write(site, withStyle('Two.'), 1, 'again')
+
+      if (first === 'old') {
+        readGate.resolve()
+        await reading
+      }
+      listedGate.resolve()
+      await listing
+      readGate.resolve()
+      await reading
+
+      expect(registry.sites.get(site)?.styleGuide).toBe('Two.')
+    },
+  )
+
+  it('stops serving a site D1 no longer lists, once a refresh lists it gone', async () => {
+    const site = key('removed')
+    await write(site, BLOG, 1)
+    const registry = createSiteRegistry({ now: () => new Date(0), log: () => undefined })
+    await registry.refresh(env.DB)
+    const before = registry.keys.has(site)
+    await remove(site)
+
+    await registry.refresh(env.DB, { force: true })
+
+    expect([before, registry.keys.has(site), registry.sites.has(site)]).toEqual([
+      true,
+      false,
+      false,
+    ])
+  })
+
+  it('serves a site made again with the same key and version by its new definition', async () => {
+    const site = key('made-again')
     await write(site, withStyle('One.'), 1)
     const registry = createSiteRegistry({ now: () => new Date(0), log: () => undefined })
-    const paused = (
-      reached: () => void,
-      gate: Promise<unknown>,
-      read: 'after' | 'before',
-    ): D1Like => ({
-      prepare: (query) => {
-        if (!query.includes('WHERE id IN')) return env.DB.prepare(query)
-        const pause = async () => {
-          reached()
-          await gate
-        }
-        return read === 'after'
-          ? around(env.DB.prepare(query), async () => undefined, pause)
-          : around(env.DB.prepare(query), pause)
-      },
-      batch: (statements) => env.DB.batch(statements),
-    })
-    const [listed, listedGate] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
-    const [read, readGate] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
-    const listing = registry.refresh(paused(listed.resolve, listedGate.promise, 'before'))
-    await listed.promise
-    const reading = registry.refresh(paused(read.resolve, readGate.promise, 'after'), {
-      force: true,
-    })
-    await read.promise
-    await env.DB.prepare('DELETE FROM sites WHERE id = ?1').bind(site).run()
-    await write(site, withStyle('Two.'), 1, 'again')
+    await registry.refresh(env.DB)
+    await remove(site)
+    await write(site, withStyle('Two.'), 1, AGAIN)
 
-    listedGate.resolve()
-    await listing
-    readGate.resolve()
-    await reading
+    await registry.refresh(env.DB, { force: true })
 
     expect(registry.sites.get(site)?.styleGuide).toBe('Two.')
+  })
+
+  it.for(['the replacement first', 'the first creation first'] as const)(
+    'serves a site made again with the same key and version once two refreshes that read each creation end, %s',
+    async (order) => {
+      const site = key('made-again-raced')
+      await write(site, withStyle('One.'), 1)
+      const registry = createSiteRegistry({ now: () => new Date(0), log: () => undefined })
+      const old = pausing(fetching, 'after')
+      const reading = registry.refresh(old.db, { force: true })
+      await old.reached
+      await remove(site)
+      await write(site, withStyle('Two.'), 1, AGAIN)
+      const again = pausing(fetching, 'after')
+      const rereading = registry.refresh(again.db, { force: true })
+      await again.reached
+
+      const [one, other] = order === 'the replacement first' ? [again, old] : [old, again]
+      const [done, left] =
+        order === 'the replacement first' ? [rereading, reading] : [reading, rereading]
+      one.open()
+      await done
+      other.open()
+      await left
+
+      expect(registry.sites.get(site)?.styleGuide).toBe('Two.')
+    },
+  )
+
+  it('refuses editorial reads through a registry of a different creation', async () => {
+    const site = key('editorial-recreated')
+    await write(site, withStyle('Old.'), 1)
+    const registry = createSiteRegistry({ now: () => new Date(0), log: () => undefined })
+    await registry.refresh(env.DB)
+    const shared = () => {
+      const target = registry.sites.get(site)
+      if (!target) throw new Error('Missing site')
+      return operationContext(
+        { clock: clock(), log: () => undefined },
+        { ...env, HOLLWARE_PUBLIC_URL: 'https://example.com' },
+        { waitUntil: () => undefined },
+        target,
+        'request',
+      )
+    }
+    const old = await shared()
+    expect(old.site.styleGuide).toBe('Old.')
+    await remove(site)
+    await write(site, withStyle('New.'), 1, AGAIN)
+    await expect(shared()).rejects.toMatchObject({ code: 'unavailable' })
+    await registry.refresh(env.DB, { force: true })
+    await expect(shared()).rejects.toMatchObject({ code: 'unavailable' })
+  })
+
+  it('stops serving a site removed between the listing that moved it and the read of its definition', async () => {
+    const site = key('removed-before-read')
+    await write(site, withStyle('One.'), 1)
+    const registry = createSiteRegistry({ now: () => new Date(0), log: () => undefined })
+    await registry.refresh(env.DB)
+    await write(site, withStyle('Two.'), 2)
+    const moving = pausing(fetching, 'before')
+    const reading = registry.refresh(moving.db, { force: true })
+    await moving.reached
+    await remove(site)
+
+    moving.open()
+    await reading
+
+    expect(registry.keys.has(site)).toBe(false)
+  })
+
+  it('still serves healthy sites when concurrent polls all read an invalid definition', async () => {
+    const healthy = key('healthy')
+    const broken = key('broken')
+    await write(healthy, withStyle('Here.'), 1)
+    await write(broken, { ...BLOG, defaultLocale: 'fr' }, 1)
+    const registry = createSiteRegistry({ now: () => new Date(0), log: () => undefined })
+    const gate = Promise.withResolvers<void>()
+    let reads = 0
+    const db: D1Like = {
+      prepare: (query) =>
+        query.includes('WHERE id IN')
+          ? around(env.DB.prepare(query), async () => {
+              if (++reads === 6) gate.resolve()
+              await gate.promise
+            })
+          : env.DB.prepare(query),
+      batch: (statements) => env.DB.batch(statements),
+    }
+    try {
+      await Promise.all(Array.from({ length: 6 }, () => registry.refresh(db, { force: true })))
+    } finally {
+      await remove(broken)
+    }
+    expect([registry.sites.get(healthy)?.styleGuide, registry.keys.has(broken)]).toEqual([
+      'Here.',
+      false,
+    ])
+  })
+
+  it('stops serving a site made again whose new definition does not compile', async () => {
+    const site = key('made-again-broken')
+    await write(site, withStyle('Good.'), 1)
+    const registry = createSiteRegistry({ now: () => new Date(0), log: () => undefined })
+    await registry.refresh(env.DB)
+    await remove(site)
+    await write(site, { ...BLOG, defaultLocale: 'fr' }, 1, AGAIN)
+
+    await registry.refresh(env.DB, { force: true })
+    await remove(site)
+
+    expect(registry.keys.has(site)).toBe(false)
+  })
+
+  it('serves a site D1 holds again as it was made before, at a higher version, once a refresh reads it', async () => {
+    const site = key('restored-earlier')
+    await write(site, withStyle('February.'), 1, AGAIN)
+    const registry = createSiteRegistry({ now: () => new Date(0), log: () => undefined })
+    await registry.refresh(env.DB)
+    await remove(site)
+    await write(site, withStyle('January.'), 3, FIRST)
+
+    await registry.refresh(env.DB, { force: true })
+
+    expect(registry.sites.get(site)?.styleGuide).toBe('January.')
+  })
+
+  it('serves a site D1 holds again at a lower version of the same creation, once a refresh reads it', async () => {
+    const site = key('restored-lower')
+    await write(site, withStyle('Three.'), 3)
+    const registry = createSiteRegistry({ now: () => new Date(0), log: () => undefined })
+    await registry.refresh(env.DB)
+    await write(site, withStyle('Two.'), 2)
+
+    await registry.refresh(env.DB, { force: true })
+
+    expect(registry.sites.get(site)?.styleGuide).toBe('Two.')
+  })
+
+  it.for([
+    ['cold', null],
+    ['made again', AGAIN],
+  ] as const)(
+    'serves a site %s whose definition did not compile, once D1 holds one that does at the same version',
+    async ([, again]) => {
+      const site = key('broken-fixed')
+      const registry = createSiteRegistry({ now: () => new Date(0), log: () => undefined })
+      if (again !== null) {
+        await write(site, withStyle('Before.'), 1)
+        await registry.refresh(env.DB)
+        await remove(site)
+      }
+      await write(site, { ...BLOG, defaultLocale: 'fr' }, 1, again ?? FIRST)
+      await registry.refresh(env.DB, { force: true })
+      const broken = registry.keys.has(site)
+      await env.DB.prepare('UPDATE sites SET definition = ?1 WHERE id = ?2')
+        .bind(JSON.stringify(withStyle('Fixed.')), site)
+        .run()
+
+      await registry.refresh(env.DB, { force: true })
+
+      expect([broken, registry.sites.get(site)?.styleGuide]).toEqual([false, 'Fixed.'])
+    },
+  )
+
+  it('is behind a site made again until it refreshes, and while the store of the site holds the one before', async () => {
+    const site = key('made-again-behind')
+    await write(site, withStyle('One.'), 1)
+    const registry = createSiteRegistry({ now: () => new Date(0), log: () => undefined })
+    await registry.refresh(env.DB)
+    const content = siteDb(env, site)
+    const before = await registry.isCurrent(env.DB, content, site)
+    await remove(site)
+    await write(site, withStyle('Two.'), 1, AGAIN)
+    const holding = (createdAt: string) =>
+      content.prepare('UPDATE sites SET created_at = ?1 WHERE id = ?2').bind(createdAt, site).run()
+    await holding(AGAIN)
+    const unread = await registry.isCurrent(env.DB, content, site)
+    await registry.refresh(env.DB, { force: true })
+    const read = await registry.readTag(env.DB, content, site)
+    await holding(FIRST)
+
+    expect([
+      before,
+      unread,
+      read,
+      await registry.isCurrent(env.DB, content, site),
+      await registry.readTag(env.DB, content, site),
+    ]).toEqual([true, false, `1.0.${AGAIN}`, false, undefined])
   })
 
   it('compiles a site again when its version moves, once its poll is stale', async () => {
@@ -357,10 +615,7 @@ describe('the registry of sites', () => {
 
     await registry.refresh(alone, { force: true })
 
-    expect([registry.keys.has(site), asked.slice(first)]).toEqual([
-      true,
-      ['SELECT id, version FROM sites'],
-    ])
+    expect([registry.keys.has(site), asked.slice(first)]).toEqual([true, [LISTING]])
   })
 
   describe('a cached read, as the definition moves under it', () => {
@@ -457,7 +712,11 @@ describe('the registry of sites', () => {
           site,
           async () => undefined,
           async (queries, content, registry) => {
-            if (moved || !queries.includes('SELECT version FROM sites WHERE id = ?1')) return
+            if (
+              moved ||
+              !queries.includes('SELECT version, created_at AS createdAt FROM sites WHERE id = ?1')
+            )
+              return
             moved = true
             await env.DB.prepare(`UPDATE sites SET ${change} WHERE id = ?1`).bind(site).run()
             await content.prepare('UPDATE sites SET version = 2 WHERE id = ?1').bind(site).run()
@@ -469,15 +728,51 @@ describe('the registry of sites', () => {
       },
     )
 
+    it('answers by the definition of a site made again with the same key and version, not the one it kept', async () => {
+      const site = key('cached-again')
+      let made = false
+      const { first, read } = await reader(site, async (content, registry) => {
+        if (made) return
+        made = true
+        await remove(site)
+        await write(site, withStyle('Two.'), 1, AGAIN)
+        await content
+          .prepare('UPDATE sites SET created_at = ?1 WHERE id = ?2')
+          .bind(AGAIN, site)
+          .run()
+        await registry.refresh(env.DB, { force: true })
+      })
+
+      expect([first, await read(), made]).toEqual(['One.', 'Two.', true])
+    })
+
+    it('answers unavailable for a site made again while its store still holds the one before', async () => {
+      const site = key('cached-again-held')
+      let made = false
+      const { first, read } = await reader(site, async (_content, registry) => {
+        if (made) return
+        made = true
+        await remove(site)
+        await write(site, withStyle('Two.'), 1, AGAIN)
+        await registry.refresh(env.DB, { force: true })
+      })
+
+      expect([first, await read(), made]).toEqual(['One.', 'unavailable', true])
+    })
+
     it('asks the site the version it holds once per read, kept or not', async () => {
       const site = key('cached-asked')
       const { first, read, asked } = await reader(site, async () => undefined)
       await read()
 
       expect(first).toBe('One.')
-      expect(asked.filter((query) => query === 'SELECT version FROM sites WHERE id = ?1')).toEqual([
-        'SELECT version FROM sites WHERE id = ?1',
-        'SELECT version FROM sites WHERE id = ?1',
+      expect(
+        asked.filter(
+          (query) => query === 'SELECT version, created_at AS createdAt FROM sites WHERE id = ?1',
+        ),
+      ).toEqual([
+        'SELECT version, created_at AS createdAt FROM sites WHERE id = ?1',
+        'SELECT version, created_at AS createdAt FROM sites WHERE id = ?1',
       ])
     })
   })
@@ -495,8 +790,8 @@ describe('the registry of sites', () => {
       .bind(site)
       .run()
 
-    expect(first).toBe('1.0')
-    expect(await registry.readTag(env.DB, content, site)).toBe('1.1')
+    expect(first).toBe(`1.0.${FIRST}`)
+    expect(await registry.readTag(env.DB, content, site)).toBe(`1.1.${FIRST}`)
   })
 
   it('answers a read by the definition D1 holds before its poll is stale, cached or not', async () => {

@@ -200,8 +200,13 @@ export async function deliverEvent(
   eventId: string,
   generation = 0,
 ): Promise<DeliveryResult | 'moved' | null> {
-  const open = (event: StoredEvent | null, also?: string) =>
-    event?.generation === generation && (OPEN.has(event.state) || event.state === also)
+  const open = (event: StoredEvent | null, also?: string, settling = false) =>
+    event &&
+    (event.generation === generation ||
+      ((settling || event.state === 'abandoned') &&
+        (event.dispatch ?? event.generation) <= generation &&
+        generation <= event.generation)) &&
+    (OPEN.has(event.state) || event.state === also)
       ? event
       : null
   const current = async (also?: string, version?: number) =>
@@ -261,10 +266,10 @@ export async function deliverEvent(
     })
     if (error === null) delivered.push(subscriber.name)
   }
-  if (!(await holds(deps))) return 'moved'
+  if (!(await holds(deps))) return (await current('abandoned')) === null ? null : 'moved'
   const last = await dispatchOf(deps.db, deps.site.key, eventId, deps.version)
   if (deps.listed?.() === false) return 'moved'
-  const after = open(last.event, 'abandoned')
+  const after = open(last.event, 'abandoned', true)
   if (after === null) return (await holds(deps)) ? null : 'moved'
   const failed = wanted.map(({ name }) => name).filter((name) => !last.reached.has(name))
   return failed.length > 0 && after.state === 'abandoned' ? null : { delivered, failed }

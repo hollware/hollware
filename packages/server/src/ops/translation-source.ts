@@ -96,6 +96,7 @@ export async function sourceFor(
   target: Translating,
   asked: TranslatedFrom | undefined,
   kept: TranslationSource | null,
+  named: { revision?: ReturnType<ContentStore['findRevision']> } = {},
 ): Promise<TranslationSource | null> {
   const defaultLocale = context.site.defaultLocale
   if (target.locale === defaultLocale) {
@@ -129,7 +130,6 @@ export async function sourceFor(
       ? [target]
       : [target, { ...target, entry: undefined }]
   let first: EntrySummaryView | null = null
-  let named: ReturnType<typeof context.store.findRevision> | undefined
   for (const naming of namings) {
     const source = await sourceEntry(context, naming, asked.locale)
     if (source === null) continue
@@ -137,8 +137,8 @@ export async function sourceFor(
     if (asked.revision === undefined || asked.revision === source.revision.id) {
       return { locale: asked.locale, revisionId: source.revision.id }
     }
-    named ??= context.store.findRevision(context.site.key, asked.revision)
-    const revision = await named
+    named.revision ??= context.store.findRevision(context.site.key, asked.revision)
+    const revision = await named.revision
     if (revision !== null && (await isSource(context, naming, source, revision.entryId))) {
       return { locale: asked.locale, revisionId: revision.id }
     }

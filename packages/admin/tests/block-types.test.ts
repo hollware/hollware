@@ -4,6 +4,7 @@ import { en } from '../app/i18n/en.ts'
 import { createApi } from '../app/lib/api.ts'
 import type { Auth } from '../app/lib/auth.ts'
 import {
+  blockedUses,
   blockDefinition,
   blockTypeSource,
   deleteBlockType,
@@ -137,6 +138,17 @@ it('edits a block type as JSON without its revision, and sends it back at the re
       body: { changeset: CHANGESET, name: 'pricing', revision: 2 },
     },
   ])
+})
+
+it('lists a published use with an incompatible draft once', () => {
+  const use = { collection: 'posts', entry: PUBLISHED, draft: true, pending: [], revision: 'rev_1' }
+  expect(
+    blockedUses({
+      entries: [use],
+      incompatible: [use, { ...use, entry: DRAFTED }],
+      more: false,
+    }).map((row) => row.entry),
+  ).toEqual([PUBLISHED, DRAFTED])
 })
 
 it('proposes the migration of the published entries only, never of a draft or another ChangeSet', async () => {

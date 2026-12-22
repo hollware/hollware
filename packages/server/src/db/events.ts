@@ -13,9 +13,11 @@ export interface StoredEvent {
   readonly payload: string
   readonly state: DispatchState
   readonly generation: number
+  readonly dispatch: number | null
 }
 
 export interface EventRef {
+  readonly abandon?: boolean
   readonly id: string
   readonly generation: number
 }
@@ -54,22 +56,25 @@ export async function dispatchOf(db: Db, site: string, id: string, version?: num
   return { event: row ?? null, reached: new Set(reached.map((one) => one.subscriber)) }
 }
 
-export function unsentEvents(db: Db, site: string, before: string, limit = 100) {
-  return db
-    .select({ id: outbox.id, generation: outbox.generation })
+export async function unsentEvents(db: Db, site: string, before: string, limit = 100) {
+  const rows = await db
+    .select({ id: outbox.id, generation: outbox.generation, abandon: outbox.abandon })
     .from(outbox)
     .where(and(eq(outbox.siteId, site), eq(outbox.state, 'pending'), lte(outbox.createdAt, before)))
     .orderBy(outbox.createdAt)
     .limit(limit)
+  return rows.map(({ abandon, ...ref }) => (abandon ? { ...ref, abandon } : ref))
 }
 
 const OPEN = ['pending', 'queued'] as const
 
-function at(site: string, event: EventRef) {
+function at(site: string, event: EventRef, settle = false) {
   return and(
     eq(outbox.siteId, site),
     eq(outbox.id, event.id),
-    eq(outbox.generation, event.generation),
+    settle
+      ? sql`${event.generation} between coalesce(${outbox.dispatch},${outbox.generation}) and ${outbox.generation}`
+      : eq(outbox.generation, event.generation),
   )
 }
 
@@ -117,6 +122,29 @@ export async function markSent(db: Db, site: string, events: readonly EventRef[]
   return moved.reduce((count, rows) => count + rows.length, 0)
 }
 
+export function pendEvent(db: Db, site: string, event: EventRef, now: string) {
+  return db
+    .update(outbox)
+    .set({
+      state: 'pending',
+      dispatch: sql`coalesce(${outbox.dispatch},${outbox.generation})`,
+      abandon: event.abandon ? true : outbox.abandon,
+      sentAt: null,
+      updatedAt: now,
+      generation: sql`${outbox.generation} + 1`,
+    })
+    .where(
+      and(
+        eq(outbox.siteId, site),
+        eq(outbox.id, event.id),
+        event.abandon
+          ? sql`${event.generation} between coalesce(${outbox.dispatch},${outbox.generation}) and ${outbox.generation} and (not ${outbox.abandon} or ${event.generation}=${outbox.generation})`
+          : eq(outbox.generation, event.generation),
+        or(eq(outbox.state, 'queued'), eq(outbox.state, 'pending')),
+      ),
+    )
+}
+
 function done(
   db: Db,
   site: string,
@@ -132,7 +160,7 @@ function done(
       abandonedAt: null,
       updatedAt: now,
     })
-    .where(and(at(site, event), ...from))
+    .where(and(at(site, event, true), ...from))
     .returning({ id: outbox.id })
 }
 
@@ -165,7 +193,7 @@ export async function abandonEvent(
   version?: number,
 ): Promise<Settled> {
   const held = holding(site, version)
-  const open = and(at(site, event), oneOf(outbox.state, OPEN), held)
+  const open = and(at(site, event, true), oneOf(outbox.state, OPEN), held)
   const missing = undelivered(site, event.id, wanted.subscribers)
   const settled = await db.batch([
     done(db, site, event, now, eq(outbox.state, 'abandoned'), held, sql`not ${missing}`),
@@ -207,6 +235,8 @@ export async function sendAgain(db: Db, site: string, id: string, now: string) {
     .update(outbox)
     .set({
       state: 'pending',
+      dispatch: null,
+      abandon: false,
       abandonedAt: null,
       sentAt: null,
       updatedAt: now,
@@ -296,7 +326,7 @@ export async function recordAttempt(
   const written = await db.run(
     sql`INSERT INTO deliveries (id, site_id, event_id, subscriber, attempts, delivered_at, last_error, created_at, updated_at)
       SELECT ${newId('dlv')}, ${site}, ${eventId}, ${input.subscriber}, 1, ${error === null ? now : null}, ${error}, ${now}, ${now}
-      WHERE EXISTS (SELECT 1 FROM outbox WHERE site_id = ${site} AND id = ${eventId} AND generation = ${input.generation}${open})
+      WHERE EXISTS (SELECT 1 FROM outbox WHERE site_id = ${site} AND id = ${eventId} AND ${input.generation} BETWEEN coalesce(dispatch,generation) AND generation${open})
       ON CONFLICT (event_id, subscriber) DO UPDATE SET attempts = attempts + 1, delivered_at = excluded.delivered_at,
         last_error = excluded.last_error, updated_at = excluded.updated_at
       WHERE delivered_at IS NULL`,

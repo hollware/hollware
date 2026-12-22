@@ -63,15 +63,23 @@ test('AC-0.3-3: the owner writes a post in the editor and publishes it', async (
 })
 
 test('the owner reads the history of an entry and goes back to an earlier version', async () => {
+  const entry = '**/v1/ops/get_entry'
+  const initial = owner.waitForResponse(entry)
   await owner.goto('/admin/entries/blog/en/hello-world')
   await expect(owner.getByRole('heading', { name: 'Hello world', level: 1 })).toBeVisible()
   await expect(owner).toHaveTitle('Hello world · playground · Hollware')
+  const before = await (await initial).json()
   await writeMarkdown(owner, post('Hello again', 'hello-world'))
+  await owner.route(entry, (route) => route.fulfill({ json: before }), { times: 1 })
+  const stale = owner.waitForResponse(entry)
   await saveNow(owner)
+  await (await stale).finished()
+  await expect(owner.locator('dd').filter({ hasText: /^v3$/ })).toBeVisible()
   await owner.getByRole('tab', { name: 'History' }).click()
   const history = owner.getByRole('list', { name: 'History of the entry' })
   await expect(history.getByRole('button').first()).toContainText('Latest')
   await expect(history.getByRole('button').first()).toContainText('Hello again')
+  await expect(owner.getByRole('heading', { name: 'Hello again', level: 1 })).toBeVisible()
   await history
     .getByRole('button', { name: /Hello world/ })
     .first()
@@ -143,6 +151,9 @@ test('the owner writes in the visual editor, and finds the Markdown an agent wri
   await saveNow(owner)
   await owner.getByRole('button', { name: 'View Markdown' }).click()
   const markdown = owner.locator('.cm-content').first()
+  await markdown.click()
+  await owner.keyboard.press('ControlOrMeta+End')
+  await markdown.evaluate((element) => element.scrollIntoView({ block: 'end' }))
   await expect(markdown).toContainText('## Written in the editor')
   await expect(markdown).toContainText('One **word**')
   await shot(owner, 'editor-markdown')
@@ -214,14 +225,17 @@ test('the owner types in bursts, which this browser keeps until they save, and g
       localStorage.setItem(String(name), JSON.stringify({ markdown, version })),
     [key, `${copy.markdown.trimEnd()} Five.\n`, copy.version],
   )
-  await owner.route('**/v1/admin/me', async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 1_000))
-    await route.continue()
-  })
+  await owner.route(
+    '**/v1/admin/me',
+    async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1_000))
+      await route.continue()
+    },
+    { times: 1 },
+  )
   await owner.reload()
   const offered = owner.getByText(/^This browser kept changes made to version \d+/)
   await expect(offered).toBeVisible()
-  await owner.unroute('**/v1/admin/me')
   await expect(body).not.toContainText('Five.')
   expect(await keptCopies(owner)).toHaveLength(1)
   const elsewhere = await browser.newContext({
@@ -1889,7 +1903,21 @@ test('a form the owner types in keeps their words when an agent changes the same
       nodes: [{ depth: 0, kind: 'slot', bind: { body: true } }],
     })
     expect(recipe.output['outcome']).toBe('recorded')
+    const account = Promise.withResolvers<void>()
+    await owner.route('**/v1/admin/me', async (route) => {
+      await account.promise
+      await route.abort()
+    })
     await owner.goto(`/admin/settings/site/recipes?recipe=plain&changeset=${id}`)
+    try {
+      await expect(owner.locator('#dashboard-panel-main').getByRole('status')).toBeVisible()
+      await expect(owner.getByRole('textbox', { name: 'Nodes' })).toHaveCount(0)
+    } finally {
+      account.resolve()
+    }
+    await expect(owner.getByText('Your account could not be read')).toBeVisible()
+    await owner.unroute('**/v1/admin/me')
+    await owner.getByRole('button', { name: 'Try again', exact: true }).click()
     const nodes = owner.getByRole('textbox', { name: 'Nodes' })
     await expect(nodes).toHaveValue(/"slot"/)
     const typed = '[{ "depth": 0, "kind": "spacer" }]'
@@ -1955,6 +1983,33 @@ test('a form the owner types in keeps their words when an agent changes the same
       expect((await agent.call('set_layout', set)).output['outcome']).toBe('recorded')
       return changeset
     }
+    const closed = await layouts('Closed elsewhere', 'title')
+    await owner.goto(`/admin/settings/site/recipes?changeset=${closed}`)
+    const reports = owner.getByRole('group', { name: 'The layout of reports' })
+    await expect(reports.getByRole('textbox')).toHaveValue('title')
+    const picker = owner.getByRole('combobox', { name: 'ChangeSet' })
+    await picker.click()
+    await owner.getByRole('option', { name: 'A new ChangeSet' }).click()
+    await expect(picker).toHaveText('A new ChangeSet')
+    await agent.call('abandon_changeset', { id: closed })
+    await picker.click()
+    await owner.getByRole('option', { name: 'Closed elsewhere' }).click()
+    const unreadLayouts = owner.getByRole('region', { name: 'Layouts', exact: true })
+    await expect(
+      unreadLayouts.getByText('The layouts of the ChangeSet were not read').first(),
+    ).toBeVisible()
+    await expect(
+      unreadLayouts
+        .getByRole('group', { name: 'The layout of blog' })
+        .getByRole('button', { name: 'Save the layout' }),
+    ).toBeDisabled()
+    const retried = owner.waitForRequest(
+      (request) =>
+        request.url().endsWith('/v1/ops/get_changeset') && request.postDataJSON().id === closed,
+    )
+    await unreadLayouts.getByRole('button', { name: 'Try again' }).click()
+    await retried
+    await expect(reports.getByRole('button', { name: 'Save the layout' })).toBeDisabled()
     const behind = await layouts('A layout that waits', 'description')
     const ahead = await layouts('A layout that goes first', 'title')
     await owner.goto(`/admin/changesets?id=${ahead}`)
@@ -1984,7 +2039,9 @@ test('a form the owner types in keeps their words when an agent changes the same
     )
     await expect(async () => {
       if (!saved) await ours.getByRole('button', { name: 'Save the layout' }).click()
-      await expect(owner.getByText('The layouts of the ChangeSet were not read')).toBeVisible({
+      await expect(
+        owner.getByText('The layouts of the ChangeSet were not read').first(),
+      ).toBeVisible({
         timeout: 2_000,
       })
     }).toPass({ timeout: 30_000 })
@@ -1992,6 +2049,12 @@ test('a form the owner types in keeps their words when an agent changes the same
     await expect(ours.getByRole('button', { name: 'Save the layout' })).toBeDisabled()
     await expect(ours.getByRole('textbox')).toBeDisabled()
     await owner.unroute('**/v1/ops/get_changeset')
+    const layoutsRead = owner.getByRole('region', { name: 'Layouts', exact: true })
+    await layoutsRead.getByRole('button', { name: 'Try again' }).click()
+    await expect(layoutsRead.getByText('The layouts of the ChangeSet were not read')).toHaveCount(0)
+    await expect(ours.getByRole('textbox')).toBeEnabled()
+    await ours.getByRole('textbox').fill('title')
+    await expect(ours.getByRole('button', { name: 'Save the layout' })).toBeEnabled()
     await agent.call('abandon_changeset', { id: behind })
   } finally {
     await agent.call('abandon_changeset', { id })
@@ -2589,6 +2652,7 @@ test('a language or an editor that does not load is told, and the page keeps wha
 
 test('the admin loads again once when neither of its languages is there, as after a new deployment', async () => {
   await owner.goto('/admin/')
+  await expect(owner.getByRole('heading', { name: 'Home', level: 1 })).toBeVisible()
   await owner.evaluate(() => sessionStorage.removeItem('hollware.reloadedAt'))
   const refused: string[] = []
   const catalogs = /\/admin\/assets\/(en|es)-[\w-]+\.js$/

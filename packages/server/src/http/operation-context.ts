@@ -1,3 +1,4 @@
+import { creationOf } from '../structure/compiling.ts'
 import type { ResolvedSite } from '@hollware/core'
 import { analyticsSourcesOf } from '../analytics/env.ts'
 import { grantSecretsOf, membersOf } from '../auth/members.ts'
@@ -12,7 +13,7 @@ import type { Clock, Structure, WriteLimiter } from '../ports.ts'
 import { previewGrantsOf } from '../preview/grants.ts'
 import { semanticOfEnv } from '../semantic/cloudflare.ts'
 import { newWebhookSecret, seal } from '../structure/seal.ts'
-import { createSecretStore, createStructureStore } from '../structure/store.ts'
+import { matchingSite, createSecretStore, createStructureStore } from '../structure/store.ts'
 import type { EnqueueFailedLog } from './types.ts'
 
 export interface OperationContextDeps {
@@ -55,13 +56,15 @@ function writesOf(limiter: RateLimiter | undefined): WriteLimiter | null {
   return { limit: async (key) => (await limiter.limit({ key })).success }
 }
 
-export function operationContext(
+export async function operationContext(
   deps: OperationContextDeps,
   env: HollwareEnv,
   executionCtx: Pick<ExecutionContext, 'waitUntil'>,
   site: ResolvedSite,
   requestId: string,
-): SharedContext {
+): Promise<SharedContext> {
+  const created = creationOf(site)
+  if (created !== undefined) await matchingSite(env.DB, siteDb(env, site.key), site.key, created)
   const { clock, log } = deps
   return {
     site,
@@ -84,7 +87,7 @@ export function operationContext(
     analytics: analyticsSourcesOf(env, () => clock.now()),
     structure: structureOf(deps, env),
     media: mediaOfEnv(env, siteDb(env, site.key)),
-    backups: backupsOf(env),
+    backups: backupsOf(created, env),
     previews: previewGrantsOf(env.DB, clock, env.HOLLWARE_SECRET),
     receipts: true,
     members: membersOf(env.DB),

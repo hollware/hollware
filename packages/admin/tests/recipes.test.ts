@@ -1,11 +1,13 @@
 import { expect, it } from 'vite-plus/test'
 
+import { es } from '../app/i18n/es.ts'
 import { en } from '../app/i18n/en.ts'
 import { createApi } from '../app/lib/api.ts'
 import type { Auth } from '../app/lib/auth.ts'
 import {
   deleteRecipe,
   layoutChoice,
+  layoutRead,
   readLayouts,
   readRecipe,
   recipeNodes,
@@ -13,6 +15,7 @@ import {
   saveLayout,
   saveRecipe,
   validRecipeName,
+  type CollectionLayout,
   type StoredRecipe,
 } from '../app/lib/recipes.ts'
 
@@ -178,7 +181,7 @@ it('reads each layout a ChangeSet holds, at the hash the ChangeSet had, a delete
       : HELD,
   )
 
-  expect(await readLayouts(api, CHANGESET)).toEqual({
+  expect(await readLayouts(api, CHANGESET, en)).toEqual({
     pages: { revision: 4, default: 'landing', field: 'layout' },
     blog: null,
   })
@@ -233,7 +236,7 @@ it.each([
       isLayout(body) ? { ...stale, definition: { value: becomes, was } } : stale,
     )
 
-    const { pages = null } = await readLayouts(api, CHANGESET)
+    const { pages = null } = await readLayouts(api, CHANGESET, en)
 
     expect(pages).toEqual(read)
     expect(layoutChoice(pages).over).toEqual(read.over)
@@ -264,7 +267,9 @@ it('sets a layout the site moved past at the live revision, naming the proposal 
 it('reads no layout of a ChangeSet that was not found', async () => {
   const { api } = world({ outcome: 'not_found' })
 
-  await expect(readLayouts(api, CHANGESET)).rejects.toThrow('was not read: not_found')
+  await expect(readLayouts(api, CHANGESET, en)).rejects.toThrow(
+    'There is no such ChangeSet in this site.',
+  )
 })
 
 it.each(['abandoned', 'activated'])(
@@ -272,17 +277,24 @@ it.each(['abandoned', 'activated'])(
   async (status) => {
     const { api, sent } = world({ ...HELD, changeset: { status, generation: 3 } })
 
-    await expect(readLayouts(api, CHANGESET)).rejects.toThrow(
-      `The ChangeSet ${CHANGESET} is no longer open: it is ${status}.`,
-    )
+    await expect(readLayouts(api, CHANGESET, en)).rejects.toThrow('It was no longer open.')
     expect(sent.map((one) => one.body)).toEqual([{ id: CHANGESET }])
   },
 )
 
+it('rejects a layout when the ChangeSet closed after its summary', async () => {
+  const { api } = world((body: unknown) =>
+    isLayout(body) ? { ...HELD, changeset: { status: 'abandoned', generation: 3 } } : HELD,
+  )
+  await expect(readLayouts(api, CHANGESET, es)).rejects.toThrow('Ya no estaba abierto.')
+})
+
 it('reads no layout of a ChangeSet that changed between the two reads', async () => {
   const { api } = world((body: unknown) => (isLayout(body) ? { outcome: 'conflict' } : HELD))
 
-  await expect(readLayouts(api, CHANGESET)).rejects.toThrow('changed as it was read')
+  await expect(readLayouts(api, CHANGESET, en)).rejects.toThrow(
+    'It changed meanwhile: read it again.',
+  )
 })
 
 it('shows a collection with no layout as no recipe and no field', () => {
@@ -298,5 +310,42 @@ it('takes a recipe name as the server does', () => {
     false,
     false,
     false,
+  ])
+})
+
+it('saves a layout only once it holds what the site or the ChangeSet has, and says why not', () => {
+  const ours: CollectionLayout = { revision: 5, default: 'stack', field: 'recipe' }
+  const live: Record<string, CollectionLayout> = {
+    blog: { revision: 3, default: 'landing', field: null },
+  }
+  const reading = { querying: true, failed: false, held: undefined }
+  const failed = { querying: false, failed: true, held: { blog: ours } }
+  const retried = { querying: true, failed: true, held: { blog: ours } }
+  const none: Record<string, CollectionLayout | null> = { docs: null }
+  const held = { querying: false, failed: false, held: none }
+  const proposed = { querying: false, failed: false, held: { blog: ours, docs: null } }
+
+  expect([
+    layoutRead('blog', null, null),
+    layoutRead('blog', live, null),
+    layoutRead('docs', live, null),
+    layoutRead('blog', live, reading),
+    layoutRead('blog', live, failed),
+    layoutRead('blog', live, retried),
+    layoutRead('blog', live, { querying: false, failed: false, held: undefined }),
+    layoutRead('blog', live, held),
+    layoutRead('blog', live, proposed),
+    layoutRead('docs', live, proposed),
+  ]).toEqual([
+    { state: 'reading' },
+    { state: 'held', layout: live['blog'] },
+    { state: 'held', layout: null },
+    { state: 'reading' },
+    { state: 'unread' },
+    { state: 'reading' },
+    { state: 'reading' },
+    { state: 'held', layout: live['blog'] },
+    { state: 'held', layout: ours },
+    { state: 'held', layout: null },
   ])
 })

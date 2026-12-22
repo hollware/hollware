@@ -8,18 +8,26 @@ import {
 import type { D1Like } from '../db/d1.ts'
 import { LISTED, listsOf } from '../db/lists.ts'
 import { checkMoved } from '../site/moved.ts'
-import { compiledAtVersion, withoutStaleIndexNow } from './compiling.ts'
+import { compiledAtVersion, compiledFromCreation, withoutStaleIndexNow } from './compiling.ts'
 
 export const POLL_MS = 1_000
 
 interface Compiled {
   readonly version: number
+  readonly createdAt: string
   readonly site: ResolvedSite | null
 }
 
 interface VersionRow {
   readonly id: string
   readonly version: number
+  readonly createdAt: string
+}
+
+interface HeldRow {
+  readonly version: number
+  readonly content: number
+  readonly createdAt: string
 }
 
 export interface SiteRegistryOptions {
@@ -69,12 +77,44 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
   const keys = new Set<string>()
   const compiled = new Map<string, Compiled>()
   let polledAt = Number.NEGATIVE_INFINITY
+  let generation = 0
   let moved = options.seed === undefined
   let checked = false
 
+  const same = (held: Pick<VersionRow, 'createdAt' | 'version'>, row: VersionRow) =>
+    held.version === row.version && held.createdAt === row.createdAt
+
+  const take = (row: VersionRow & { readonly definition: string | null }) => {
+    const held = compiled.get(row.id)
+    const kept = { version: row.version, createdAt: row.createdAt }
+    if (row.definition === null) {
+      compiled.set(row.id, { ...kept, site: null })
+      return
+    }
+    try {
+      const definition = withoutStaleIndexNow(row.id, JSON.parse(row.definition), options.log)
+      const site = compileSites({ [row.id]: definition }).sites.get(row.id) ?? null
+      if (site !== null) {
+        compiledAtVersion(site, row.version)
+        compiledFromCreation(site, row.createdAt)
+      }
+      compiled.set(row.id, { ...kept, site })
+    } catch (error) {
+      if (held?.site == null || held.createdAt !== row.createdAt) {
+        compiled.set(row.id, { ...kept, version: -1, site: null })
+      }
+      options.log({
+        kind: 'site_definition_invalid',
+        site: row.id,
+        version: row.version,
+        message: error instanceof ConfigError ? error.message : String(error),
+      })
+    }
+  }
+
   const refresh = async (db: D1Like, refreshOptions: { readonly force?: boolean } = {}) => {
     const now = options.now()
-    if (refreshOptions.force !== true && now.getTime() - polledAt < pollMs) return
+    if (!refreshOptions.force && now.getTime() - polledAt < pollMs) return
     if (!checked) {
       await checkMoved(db)
       checked = true
@@ -83,73 +123,82 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
       await moveConfig(db, options.seed, now.toISOString())
       moved = true
     }
-    const { results: versions } = await db
-      .prepare('SELECT id, version FROM sites')
-      .all<VersionRow>()
-    const newer = (row: { readonly id: string; readonly version: number }) =>
-      (compiled.get(row.id)?.version ?? -1) < row.version
-    const stale = versions.filter(newer)
-    const fetched: { id: string; version: number; definition: string | null }[] = []
-    for (const ids of stale.length === 0 ? [] : listsOf(stale.map((row) => row.id))) {
-      const { results } = await db
-        .prepare(
-          `SELECT id, version, CASE WHEN deleted_at IS NULL THEN definition END AS definition FROM sites WHERE id IN (${LISTED}(?1))`,
-        )
-        .bind(ids)
-        .all<(typeof fetched)[number]>()
-      fetched.push(...results)
-    }
-    for (const row of fetched) {
-      if (!newer(row)) continue
-      if (row.definition === null) {
-        compiled.set(row.id, { version: row.version, site: null })
-        continue
-      }
-      try {
-        const definition = withoutStaleIndexNow(row.id, JSON.parse(row.definition), options.log)
-        const site = compileSites({ [row.id]: definition }).sites.get(row.id)
-        if (site !== undefined) {
-          compiledAtVersion(site, row.version)
-          compiled.set(row.id, { version: row.version, site })
+    type Fetched = VersionRow & { readonly definition: string | null }
+    const fetched = new Map<string, Fetched>()
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const start = generation
+      const { results: versions } = await db
+        .prepare('SELECT id, version, created_at AS createdAt FROM sites')
+        .all<VersionRow>()
+      if (start !== generation) continue
+      const missing = new Set(compiled.keys())
+      const stale: string[] = []
+      for (const row of versions) {
+        const held = compiled.get(row.id)
+        if (held && same(held, row)) {
+          missing.delete(row.id)
+          continue
         }
-      } catch (error) {
-        options.log({
-          kind: 'site_definition_invalid',
-          site: row.id,
-          version: row.version,
-          message: error instanceof ConfigError ? error.message : String(error),
-        })
+        const read = fetched.get(row.id)
+        if (!read || !same(read, row)) stale.push(row.id)
       }
+      for (const id of stale) fetched.delete(id)
+      for (const ids of stale.length ? listsOf(stale) : []) {
+        const { results } = await db
+          .prepare(
+            `SELECT id, version, created_at AS createdAt, CASE WHEN deleted_at IS NULL THEN definition END AS definition FROM sites WHERE id IN (${LISTED}(?1))`,
+          )
+          .bind(ids)
+          .all<Fetched>()
+        for (const row of results) fetched.set(row.id, row)
+      }
+      if (start !== generation) continue
+      for (const { id } of versions) {
+        if (!missing.has(id) && compiled.has(id)) continue
+        const row = fetched.get(id)
+        if (row) {
+          missing.delete(id)
+          take(row)
+        }
+      }
+      for (const id of missing) compiled.delete(id)
+      generation++
+      sites.clear()
+      keys.clear()
+      for (const [key, { site }] of compiled) {
+        if (site === null) continue
+        sites.set(key, site)
+        keys.add(key)
+      }
+      polledAt = Math.max(polledAt, now.getTime())
+      return
     }
-    sites.clear()
-    keys.clear()
-    for (const [key, { site }] of compiled) {
-      if (site === null) continue
-      sites.set(key, site)
-      keys.add(key)
-    }
-    polledAt = now.getTime()
   }
 
   const listedVersion = (db: D1Like, site: string) =>
     db
-      .prepare('SELECT version FROM sites WHERE id = ?1 AND deleted_at IS NULL')
+      .prepare(
+        'SELECT id, version, created_at AS createdAt FROM sites WHERE id = ?1 AND deleted_at IS NULL',
+      )
       .bind(site)
-      .first<number>('version')
+      .first<VersionRow>()
 
   const heldOf = (content: D1Like, site: string) =>
     content
-      .prepare('SELECT version, content_version AS content FROM sites WHERE id = ?1')
+      .prepare(
+        'SELECT version, content_version AS content, created_at AS createdAt FROM sites WHERE id = ?1',
+      )
       .bind(site)
-      .first<{ version: number; content: number }>()
+      .first<HeldRow>()
 
-  const behind = (site: string, listed: number | null, held: number | undefined) => {
+  const behind = (site: string, listed: VersionRow | null, held: HeldRow | null) => {
     const current = compiled.get(site)
     return (
       listed === null ||
       current?.site == null ||
-      current.version !== listed ||
-      (held ?? 0) > current.version
+      !same(current, listed) ||
+      (held !== null && held.createdAt !== listed.createdAt) ||
+      (held?.version ?? 0) > current.version
     )
   }
 
@@ -159,12 +208,14 @@ export function createSiteRegistry(options: SiteRegistryOptions): SiteRegistry {
     site: string,
   ): Promise<string | undefined> => {
     const [listed, held] = await Promise.all([listedVersion(db, site), heldOf(content, site)])
-    return behind(site, listed, held?.version) ? undefined : `${listed}.${held?.content ?? 0}`
+    return behind(site, listed, held)
+      ? undefined
+      : `${listed?.version}.${held?.content ?? 0}.${listed?.createdAt}`
   }
 
   const isCurrent = async (db: D1Like, content: D1Like, site: string): Promise<boolean> => {
     const [listed, held] = await Promise.all([listedVersion(db, site), heldOf(content, site)])
-    return !behind(site, listed, held?.version)
+    return !behind(site, listed, held)
   }
 
   return { sites, keys, refresh, readTag, isCurrent }

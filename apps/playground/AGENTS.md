@@ -11,3 +11,16 @@ the deployments `scripts/deploy.ts` builds with `CLOUDFLARE_ENV`.
   through the `AGENTS` binding (the free plan has five cron triggers for the account).
 - The demo's blog is `examples/nuxt-blog` (`env.demo`), deployed under the Worker name of
   `examples/worker-site`, which holds demo.hollware.com: going back is a deploy of that example.
+
+## Built Workers
+
+- `playground:workerd` uses the Vitest plugin. `playground:harness` uses Wrangler's
+  `createTestHarness` from Node against the build. Its global setup builds the Workers.
+- Use `createPlaygroundHarness()` in `test/harness/workers.ts`. The primary Worker expects
+  `http://localhost` as both Host origin and public URL. The harness uses HTTP and OAuth
+  accepts it only on loopback. Use `server.fetch` for Hollware and `siteFetch` for the site.
+  A direct Worker fetch substitutes the harness host.
+- Write content through `agentWith` and MCP. Owner and invitation fixtures in
+  `test/harness/support.ts` and `test/harness/identity.test.ts` write directly to D1.
+- The playground and example site each bind their `Probe` entrypoint as `PROBE` for the
+  Node globals check. Keep it off the public gateway.
