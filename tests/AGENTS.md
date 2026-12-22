@@ -60,6 +60,7 @@ One line per convention or meta guard.
 - `tests/conventions/personal-email.test.ts`: no personal email address.
 - `tests/conventions/invisible-characters.test.ts`: no text file but `INVISIBLE_CHARACTER_FILES` holds an invisible or bidirectional character.
 - `tests/conventions/drizzle-api.test.ts`: `packages/server/src` uses no `db.query` or drizzle `relations`.
+- `tests/conventions/comark-yaml.test.ts`: comark writes no YAML.
 - `tests/conventions/moved-first.test.ts`: D1 drops `entries` after a trigger refuses unmoved sites.
 - `tests/conventions/legacy-role.test.ts`: no package source reads `users.role`; a site's roles are in `members`.
 - `tests/conventions/admin-isolation.test.ts`: only `packages/admin` imports `@hollware/admin`, but a project's `vite.config.ts` may import its root (`adminAssets()`).

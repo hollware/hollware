@@ -46,13 +46,17 @@ export async function waitFor(url: string, seconds: number): Promise<void> {
 export async function startDev(
   project: string,
   env: NodeJS.ProcessEnv,
-): Promise<{ stop: () => void }> {
+): Promise<{ stop: () => void; log: () => string }> {
   const server: ChildProcess = spawn(join(project, 'node_modules/.bin/vp'), ['dev'], {
     cwd: project,
     env,
-    stdio: 'ignore',
+    stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,
   })
+  const chunks: Buffer[] = []
+  server.stdout?.on('data', (chunk: Buffer) => chunks.push(chunk))
+  server.stderr?.on('data', (chunk: Buffer) => chunks.push(chunk))
+  const log = () => Buffer.concat(chunks).toString('utf8')
   const stop = () => {
     if (server.pid === undefined) return
     try {
@@ -63,9 +67,10 @@ export async function startDev(
     await waitFor(`${PROJECT_URL}/health`, 120)
   } catch (error) {
     stop()
+    process.stderr.write(`\nThe dev server wrote:\n${log()}\n`)
     throw error
   }
-  return { stop }
+  return { stop, log }
 }
 
 export async function mcp(
