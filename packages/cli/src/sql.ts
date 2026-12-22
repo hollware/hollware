@@ -326,7 +326,7 @@ export function tokenSitesQuery(): string {
 }
 
 export function listTokens(site: string, bounded: boolean): string {
-  return `SELECT tokens.id AS id, tokens.kind AS kind, tokens.label AS label, tokens.scopes AS scopes, tokens.expires_at AS expires_at, tokens.revoked_at AS revoked_at, tokens.last_used_at AS last_used_at, tokens.created_at AS created_at, ${bounded ? 'tokens.bounds' : 'NULL'} AS bounds, users.name AS user_name, users.kind AS user_kind FROM tokens JOIN users ON users.id = tokens.user_id WHERE tokens.site_id = ${quote(site)} ORDER BY tokens.created_at, tokens.id;`
+  return `SELECT tokens.id AS id, tokens.kind AS kind, tokens.label AS label, tokens.scopes AS scopes, tokens.expires_at AS expires_at, tokens.revoked_at AS revoked_at, tokens.last_used_at AS last_used_at, tokens.created_at AS created_at, ${bounded ? 'tokens.bounds' : 'NULL'} AS bounds, users.name AS user_name, users.kind AS user_kind, members.role AS role FROM tokens JOIN users ON users.id = tokens.user_id LEFT JOIN members ON members.user_id = tokens.user_id AND members.site_id = tokens.site_id WHERE tokens.site_id = ${quote(site)} ORDER BY tokens.created_at, tokens.id;`
 }
 
 export function agentMemberQuery(site: string, userId: string): string {

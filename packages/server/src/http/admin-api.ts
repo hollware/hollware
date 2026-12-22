@@ -9,7 +9,7 @@ import {
   isScope,
   newId,
   parseHollwareEvent,
-  parseTokenBounds,
+  boundedGrant,
   PERSONAL_TOKEN_TTL_DAYS,
   PREVIEW_EMBED_PARAM,
   PREVIEW_QUERY_PARAM,
@@ -522,6 +522,7 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
           label: tokens.label,
           scopes: tokens.scopes,
           bounds: tokens.bounds,
+          role: members.role,
           user: users.name,
           userId: tokens.userId,
           userKind: users.kind,
@@ -532,14 +533,18 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
         })
         .from(tokens)
         .innerJoin(users, eq(users.id, tokens.userId))
+        .leftJoin(
+          members,
+          and(eq(members.userId, tokens.userId), eq(members.siteId, tokens.siteId)),
+        )
         .where(eq(tokens.siteId, person.site))
         .orderBy(desc(tokens.createdAt), desc(tokens.id))
       return json({
-        tokens: rows.map(({ bounds, ...row }) => {
-          const bounded = bounds === null ? null : parseTokenBounds(bounds, row.kind)
+        tokens: rows.map(({ bounds, role, ...row }) => {
+          const bounded = bounds === null ? null : boundedGrant(bounds, row.kind, role)
           return {
             ...row,
-            scopes: parseTokenScopes(bounds === null ? row.scopes : (bounded?.scopes ?? [])),
+            scopes: bounds === null ? parseTokenScopes(row.scopes) : (bounded?.scopes ?? []),
             refused: bounds !== null && bounded === null,
           }
         }),

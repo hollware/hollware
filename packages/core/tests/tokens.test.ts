@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
+import { boundedGrant } from '../src/roles.ts'
 import {
   generatePersonalToken,
   generatePreviewTicket,
@@ -140,5 +141,39 @@ describe('the stored bounds of a token', () => {
 
   it('refuses any bounds on a read token', () => {
     expect(parseTokenBounds('{"paths":["guides"],"scopes":["content:read"]}', 'read')).toBe(null)
+  })
+})
+
+describe('boundedGrant', () => {
+  const bounds = { collections: ['blog'], paths: null, changeset: null }
+  const stored = (scopes: string) => `{"collections":["blog"],"scopes":${scopes}}`
+
+  it('grants the bounded scopes its bounds store, with those they imply, that the role allows', () => {
+    expect(boundedGrant(stored('["content:read","content:write"]'), 'personal', 'author')).toEqual({
+      bounds,
+      scopes: ['content:read', 'content:write', 'entries:write', 'changesets:write'],
+    })
+    expect(
+      boundedGrant(stored('["content:read","content:write"]'), 'personal', 'reviewer'),
+    ).toEqual({ bounds, scopes: ['content:read'] })
+  })
+
+  it('grants none of a hand-edited row of scopes a bounded token never holds, nor a string that is no scope', () => {
+    expect(boundedGrant(stored('["content:publish","schema:admin"]'), 'personal', 'owner')).toBe(
+      null,
+    )
+    expect(
+      boundedGrant(
+        stored('["publish everything","constructor",7,"entries:write"]'),
+        'personal',
+        'owner',
+      ),
+    ).toEqual({ bounds, scopes: ['entries:write'] })
+  })
+
+  it('refuses a member of no known role, and bounds that parseTokenBounds refuses', () => {
+    expect(boundedGrant(stored('["content:read"]'), 'personal', 'guest')).toBe(null)
+    expect(boundedGrant(stored('["content:read"]'), 'read', 'owner')).toBe(null)
+    expect(boundedGrant('{"scopes":["content:read"]}', 'personal', 'owner')).toBe(null)
   })
 })

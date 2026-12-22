@@ -12,7 +12,7 @@ import {
   type ResolvedSite,
 } from '@hollware/core'
 import type { ChangesetDefinition, HeldDefinition } from '../ports.ts'
-import { applied, isStale } from './promotion.ts'
+import { applied, isRecord, isStale } from './promotion.ts'
 import type { OperationContext } from './types.ts'
 
 export interface Problem {
@@ -40,10 +40,6 @@ export function isGovernedPath(path: readonly string[]): boolean {
 
 export function staleGoverned(held: HeldDefinition): boolean {
   return held.changes.some((change) => isGovernedPath(change.path) && isStale(held, change))
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 export function governedProblems(key: string, definition: unknown): Problem[] {

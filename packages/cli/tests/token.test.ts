@@ -575,7 +575,7 @@ describe('hollware token create', () => {
 })
 
 const LIST_SQL =
-  "SELECT tokens.id AS id, tokens.kind AS kind, tokens.label AS label, tokens.scopes AS scopes, tokens.expires_at AS expires_at, tokens.revoked_at AS revoked_at, tokens.last_used_at AS last_used_at, tokens.created_at AS created_at, tokens.bounds AS bounds, users.name AS user_name, users.kind AS user_kind FROM tokens JOIN users ON users.id = tokens.user_id WHERE tokens.site_id = 'blog' ORDER BY tokens.created_at, tokens.id;"
+  "SELECT tokens.id AS id, tokens.kind AS kind, tokens.label AS label, tokens.scopes AS scopes, tokens.expires_at AS expires_at, tokens.revoked_at AS revoked_at, tokens.last_used_at AS last_used_at, tokens.created_at AS created_at, tokens.bounds AS bounds, users.name AS user_name, users.kind AS user_kind, members.role AS role FROM tokens JOIN users ON users.id = tokens.user_id LEFT JOIN members ON members.user_id = tokens.user_id AND members.site_id = tokens.site_id WHERE tokens.site_id = 'blog' ORDER BY tokens.created_at, tokens.id;"
 
 describe('hollware token list', () => {
   it('shows the tokens of the site as a table, whose each is, and never a hash', async () => {
@@ -604,6 +604,7 @@ describe('hollware token list', () => {
           created_at: '2026-09-01T00:00:00.000Z',
           bounds:
             '{"collections":["guides"],"paths":["handbook","docs/setup"],"changeset":null,"scopes":["content:read"]}',
+          role: 'author',
           user_name: 'gateway',
           user_kind: 'agent',
           hash: 'e'.repeat(64),
@@ -716,6 +717,7 @@ describe('hollware token list', () => {
       last_used_at: null,
       user_name: 'Sergio',
       user_kind: 'person',
+      role: 'owner',
     }
     const wrangler = fakeWrangler(
       d1([{ id: 'blog' }], [{ bounded: 1 }]),
@@ -743,10 +745,46 @@ describe('hollware token list', () => {
 
     expect(lines.map((line) => [column('STATUS', line), column('SCOPES', line)])).toEqual([
       ['refused', ''],
-      ['active', 'content:write'],
+      ['active', 'content:write entries:write changesets:write'],
       ['refused', ''],
     ])
   })
+
+  it.each([
+    ['owner', '["content:publish","schema:admin"]', 'refused', ''],
+    ['owner', '["publish everything","entries:write"]', 'active', 'entries:write'],
+    ['reviewer', '["content:read","content:write"]', 'active', 'content:read'],
+    [null, '["content:read"]', 'refused', ''],
+  ])(
+    'shows of a bounded token of a member who is %s, whose bounds hold %s, only what the Worker grants',
+    async (role, scopes, status, granted) => {
+      const wrangler = fakeWrangler(
+        d1([{ id: 'blog' }], [{ bounded: 1 }]),
+        d1([
+          {
+            id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+            kind: 'personal',
+            label: 'ci',
+            scopes: '[]',
+            expires_at: null,
+            revoked_at: null,
+            last_used_at: null,
+            user_name: 'Sergio',
+            user_kind: 'person',
+            role,
+            bounds: `{"collections":["blog"],"scopes":${scopes}}`,
+          },
+        ]),
+      )
+      const project = setup(wrangler)
+
+      const { out } = await project.run(['token', 'list'])
+      const [header = '', line = ''] = out[0]?.split('\n') ?? []
+      const column = (name: string) => line.slice(header.indexOf(name)).split(/\s{2,}/)[0]
+
+      expect([column('STATUS'), column('SCOPES')]).toEqual([status, granted])
+    },
+  )
 
   it.each([
     [[], 'hollware migrate --remote'],
@@ -847,6 +885,7 @@ describe('hollware token list', () => {
           revoked_at: null,
           last_used_at: null,
           bounds: '{"paths":["evil\\u001B[1m"],"scopes":["content:read\\u001B[31m"]}',
+          role: 'owner',
         },
       ]),
     )
@@ -856,7 +895,7 @@ describe('hollware token list', () => {
 
     expect(out[0]).not.toContain('\u001B')
     expect(out[0]?.split('\n')[1]).toBe(
-      'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  evil?[2Jlabel  owner  active  never    never      content:read?[31m  paths evil?[1m',
+      'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  evil?[2Jlabel  owner  refused  never    never              paths evil?[1m',
     )
   })
 

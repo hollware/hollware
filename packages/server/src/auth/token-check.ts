@@ -20,10 +20,10 @@ export interface TokenCheckOptions {
   readonly contentOf: (site: string) => D1Like
 }
 
-export function parseTokenScopes(json: string | readonly unknown[]): Scope[] {
+export function parseTokenScopes(json: string): Scope[] {
   let parsed: unknown
   try {
-    parsed = typeof json === 'string' ? JSON.parse(json) : json
+    parsed = JSON.parse(json)
   } catch {
     return []
   }

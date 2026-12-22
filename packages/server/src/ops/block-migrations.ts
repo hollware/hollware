@@ -13,6 +13,7 @@ import { generationOf } from './generation.ts'
 import { collectionOfEntry } from './collections.ts'
 import { judge, revisionOf, translationGroupOf } from './draft.ts'
 import { formatFor } from './markdown-for.ts'
+import { isRecord } from './promotion.ts'
 import { heldAt } from './recipes.ts'
 import { sectionsFor } from './sections.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
@@ -23,10 +24,6 @@ type Conflict = {
   entry: string
   reason: Reason
   problems?: { path: string; message: string; fix: string }[]
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function decoded(props: Record<string, unknown>): Record<string, unknown> {

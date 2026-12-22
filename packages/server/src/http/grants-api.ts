@@ -11,7 +11,7 @@ import {
   type Scope,
 } from '@hollware/core'
 import type { Principal } from '../auth/types.ts'
-import { isRole, ROLE_SCOPES } from '../auth/roles.ts'
+import { effectiveScopes } from '../auth/roles.ts'
 import { generationOf } from '../ops/generation.ts'
 import { grantSummary } from '../ops/grants.ts'
 import { reviewDigest, staleAtIssue } from '../ops/review-target.ts'
@@ -136,13 +136,9 @@ export async function issueGrant(
     )
   }
   const ceiling = withImplied(AGENT_SCOPE_CEILING)
-  const role = isRole(agent.role) ? ROLE_SCOPES[agent.role] : []
-  const scopes = withImplied(asked.filter(isScope)).filter(
+  const scopes = effectiveScopes(agent.role, asked.filter(isScope)).filter(
     (scope) =>
-      GRANT_SCOPES.includes(scope) &&
-      person.scopes.includes(scope) &&
-      role.includes(scope) &&
-      ceiling.includes(scope),
+      GRANT_SCOPES.includes(scope) && person.scopes.includes(scope) && ceiling.includes(scope),
   )
   if (!scopes.some((scope) => WRITES.includes(scope))) {
     return refused(
@@ -316,10 +312,9 @@ export async function issueReviewGrant(
     const stale = staleAtIssue(changesetId)
     return refused(stale.code, stale.message, stale.fix, 409)
   }
-  const role = isRole(agent.role) ? ROLE_SCOPES[agent.role] : []
   const ceiling = withImplied(AGENT_SCOPE_CEILING)
-  const scopes = CHANGESET_REVIEW_SCOPES.filter(
-    (scope) => person.scopes.includes(scope) && role.includes(scope) && ceiling.includes(scope),
+  const scopes = effectiveScopes(agent.role, CHANGESET_REVIEW_SCOPES).filter(
+    (scope) => person.scopes.includes(scope) && ceiling.includes(scope),
   )
   if (!scopes.includes('review:comment')) {
     return refused(

@@ -101,7 +101,7 @@ function recordOf(row: GrantRow, limits: GrantLimits): GrantRecord {
 function scopesOf(row: GrantRow) {
   const held = effectiveScopes(row.role, parseTokenScopes(row.scopes))
   if (row.kind === 'event') return held
-  const issuer = row.issuer_role !== null && isRole(row.issuer_role) ? row.issuer_role : null
+  const issuer = isRole(row.issuer_role) ? row.issuer_role : null
   if (issuer === null) return []
   const ceiling = withImplied(AGENT_SCOPE_CEILING)
   const allowed = row.kind === 'changeset_review' ? CHANGESET_REVIEW_SCOPES : GRANT_SCOPES

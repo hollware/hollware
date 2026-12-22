@@ -3,8 +3,7 @@ import {
   isAgentGrant,
   isPersonalToken,
   isReadToken,
-  parseTokenBounds,
-  type Scope,
+  boundedGrant,
 } from '@hollware/core'
 import { checkAgentGrant } from './grant.ts'
 import { effectiveScopes } from './roles.ts'
@@ -35,13 +34,6 @@ interface TokenRow {
   readonly bounds: string | null
   readonly role: string
 }
-
-const BOUNDED_SCOPES: readonly Scope[] = [
-  'content:read',
-  'content:write',
-  'entries:write',
-  'changesets:write',
-]
 
 function anHourBefore(now: Date): string {
   return new Date(now.getTime() - TOUCH_INTERVAL_MS).toISOString()
@@ -84,12 +76,12 @@ export async function checkPersonalToken(
   }
   if (row.revoked_at !== null) return { ok: false, reason: 'revoked' }
   if (hasExpired(row.expires_at, options.now)) return { ok: false, reason: 'expired' }
-  const bounded = row.bounds === null ? null : parseTokenBounds(row.bounds, kind)
+  const bounded = row.bounds === null ? null : boundedGrant(row.bounds, kind, row.role)
   if (row.bounds !== null && bounded === null) {
     return { ok: false, reason: 'revoked' }
   }
   const recent = row.last_used_at !== null && row.last_used_at >= anHourBefore(options.now)
-  const scopes = effectiveScopes(row.role, parseTokenScopes(bounded?.scopes ?? row.scopes))
+  const scopes = effectiveScopes(row.role, parseTokenScopes(row.scopes))
   const identity = { userId: row.user_id, tokenId: row.token_id, site: row.site_id }
   return {
     ok: true,
@@ -98,12 +90,7 @@ export async function checkPersonalToken(
         ? { kind: 'read', ...identity, scopes: scopes.filter((scope) => scope === 'content:read') }
         : bounded === null
           ? { kind: 'token', ...identity, scopes }
-          : {
-              kind: 'token',
-              ...identity,
-              scopes: scopes.filter((scope) => BOUNDED_SCOPES.includes(scope)),
-              bounds: bounded.bounds,
-            },
+          : { kind: 'token', ...identity, ...bounded },
     touch: recent ? null : recordTokenUse(db, { id: row.token_id, site: row.site_id }, options.now),
   }
 }

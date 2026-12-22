@@ -1,7 +1,8 @@
 import {
   AGENT_SCOPE_CEILING,
+  BOUNDED_SCOPES,
+  boundedGrant,
   hashPersonalToken,
-  parseTokenBounds,
   PERSONAL_TOKEN_TTL_DAYS,
   type Scope,
 } from '@hollware/core'
@@ -109,13 +110,6 @@ export const TOKEN_REVOKE_USAGE = [
 ].join('\n')
 
 export const DEFAULT_SCOPES: readonly Scope[] = ['content:read', 'content:write']
-
-const BOUNDED_SCOPES: readonly Scope[] = [
-  'content:read',
-  'content:write',
-  'entries:write',
-  'changesets:write',
-]
 
 export async function token(argv: readonly string[], io: Io): Promise<number> {
   const [subcommand, ...rest] = argv
@@ -365,7 +359,7 @@ async function listTokenRows(argv: readonly string[], io: Io): Promise<number> {
         statusOf(row, now),
         text(row.expires_at, 'never'),
         text(row.last_used_at, 'never'),
-        scopesOf(typeof row.bounds === 'string' ? boundScopes(row) : row.scopes),
+        typeof row.bounds === 'string' ? boundScopes(row).join(' ') : scopesOf(row.scopes),
         ...(anyBounds ? [storedBounds(row.bounds)] : []),
       ]),
     ),
@@ -449,7 +443,7 @@ function text(value: unknown, otherwise = ''): string {
 
 function statusOf(row: Row, now: Date): 'revoked' | 'refused' | 'expired' | 'active' {
   if (typeof row.revoked_at === 'string') return 'revoked'
-  if (typeof row.bounds === 'string' && boundScopes(row) === undefined) return 'refused'
+  if (typeof row.bounds === 'string' && boundScopes(row).length === 0) return 'refused'
   if (typeof row.expires_at === 'string' && Date.parse(row.expires_at) <= now.getTime()) {
     return 'expired'
   }
@@ -470,10 +464,12 @@ function scopesOf(value: unknown): string {
   return printable(value)
 }
 
-function boundScopes(row: Row): string | undefined {
+function boundScopes(row: Row): Scope[] {
   const bounded =
-    typeof row.bounds === 'string' ? parseTokenBounds(row.bounds, String(row.kind)) : null
-  return bounded === null ? undefined : JSON.stringify(bounded.scopes)
+    typeof row.bounds === 'string'
+      ? boundedGrant(row.bounds, String(row.kind), String(row.role))
+      : null
+  return bounded?.scopes ?? []
 }
 
 function boundsOf(bounds: {

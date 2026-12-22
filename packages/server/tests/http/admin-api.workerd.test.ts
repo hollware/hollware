@@ -200,6 +200,38 @@ describe("the admin's own routes", () => {
     })
   })
 
+  it('list a bounded token by what the Worker grants it: the bounded scopes of its bounds that its role allows, and as refused when that is none', async () => {
+    const worker = boot()
+    const owner = await adminPerson(worker, 'owner')
+    const reviewer = await adminPerson(worker, 'reviewer')
+    const seed = async (userId: string, scopes: string) => {
+      const seeded = await seedToken(env.DB, SITE_KEY, {
+        userId,
+        bounds: '{"collections":["blog"]}',
+      })
+      await env.DB.prepare(
+        `UPDATE tokens SET bounds = '{"collections":["blog"],"scopes":' || ?2 || '}' WHERE id = ?1`,
+      )
+        .bind(seeded.tokenId, scopes)
+        .run()
+      return seeded.tokenId
+    }
+    const handEdited = await seed(owner.userId, '["content:publish","schema:admin"]')
+    const noScope = await seed(owner.userId, '["publish everything","entries:write"]')
+    const byRole = await seed(reviewer.userId, '["content:read","content:write"]')
+
+    const listed = await (
+      await call(worker, owner.access, '/v1/admin/tokens')
+    ).json<{ tokens: Record<string, unknown>[] }>()
+    const of = (id: string) => listed.tokens.find((token) => token['id'] === id)
+
+    expect([of(handEdited), of(noScope), of(byRole)]).toMatchObject([
+      { scopes: [], refused: true },
+      { scopes: ['entries:write'], refused: false },
+      { scopes: ['content:read'], refused: false },
+    ])
+  })
+
   it('list as refused a read token with bounds, and a bounded token by the scopes of its bounds', async () => {
     const worker = boot()
     const owner = await adminPerson(worker, 'owner')
@@ -222,7 +254,7 @@ describe("the admin's own routes", () => {
 
     expect(of(read.tokenId)).toMatchObject({ scopes: [], refused: true })
     expect(of(bounded.tokenId)).toMatchObject({
-      scopes: ['content:read', 'content:write'],
+      scopes: ['content:read', 'content:write', 'entries:write', 'changesets:write'],
       refused: false,
     })
     expect(of(plain.tokenId)).toMatchObject({ refused: false })
