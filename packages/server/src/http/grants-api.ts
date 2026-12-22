@@ -1,3 +1,4 @@
+import { json, refused } from './json.ts'
 import {
   AGENT_SCOPE_CEILING,
   CHANGESET_REVIEW_SCOPES,
@@ -11,7 +12,7 @@ import {
   type Scope,
 } from '@hollware/core'
 import type { Principal } from '../auth/types.ts'
-import { isRole, ROLE_SCOPES } from '../auth/roles.ts'
+import { effectiveScopes } from '../auth/roles.ts'
 import { generationOf } from '../ops/generation.ts'
 import { grantSummary } from '../ops/grants.ts'
 import { reviewDigest, staleAtIssue } from '../ops/review-target.ts'
@@ -37,14 +38,6 @@ export interface GrantsDeps {
   readonly db: D1Database
   readonly store: ContentStore
   readonly now: Date
-}
-
-function json(body: unknown, status = 200): Response {
-  return Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
-}
-
-function refused(code: string, message: string, fix: string, status: number): Response {
-  return json({ code, message, fix }, status)
 }
 
 function invalid(message: string, fix: string): Response {
@@ -128,9 +121,7 @@ export async function issueGrant(
   if (
     !Array.isArray(asked) ||
     asked.length === 0 ||
-    !asked.every(
-      (scope) => typeof scope === 'string' && isScope(scope) && GRANT_SCOPES.includes(scope),
-    )
+    !asked.every((scope) => isScope(scope) && GRANT_SCOPES.includes(scope))
   ) {
     return invalid(
       `A grant holds scopes among ${GRANT_SCOPES.join(', ')}.`,
@@ -138,13 +129,9 @@ export async function issueGrant(
     )
   }
   const ceiling = withImplied(AGENT_SCOPE_CEILING)
-  const role = isRole(agent.role) ? ROLE_SCOPES[agent.role] : []
-  const scopes = withImplied(asked.filter(isScope)).filter(
+  const scopes = effectiveScopes(agent.role, asked.filter(isScope)).filter(
     (scope) =>
-      GRANT_SCOPES.includes(scope) &&
-      person.scopes.includes(scope) &&
-      role.includes(scope) &&
-      ceiling.includes(scope),
+      GRANT_SCOPES.includes(scope) && person.scopes.includes(scope) && ceiling.includes(scope),
   )
   if (!scopes.some((scope) => WRITES.includes(scope))) {
     return refused(
@@ -318,10 +305,9 @@ export async function issueReviewGrant(
     const stale = staleAtIssue(changesetId)
     return refused(stale.code, stale.message, stale.fix, 409)
   }
-  const role = isRole(agent.role) ? ROLE_SCOPES[agent.role] : []
   const ceiling = withImplied(AGENT_SCOPE_CEILING)
-  const scopes = CHANGESET_REVIEW_SCOPES.filter(
-    (scope) => person.scopes.includes(scope) && role.includes(scope) && ceiling.includes(scope),
+  const scopes = effectiveScopes(agent.role, CHANGESET_REVIEW_SCOPES).filter(
+    (scope) => person.scopes.includes(scope) && ceiling.includes(scope),
   )
   if (!scopes.includes('review:comment')) {
     return refused(

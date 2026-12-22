@@ -1,5 +1,12 @@
-import { BUILT_IN_CONTRACT_IDS, CATALOG, HollwareError, OPERATION_NAMES } from '@hollware/core'
+import {
+  BUILT_IN_CONTRACT_IDS,
+  CATALOG,
+  HollwareError,
+  OPERATION_NAMES,
+  OPERATIONS,
+} from '@hollware/core'
 import { describe, expect, it } from 'vite-plus/test'
+import * as z from 'zod'
 
 import { BOUNDED_OPERATIONS } from '../src/boundary.ts'
 import { admit, ENTRY_CONTRACTS, pathIn, scrub } from '../src/bounded.ts'
@@ -131,6 +138,101 @@ const SELF = [
   'unknown-component',
   'unsafe-url',
 ]
+
+const CLEARED = [
+  'alternates.[].path',
+  'alternates.[].url',
+  'ancestors.[].path',
+  'conflicts.[].entry.path',
+  'entries.[].path',
+  'entry.path',
+  'items.[].entry.path',
+  'ported.[].path',
+  'redirect.fromPath',
+  'redirect.toPath',
+  'references.*.[].path',
+  'referrers.[].entry.path',
+  'related.[].path',
+  'results.[].entry.path',
+  'results.[].passage.url',
+  'site.url',
+  'unchanged.[].path',
+]
+
+const SLUGS = 'the slugs of the entry and its ancestors, which the bounds name, not its route'
+const POINTER = 'a JSON Pointer into the frontmatter and body of the entry'
+const MOVED = 'the slugs a dependency names its entry by now, judged against the bounds'
+
+const KEPT: Readonly<Record<string, string>> = {
+  'blocks.[].path': 'the indexes of a block in the document of the entry',
+  'conflicts.[].conflicts.[].path': MOVED,
+  'conflicts.[].entry.slugPath': SLUGS,
+  'conflicts.[].path': MOVED,
+  'entries.[].slugPath': SLUGS,
+  'entry.lastPublication.acknowledged.[].path': POINTER,
+  'entry.lastPublication.verdict.errors.[].path': POINTER,
+  'entry.lastPublication.verdict.warnings.[].path': POINTER,
+  'entry.slugPath': SLUGS,
+  'entry.verdict.errors.[].path': POINTER,
+  'entry.verdict.warnings.[].path': POINTER,
+  'items.[].conflicts.[].path': MOVED,
+  'items.[].entry.slugPath': SLUGS,
+  'items.[].port.conflicts.[].path': MOVED,
+  'items.[].verdict.errors.[].path': POINTER,
+  'items.[].verdict.warnings.[].path': POINTER,
+  'layout.nodes.[].href': 'the url a recipe or a field of the content sets on a link, as written',
+  'ported.[].slugPath': SLUGS,
+  'references.*.[].slugPath': SLUGS,
+  'referrers.[].entry.slugPath': SLUGS,
+  'referrers.[].verdict.errors.[].path': POINTER,
+  'referrers.[].verdict.warnings.[].path': POINTER,
+  'related.[].slugPath': SLUGS,
+  'results.[].entry.slugPath': SLUGS,
+  'site.collections.[].contentVersions.urlStrategy': 'how a version of the content names its urls',
+  'unchanged.[].slugPath': SLUGS,
+  'verdict.errors.[].path': POINTER,
+  'verdict.warnings.[].path': POINTER,
+}
+
+function routed(root: unknown): string[] {
+  const found: string[] = []
+  const defs = Object(Object(root).$defs)
+  const walk = (given: unknown, at: string[]): void => {
+    const ref: unknown = Object(given).$ref
+    const one = Object(typeof ref === 'string' ? defs[ref.split('/').at(-1) ?? ''] : given)
+    for (const [key, next] of Object.entries<unknown>(Object(one.properties))) {
+      if (/path|url|href/i.test(key)) found.push([...at, key].join('.'))
+      walk(next, [...at, key])
+    }
+    if (typeof one.items === 'object') walk(one.items, [...at, '[]'])
+    if (typeof one.additionalProperties === 'object') walk(one.additionalProperties, [...at, '*'])
+    for (const next of [...(one.anyOf ?? []), ...(one.oneOf ?? []), ...(one.allOf ?? [])]) {
+      walk(next, at)
+    }
+  }
+  walk(root, [])
+  return found
+}
+
+const placed = (position: string, leaf: unknown, base: object = {}): object => {
+  const put = (at: unknown, [key = '', ...rest]: string[]): unknown =>
+    key === '[]'
+      ? [put({}, rest)]
+      : {
+          ...Object(at),
+          [key === '*' ? 'any' : key]:
+            rest.length === 0 ? leaf : put(Reflect.get(Object(at), key), rest),
+        }
+  return Object(put(base, position.split('.')))
+}
+
+const reached = (answer: unknown, position: string): unknown =>
+  position
+    .split('.')
+    .reduce<unknown>(
+      (at, key) => Reflect.get(Object(at), key === '[]' ? 0 : key === '*' ? 'any' : key),
+      answer,
+    )
 
 const BOUNDS = { collections: ['guides'], paths: ['handbook'], changeset: null }
 
@@ -342,6 +444,118 @@ describe('the answers a bounded token reads', () => {
     await expect(failing(`No ${away}.`)).rejects.toThrow(
       'This token reaches only entries of guides under handbook, by the operations made for it.',
     )
+  })
+
+  it('clear every route an allowed operation answers, and keep each other field named like one for its reason', async () => {
+    const positions = OPERATIONS.filter(({ name }) => BOUNDED_OPERATIONS.has(name)).flatMap(
+      (spec) => routed(z.toJSONSchema(spec.output, { io: 'output', unrepresentable: 'any' })),
+    )
+    const route = '/guides/handbook/a/'
+    const read = async (position: string) => {
+      const name = position === 'site.url' ? 'describe_site' : 'validate'
+      const base = name === 'describe_site' ? { site: { collections: [] } } : {}
+      const answer = await admit(name, {}, context, BOUNDS, async () =>
+        placed(position, route, base),
+      )
+      return reached(answer, position) ?? null
+    }
+
+    expect([...new Set(positions)].toSorted()).toEqual(
+      [...CLEARED, ...Object.keys(KEPT)].toSorted(),
+    )
+    expect(await Promise.all(CLEARED.map(read))).toEqual(CLEARED.map(() => null))
+    expect(await Promise.all(Object.keys(KEPT).map(read))).toEqual(
+      Object.keys(KEPT).map(() => route),
+    )
+  })
+
+  it('answer no public path or URL of an entry in what search, list_entries and get_entry read', async () => {
+    const routed = { ...entry('guides', 'handbook/a'), path: '/guides/handbook/a/' }
+    const hidden = { ...entry('guides', 'handbook/a'), path: null }
+    const read = (name: string, answer: object) =>
+      admit(name, { collection: 'guides' }, context, BOUNDS, async () => structuredClone(answer))
+
+    const found = await read('search', {
+      outcome: 'ok',
+      results: [
+        {
+          entry: routed,
+          passage: { heading: 'A', text: 'Plan.', url: 'https://example.com/guides/handbook/a/' },
+        },
+      ],
+    })
+    const listed = await read('list_entries', { outcome: 'ok', entries: [routed] })
+    const got = await read('get_entry', {
+      outcome: 'found',
+      entry: { ...routed, verdict: { ok: true, errors: [], warnings: [] }, lastPublication: null },
+      references: { see: [routed] },
+      blocks: [{ id: 'blk_a', path: [0, 1] }],
+    })
+
+    expect(found).toEqual({
+      outcome: 'ok',
+      results: [{ entry: hidden, passage: { heading: 'A', text: 'Plan.', url: null } }],
+    })
+    expect(listed).toEqual({ outcome: 'ok', entries: [hidden], nextCursor: null })
+    expect(got).toEqual({
+      outcome: 'found',
+      entry: { ...hidden, verdict: { ok: true, errors: [], warnings: [] }, lastPublication: null },
+      references: { see: [hidden] },
+      blocks: [{ id: 'blk_a', path: [0, 1] }],
+    })
+  })
+
+  it('keep a field named passage or path of the content as it is written', async () => {
+    const frontmatter = {
+      passage: { heading: 'Kept', url: 'https://example.com/kept/' },
+      path: '/kept/',
+      see: { ...entry('guides', 'handbook/b'), path: '/guides/handbook/b/' },
+    }
+    const routed = {
+      ...entry('guides', 'handbook/a'),
+      path: '/guides/handbook/a/',
+      frontmatter,
+    }
+    const hidden = { ...routed, path: null }
+    const read = (name: string, answer: object) =>
+      admit(name, { collection: 'guides' }, context, BOUNDS, async () => structuredClone(answer))
+
+    const found = await read('search', {
+      outcome: 'ok',
+      results: [{ entry: routed, passage: { heading: 'A', text: 'Plan.', url: null } }],
+    })
+    const got = await read('get_entry', {
+      outcome: 'found',
+      entry: { ...routed, verdict: { ok: true, errors: [], warnings: [] }, lastPublication: null },
+      document: { passage: { url: 'https://example.com/doc/' }, path: '/doc/' },
+    })
+
+    expect(found).toEqual({
+      outcome: 'ok',
+      results: [{ entry: hidden, passage: { heading: 'A', text: 'Plan.', url: null } }],
+    })
+    expect(got).toEqual({
+      outcome: 'found',
+      entry: { ...hidden, verdict: { ok: true, errors: [], warnings: [] }, lastPublication: null },
+      document: { passage: { url: 'https://example.com/doc/' }, path: '/doc/' },
+    })
+  })
+
+  it('read a search answer without results, a result without an entry, or a null element', async () => {
+    const read = (answer: object) =>
+      admit('search', { query: 'plan' }, context, BOUNDS, async () => structuredClone(answer))
+
+    expect(await read({ outcome: 'ok' })).toEqual({ outcome: 'ok' })
+    expect(
+      await read({ outcome: 'ok', results: [{ entry: null, passage: { url: '/a/' } }] }),
+    ).toEqual({ outcome: 'ok', results: [{ entry: null, passage: { url: null } }] })
+    expect(await read({ outcome: 'ok', results: [null, { entry: null, passage: null }] })).toEqual({
+      outcome: 'ok',
+      results: [null, { entry: null, passage: null }],
+    })
+    expect(
+      await read({ outcome: 'ok', items: [null], conflicts: [null], referrers: [null] }),
+    ).toEqual({ outcome: 'ok', items: [null], conflicts: [null], referrers: [null] })
   })
 
   it('hand list_entries only the cursors they sealed and seal every cursor they answer', async () => {

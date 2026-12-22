@@ -1,8 +1,18 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+
 import { describe, expect, it } from 'vite-plus/test'
 
 import { d1, d1Failed, fakeWrangler, type FakeWrangler } from './support/fake-wrangler.ts'
 import { run } from './support/io.ts'
 import { tempDirs, WRANGLER_JSONC } from './support/project.ts'
+import {
+  operationsServed,
+  PINNED_FROM,
+  routesServed,
+  scopesOfToken,
+} from './support/server-2.4.1.ts'
 
 const temp = tempDirs()
 
@@ -21,6 +31,27 @@ function setup(
 ) {
   const cwd = temp.make(files)
   return { cwd, run: (argv: string[]) => run(argv, { cwd, wrangler: wrangler.run }) }
+}
+
+const MIGRATIONS = join(import.meta.dirname, '..', '..', 'server', 'migrations')
+
+function migrated(): DatabaseSync {
+  const db = new DatabaseSync(':memory:')
+  for (const file of readdirSync(MIGRATIONS)
+    .filter((name) => name.endsWith('.sql'))
+    .sort()) {
+    for (const statement of readFileSync(join(MIGRATIONS, file), 'utf8').split(
+      '--> statement-breakpoint',
+    )) {
+      if (statement.trim() !== '') db.exec(statement)
+    }
+  }
+  db.exec(
+    `INSERT INTO sites (id, created_at, updated_at) VALUES ('blog', '${NOW}', '${NOW}');
+     INSERT INTO users (id, name, role, created_at, updated_at) VALUES ('${OWNER_ID}', 'Owner', 'owner', '${NOW}', '${NOW}');
+     INSERT INTO members (id, site_id, user_id, role, created_at, updated_at) VALUES ('mbr_01JAB3XQ8ZK4M6N2P5R7S9T0VW', 'blog', '${OWNER_ID}', 'owner', '${NOW}', '${NOW}');`,
+  )
+  return db
 }
 
 function createAnswers() {
@@ -103,7 +134,7 @@ describe('hollware token create', () => {
     expect([code, err]).toEqual([0, []])
     expect(wrangler.calls.map((call) => call.args[6])).toEqual([
       CONTEXT_QUERY,
-      `SELECT users.id AS id, users.name AS name FROM members JOIN users ON users.id = members.user_id WHERE members.site_id = 'blog' AND members.user_id = '${agent}' AND users.kind = 'agent';`,
+      `SELECT users.id AS id, users.name AS name, members.role AS role FROM members JOIN users ON users.id = members.user_id WHERE members.site_id = 'blog' AND members.user_id = '${agent}' AND users.kind = 'agent';`,
       insertSql(
         "'executor'",
         '["content:read","content:write"]',
@@ -130,6 +161,47 @@ describe('hollware token create', () => {
       'hollware token create: --member and --read cannot be used together: an agent gets a personal token. Run "hollware token create --help" for the options.',
     ])
   })
+
+  it.each([
+    [
+      'reviewer',
+      ['--scopes', 'content:write'],
+      'the role of the agent usr_01JAB3XQ8ZK4M6N2P5R7S9T0VX in the site "blog", reviewer, allows none of content:write: Hollware would refuse the token. Ask for --scopes content:read, which that role allows, or make it for an agent member that is an author.',
+    ],
+    [
+      'guest',
+      [],
+      'the role of the agent usr_01JAB3XQ8ZK4M6N2P5R7S9T0VX in the site "blog", guest, allows none of content:read, content:write: Hollware would refuse the token. Make it for an agent member that is an author.',
+    ],
+  ])(
+    'refuses a bounded token for an agent member who is a %s, whose role allows none of its scopes, and writes nothing',
+    async (role, flags, message) => {
+      const agent = 'usr_01JAB3XQ8ZK4M6N2P5R7S9T0VX'
+      const wrangler = fakeWrangler(
+        d1([{ id: 'blog' }], [{ id: OWNER_ID }]),
+        d1([{ id: agent, name: 'reviewer', role }]),
+        d1([{ id: 'blog' }], [{ id: OWNER_ID }]),
+        d1([{ id: agent, name: 'reviewer', role }]),
+        d1([]),
+      )
+      const project = setup(wrangler)
+      const create = (more: string[]) =>
+        project.run(['token', 'create', '--label', 'x', '--member', agent, ...flags, ...more])
+
+      const bounded = await create(['--collections', 'blog'])
+      const unbounded = await create([])
+
+      expect([bounded.code, bounded.err]).toEqual([1, [`hollware token create: ${message}`]])
+      expect([unbounded.code, unbounded.err]).toEqual([0, []])
+      expect(wrangler.calls.map((call) => call.args[6]?.slice(0, 11))).toEqual([
+        CONTEXT_QUERY.slice(0, 11),
+        'SELECT user',
+        CONTEXT_QUERY.slice(0, 11),
+        'SELECT user',
+        'INSERT INTO',
+      ])
+    },
+  )
 
   it('refuses --member for a user that is no agent member of the site, and writes nothing', async () => {
     const person = 'usr_01JAB3XQ8ZK4M6N2P5R7S9T0VX'
@@ -168,6 +240,49 @@ describe('hollware token create', () => {
     expect(wrangler.calls).toEqual([])
   })
 
+  const underWorker241 = async (flags: readonly string[]) => {
+    const wrangler = fakeWrangler(...createAnswers())
+    const project = setup(wrangler)
+    const { code } = await project.run(['token', 'create', '--label', 'ci', ...flags])
+    const db = migrated()
+    db.exec(String(wrangler.calls[1]?.args[6]))
+    const scopes = scopesOfToken(db, HASH) ?? []
+    return {
+      code,
+      scopes,
+      operations: operationsServed(scopes),
+      routes: routesServed(scopes),
+    }
+  }
+
+  it.each([[['--collections', 'blog']], [['--paths', 'handbook', '--scopes', 'entries:write']]])(
+    `stores a token with the flags %j that a Worker of 2.4.1, which reads no bounds, grants no operation and no route but the protocol of MCP, which lists no tool, as pinned from ${PINNED_FROM}`,
+    async (flags) => {
+      expect(await underWorker241(flags)).toEqual({
+        code: 0,
+        scopes: [],
+        operations: [],
+        routes: ['ALL /mcp', 'ALL /mcp/editorial'],
+      })
+    },
+  )
+
+  it('stores a token without bounds that a Worker of 2.4.1 serves its operations and the routes of its scopes, never a backup or the admin', async () => {
+    const served = await underWorker241([])
+
+    expect(served.code).toBe(0)
+    expect(served.operations).toEqual(
+      expect.arrayContaining(['create_draft', 'get_entry', 'search', 'update_draft']),
+    )
+    expect(served.operations).not.toContain('create_site')
+    expect(served.routes).toHaveLength(19)
+    expect(served.routes).toEqual(
+      expect.arrayContaining(['POST /v1/ops/:name', 'GET /v1/site', 'PUT /v1/assets']),
+    )
+    expect(served.routes).not.toContain('GET /v1/backups/:date')
+    expect(served.routes).not.toContain('GET /v1/admin/me')
+  })
+
   it('makes a token bounded to collections, paths of slugs and a ChangeSet, and stores its bounds', async () => {
     const wrangler = fakeWrangler(...createAnswers())
     const project = setup(wrangler)
@@ -190,7 +305,7 @@ describe('hollware token create', () => {
     const check = `Hollware checks the ChangeSet ${changeset} when the token is first used: unless the site "blog" holds it open, every call is refused. Check it with "hollware changeset get ${changeset} --url <hollware url> --token-file <file>", or get_changeset over MCP.`
     expect([code, err]).toEqual([0, [check]])
     expect(wrangler.calls[1]?.args[6]).toBe(
-      `INSERT INTO tokens (id, site_id, user_id, label, hash, scopes, expires_at, created_at, updated_at, bounds) VALUES ('${TOKEN_ID}', 'blog', '${OWNER_ID}', 'ci', '${HASH}', '["content:read","content:write"]', '${IN_90_DAYS}', '${NOW}', '${NOW}', '{"collections":["guides","blog"],"paths":["handbook","docs/setup"],"changeset":"${changeset}"}');`,
+      `INSERT INTO tokens (id, site_id, user_id, label, hash, scopes, expires_at, created_at, updated_at, bounds) VALUES ('${TOKEN_ID}', 'blog', '${OWNER_ID}', 'ci', '${HASH}', '[]', '${IN_90_DAYS}', '${NOW}', '${NOW}', '{"collections":["guides","blog"],"paths":["handbook","docs/setup"],"changeset":"${changeset}","scopes":["content:read","content:write"]}');`,
     )
     expect(JSON.parse(out[0] ?? '')).toMatchObject({
       bounds: { collections: ['guides', 'blog'], paths: ['handbook', 'docs/setup'], changeset },
@@ -501,7 +616,7 @@ describe('hollware token create', () => {
 })
 
 const LIST_SQL =
-  "SELECT tokens.id AS id, tokens.label AS label, tokens.scopes AS scopes, tokens.expires_at AS expires_at, tokens.revoked_at AS revoked_at, tokens.last_used_at AS last_used_at, tokens.created_at AS created_at, tokens.bounds AS bounds, users.name AS user_name, users.kind AS user_kind FROM tokens JOIN users ON users.id = tokens.user_id WHERE tokens.site_id = 'blog' ORDER BY tokens.created_at, tokens.id;"
+  "SELECT tokens.id AS id, tokens.kind AS kind, tokens.label AS label, tokens.scopes AS scopes, tokens.expires_at AS expires_at, tokens.revoked_at AS revoked_at, tokens.last_used_at AS last_used_at, tokens.created_at AS created_at, tokens.bounds AS bounds, users.name AS user_name, users.kind AS user_kind, members.role AS role FROM tokens JOIN users ON users.id = tokens.user_id LEFT JOIN members ON members.user_id = tokens.user_id AND members.site_id = tokens.site_id WHERE tokens.site_id = 'blog' ORDER BY tokens.created_at, tokens.id;"
 
 describe('hollware token list', () => {
   it('shows the tokens of the site as a table, whose each is, and never a hash', async () => {
@@ -518,17 +633,20 @@ describe('hollware token list', () => {
           created_at: '2026-10-12T10:00:00.000Z',
           user_name: 'Sergio',
           user_kind: 'person',
+          role: 'owner',
           hash: 'f'.repeat(64),
         },
         {
           id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
           label: 'ci',
-          scopes: '["content:read"]',
+          scopes: '[]',
           expires_at: '2026-10-01T00:00:00.000Z',
           revoked_at: null,
           last_used_at: null,
           created_at: '2026-09-01T00:00:00.000Z',
-          bounds: '{"collections":["guides"],"paths":["handbook","docs/setup"],"changeset":null}',
+          bounds:
+            '{"collections":["guides"],"paths":["handbook","docs/setup"],"changeset":null,"scopes":["content:read"]}',
+          role: 'author',
           user_name: 'gateway',
           user_kind: 'agent',
           hash: 'e'.repeat(64),
@@ -541,7 +659,19 @@ describe('hollware token list', () => {
           revoked_at: '2026-10-11T08:00:00.000Z',
           last_used_at: null,
           created_at: '2026-08-01T00:00:00.000Z',
+          role: 'editor',
           hash: 'd'.repeat(64),
+        },
+        {
+          id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VZ',
+          label: 'before 2.5.1',
+          scopes: '["content:read","content:write"]',
+          expires_at: null,
+          revoked_at: null,
+          last_used_at: null,
+          created_at: '2026-08-02T00:00:00.000Z',
+          bounds: '{"collections":["blog"],"paths":null,"changeset":null}',
+          hash: 'c'.repeat(64),
         },
       ]),
     )
@@ -566,10 +696,11 @@ describe('hollware token list', () => {
     expect(wrangler.calls[1]?.args[6]).not.toContain('hash')
     expect(out).toEqual([
       [
-        'ID                              LABEL          WHOSE          STATUS   EXPIRES                   LAST USED                 SCOPES                                                   BOUNDS',
-        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  hollware init  Sergio         active   2027-01-10T12:00:00.000Z  2026-10-12T11:00:00.000Z  content:read content:write content:publish schema:admin  none',
-        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VX  ci             agent gateway  expired  2026-10-01T00:00:00.000Z  never                     content:read                                             collections guides; paths handbook,docs/setup',
-        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VY  old laptop     owner          revoked  2027-01-10T12:00:00.000Z  never                     content:read content:write                               none',
+        'ID                              LABEL          WHOSE          STATUS            EXPIRES                   LAST USED                 SCOPES                                                   BOUNDS',
+        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  hollware init  Sergio         active            2027-01-10T12:00:00.000Z  2026-10-12T11:00:00.000Z  content:read content:write content:publish schema:admin  none',
+        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VX  ci             agent gateway  expired           2026-10-01T00:00:00.000Z  never                     content:read                                             collections guides; paths handbook,docs/setup',
+        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VY  old laptop     owner          revoked           2027-01-10T12:00:00.000Z  never                     content:read content:write                               none',
+        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VZ  before 2.5.1   owner          refused (bounds)  never                     never                                                                              collections blog',
       ].join('\n'),
     ])
     expect(out.join('\n')).not.toMatch(/[def]{64}/)
@@ -586,6 +717,7 @@ describe('hollware token list', () => {
           expires_at: NOW,
           revoked_at: null,
           last_used_at: null,
+          role: 'owner',
         },
         {
           id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
@@ -594,6 +726,7 @@ describe('hollware token list', () => {
           expires_at: '2026-10-12T12:00:00.001Z',
           revoked_at: null,
           last_used_at: null,
+          role: 'owner',
         },
       ]),
     )
@@ -607,6 +740,99 @@ describe('hollware token list', () => {
       .map((line) => line.split(/\s{2,}/)[3])
     expect(statuses).toEqual(['expired', 'active'])
   })
+
+  it.each([
+    ['bounds that are not JSON', 'blog'],
+    ['bounds that bound nothing', '{"collections":null,"scopes":["content:read"]}'],
+    ['an empty list of collections', '{"collections":[],"scopes":["content:read"]}'],
+    ['an empty list of paths', '{"paths":[],"scopes":["content:read"]}'],
+    ['a collection that is not text', '{"collections":["blog",1],"scopes":["content:read"]}'],
+    ['paths that are not a list', '{"paths":"guides","scopes":["content:read"]}'],
+    ['a ChangeSet that is not text', '{"changeset":1,"scopes":["content:read"]}'],
+    ['no scopes, as 2.5.0 stored them', '{"collections":["blog"],"paths":null,"changeset":null}'],
+    ['scopes that are not a list', '{"collections":["blog"],"scopes":"content:read"}'],
+  ])('says refused for its bounds, with no scopes, of a token with %s', async (_, bounds) => {
+    const row = {
+      id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+      kind: 'personal',
+      label: 'ci',
+      scopes: '["content:read"]',
+      expires_at: null,
+      revoked_at: null,
+      last_used_at: null,
+      user_name: 'Sergio',
+      user_kind: 'person',
+      role: 'owner',
+    }
+    const wrangler = fakeWrangler(
+      d1([{ id: 'blog' }], [{ bounded: 1 }]),
+      d1([
+        { ...row, bounds },
+        {
+          ...row,
+          id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
+          bounds: '{"collections":["blog"],"scopes":["content:write"]}',
+        },
+        {
+          ...row,
+          id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VY',
+          kind: 'read',
+          bounds: '{"collections":["blog"],"scopes":["content:read"]}',
+        },
+      ]),
+    )
+    const project = setup(wrangler)
+
+    const { out } = await project.run(['token', 'list'])
+    const [header = '', ...lines] = out[0]?.split('\n') ?? []
+    const column = (name: string, line: string) =>
+      line.slice(header.indexOf(name)).split(/\s{2,}/)[0]
+
+    expect(lines.map((line) => [column('STATUS', line), column('SCOPES', line)])).toEqual([
+      ['refused (bounds)', ''],
+      ['active', 'content:write'],
+      ['refused (bounds)', ''],
+    ])
+  })
+
+  it.each([
+    ['owner', '["content:publish","schema:admin"]', 'refused (bounds)', ''],
+    ['owner', '["publish everything","entries:write"]', 'active', 'entries:write'],
+    ['reviewer', '["content:read","content:write"]', 'active', 'content:read'],
+    ['reviewer', '["content:write"]', 'refused (role)', ''],
+    ['reviewer', '["content:write","review:comment"]', 'refused (role)', ''],
+    ['guest', '["content:read"]', 'refused (role)', ''],
+    [null, '["content:read"]', 'refused (member)', ''],
+  ])(
+    'shows of a bounded token of a member who is %s, whose bounds hold %s, the scopes they store that the Worker grants',
+    async (role, scopes, status, granted) => {
+      const wrangler = fakeWrangler(
+        d1([{ id: 'blog' }], [{ bounded: 1 }]),
+        d1([
+          {
+            id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+            kind: 'personal',
+            label: 'ci',
+            scopes: '["review:comment"]',
+            expires_at: null,
+            revoked_at: null,
+            last_used_at: null,
+            user_name: 'Sergio',
+            user_kind: 'person',
+            role,
+            bounds: `{"collections":["blog"],"scopes":${scopes}}`,
+          },
+        ]),
+      )
+      const project = setup(wrangler)
+
+      const { out } = await project.run(['token', 'list'])
+      const [header = '', line = ''] = out[0]?.split('\n') ?? []
+      const column = (name: string) => line.slice(header.indexOf(name)).split(/\s{2,}/)[0]
+
+      expect([column('STATUS'), column('SCOPES')]).toEqual([status, granted])
+    },
+  )
 
   it.each([
     [[], 'hollware migrate --remote'],
@@ -628,6 +854,7 @@ describe('hollware token list', () => {
             bounds: null,
             user_name: 'Sergio',
             user_kind: 'person',
+            role: 'owner',
           },
         ]),
       )
@@ -653,6 +880,120 @@ describe('hollware token list', () => {
     },
   )
 
+  it('says refused for its member, with no scopes, of a token without bounds whose user is no member', async () => {
+    const row = {
+      id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+      kind: 'personal',
+      label: 'ci',
+      scopes: '["content:read"]',
+      expires_at: null,
+      revoked_at: null,
+      last_used_at: null,
+      bounds: null,
+      user_name: 'Sergio',
+      user_kind: 'person',
+      role: null,
+    }
+    const wrangler = fakeWrangler(
+      d1([{ id: 'blog' }], [{ bounded: 1 }]),
+      d1([row, { ...row, id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VX', role: 'author' }]),
+    )
+    const project = setup(wrangler)
+
+    const { out } = await project.run(['token', 'list'])
+    const [header = '', ...lines] = out[0]?.split('\n') ?? []
+    const column = (name: string, line: string) =>
+      line.slice(header.indexOf(name)).split(/\s{2,}/)[0]
+
+    expect(lines.map((line) => [column('STATUS', line), column('SCOPES', line)])).toEqual([
+      ['refused (member)', ''],
+      ['active', 'content:read'],
+    ])
+  })
+
+  it('shows a token in the order the Worker checks it: revoked, then expired, then refused', async () => {
+    const row = {
+      id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+      kind: 'personal',
+      label: 'ci',
+      scopes: '["content:read"]',
+      expires_at: '2026-10-01T00:00:00.000Z',
+      revoked_at: null,
+      last_used_at: null,
+      bounds: null,
+      user_name: 'Sergio',
+      user_kind: 'person',
+      role: null,
+    }
+    const wrangler = fakeWrangler(
+      d1([{ id: 'blog' }], [{ bounded: 1 }]),
+      d1([
+        row,
+        { ...row, bounds: '{"collections":["blog"],"scopes":[]}', role: 'owner' },
+        { ...row, bounds: '{"collections":["blog"],"scopes":["content:write"]}', role: 'reviewer' },
+        { ...row, expires_at: 'soon', role: 'guest' },
+        { ...row, revoked_at: '2026-09-01T00:00:00.000Z' },
+        { ...row, expires_at: null },
+      ]),
+    )
+    const project = setup(wrangler)
+
+    const { out } = await project.run(['token', 'list'])
+    const [header = '', ...lines] = out[0]?.split('\n') ?? []
+
+    expect(lines.map((line) => line.slice(header.indexOf('STATUS')).split(/\s{2,}/)[0])).toEqual([
+      'expired',
+      'expired',
+      'expired',
+      'expired',
+      'revoked',
+      'refused (member)',
+    ])
+  })
+
+  it.each([
+    ['owner', 'personal', '["content:read","everything"]', 'active', 'content:read'],
+    [
+      'reviewer',
+      'personal',
+      '["content:read","content:write","content:publish"]',
+      'active',
+      'content:read',
+    ],
+    ['owner', 'read', '["content:read","content:write"]', 'active', 'content:read'],
+    ['owner', 'read', '["content:read"]', 'active', 'content:read'],
+    ['guest', 'personal', '["content:read"]', 'refused (role)', ''],
+  ])(
+    'shows of a token without bounds of a member who is %s, a %s token holding %s, the scopes it stores that the Worker grants',
+    async (role, kind, scopes, status, granted) => {
+      const wrangler = fakeWrangler(
+        d1([{ id: 'blog' }], [{ bounded: 1 }]),
+        d1([
+          {
+            id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+            kind,
+            label: 'ci',
+            scopes,
+            expires_at: null,
+            revoked_at: null,
+            last_used_at: null,
+            bounds: null,
+            user_name: 'Sergio',
+            user_kind: 'person',
+            role,
+          },
+        ]),
+      )
+      const project = setup(wrangler)
+
+      const { out } = await project.run(['token', 'list'])
+      const [header = '', line = ''] = out[0]?.split('\n') ?? []
+      const column = (name: string) => line.slice(header.indexOf(name)).split(/\s{2,}/)[0]
+
+      expect([column('STATUS'), column('SCOPES')]).toEqual([status, granted])
+    },
+  )
+
   it('lists the tokens of a site where none has bounds without the column of bounds', async () => {
     const wrangler = fakeWrangler(
       d1([{ id: 'blog' }], [{ bounded: 1 }]),
@@ -667,6 +1008,7 @@ describe('hollware token list', () => {
           bounds: null,
           user_name: 'Sergio',
           user_kind: 'person',
+          role: 'owner',
         },
       ]),
     )
@@ -706,7 +1048,8 @@ describe('hollware token list', () => {
           expires_at: null,
           revoked_at: null,
           last_used_at: null,
-          bounds: '{"paths":["evil\\u001B[1m"]}',
+          bounds: '{"paths":["evil\\u001B[1m"],"scopes":["content:read\\u001B[31m"]}',
+          role: 'owner',
         },
       ]),
     )
@@ -716,7 +1059,7 @@ describe('hollware token list', () => {
 
     expect(out[0]).not.toContain('\u001B')
     expect(out[0]?.split('\n')[1]).toBe(
-      'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  evil?[2Jlabel  owner  active  never    never      not json ?[31m  paths evil?[1m',
+      'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  evil?[2Jlabel  owner  refused (bounds)  never    never              paths evil?[1m',
     )
   })
 

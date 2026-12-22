@@ -1,3 +1,4 @@
+import { json } from './json.ts'
 import { isSiteKey, type ResolvedSite } from '@hollware/core'
 import type { Context, Hono } from 'hono'
 import { statusOfRefusal } from '../ops/assets.ts'
@@ -20,10 +21,6 @@ const UPLOAD_ID = /^upl_[0-9A-HJKMNP-TV-Z]{26}$/
 const PART = /^[1-9]\d{0,4}$/
 
 const LENGTH = /^\d{1,15}$/
-
-function json(body: unknown, status: number): Response {
-  return Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
-}
 
 const NOT_FOUND = () =>
   json(

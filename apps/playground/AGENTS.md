@@ -20,6 +20,9 @@ the deployments `scripts/deploy.ts` builds with `CLOUDFLARE_ENV`.
   `http://localhost` as both Host origin and public URL. The harness uses HTTP and OAuth
   accepts it only on loopback. Use `server.fetch` for Hollware and `siteFetch` for the site.
   A direct Worker fetch substitutes the harness host.
+- Every harness fetch tees its answer on arrival and cancels it once collected unread: Miniflare
+  re-wraps the body of undici's fetch, whose finalizer would cancel it before the read
+  (`test/harness/held-bodies.test.ts`). Keep the Response, not only its body, until it is read.
 - Write content through `agentWith` and MCP. Owner and invitation fixtures in
   `test/harness/support.ts` and `test/harness/identity.test.ts` write directly to D1.
 - The playground and example site each bind their `Probe` entrypoint as `PROBE` for the

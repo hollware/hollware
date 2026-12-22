@@ -149,6 +149,192 @@ describe("the admin's own routes", () => {
     expect([before.status, after.status]).toEqual([200, 401])
   })
 
+  it('list the scopes of a bounded token from its bounds, as its column holds none', async () => {
+    const worker = boot()
+    const owner = await adminPerson(worker, 'owner')
+    const bounded = await seedToken(env.DB, SITE_KEY, {
+      userId: owner.userId,
+      scopes: ['content:read', 'entries:write'],
+      bounds: '{"collections":["blog"],"paths":null,"changeset":null}',
+    })
+
+    const listed = await (
+      await call(worker, owner.access, '/v1/admin/tokens')
+    ).json<{ tokens: Record<string, unknown>[] }>()
+
+    expect(listed.tokens.find((token) => token['id'] === bounded.tokenId)).toMatchObject({
+      scopes: ['content:read', 'entries:write'],
+    })
+    expect(listed.tokens.find((token) => token['id'] === bounded.tokenId)).not.toHaveProperty(
+      'bounds',
+    )
+  })
+
+  it.each([
+    ['bounds that are not JSON', 'blog'],
+    ['bounds that bound nothing', '{"collections":null,"scopes":["content:read"]}'],
+    ['an empty list of collections', '{"collections":[],"scopes":["content:read"]}'],
+    ['an empty list of paths', '{"paths":[],"scopes":["content:read"]}'],
+    ['a collection that is not text', '{"collections":["blog",1],"scopes":["content:read"]}'],
+    ['paths that are not a list', '{"paths":"guides","scopes":["content:read"]}'],
+    ['a ChangeSet that is not text', '{"changeset":1,"scopes":["content:read"]}'],
+    ['no scopes, as 2.5.0 stored them', '{"collections":["blog"],"paths":null,"changeset":null}'],
+    ['scopes that are not a list', '{"collections":["blog"],"scopes":"content:read"}'],
+  ])('list as refused, with no scopes, a token with %s', async (_, bounds) => {
+    const worker = boot()
+    const owner = await adminPerson(worker, 'owner')
+    const refused = await seedToken(env.DB, SITE_KEY, { userId: owner.userId })
+    await env.DB.prepare(
+      `UPDATE tokens SET scopes = '["content:read","content:write"]', bounds = ?2 WHERE id = ?1`,
+    )
+      .bind(refused.tokenId, bounds)
+      .run()
+
+    const listed = await (
+      await call(worker, owner.access, '/v1/admin/tokens')
+    ).json<{ tokens: Record<string, unknown>[] }>()
+
+    expect(listed.tokens.find((token) => token['id'] === refused.tokenId)).toMatchObject({
+      scopes: [],
+      refused: true,
+    })
+  })
+
+  it('list a bounded token by what the Worker grants it: the bounded scopes of its bounds that its role allows, and as refused when that is none', async () => {
+    const worker = boot()
+    const owner = await adminPerson(worker, 'owner')
+    const reviewer = await adminPerson(worker, 'reviewer')
+    const seed = async (userId: string, scopes: string) => {
+      const seeded = await seedToken(env.DB, SITE_KEY, {
+        userId,
+        bounds: '{"collections":["blog"]}',
+      })
+      await env.DB.prepare(
+        `UPDATE tokens SET bounds = '{"collections":["blog"],"scopes":' || ?2 || '}' WHERE id = ?1`,
+      )
+        .bind(seeded.tokenId, scopes)
+        .run()
+      return seeded.tokenId
+    }
+    const handEdited = await seed(owner.userId, '["content:publish","schema:admin"]')
+    const noScope = await seed(owner.userId, '["publish everything","entries:write"]')
+    const byRole = await seed(reviewer.userId, '["content:read","content:write"]')
+
+    const listed = await (
+      await call(worker, owner.access, '/v1/admin/tokens')
+    ).json<{ tokens: Record<string, unknown>[] }>()
+    const of = (id: string) => listed.tokens.find((token) => token['id'] === id)
+
+    expect([of(handEdited), of(noScope), of(byRole)]).toMatchObject([
+      { scopes: [], refused: true, refusal: 'bounds' },
+      { scopes: ['entries:write'], refused: false, refusal: null },
+      { scopes: ['content:read'], refused: false, refusal: null },
+    ])
+  })
+
+  it("list a bounded token as refused for its role once its member's role allows none of its scopes, and any token for its member once they leave the site", async () => {
+    const worker = boot()
+    const owner = await adminPerson(worker, 'owner')
+    const lowered = await adminPerson(worker, 'author')
+    const leaving = await adminPerson(worker, 'author')
+    const seed = async (userId: string) =>
+      (
+        await seedToken(env.DB, SITE_KEY, {
+          userId,
+          scopes: ['content:write'],
+          bounds: '{"collections":["blog"]}',
+        })
+      ).tokenId
+    const byRole = await seed(lowered.userId)
+    const byMember = await seed(leaving.userId)
+    const unbounded = (
+      await seedToken(env.DB, SITE_KEY, { userId: leaving.userId, scopes: ['content:write'] })
+    ).tokenId
+    const list = async () => {
+      const listed = await (
+        await call(worker, owner.access, '/v1/admin/tokens')
+      ).json<{ tokens: Record<string, unknown>[] }>()
+      return [byRole, byMember, unbounded].map((id) => {
+        const token = listed.tokens.find((one) => one['id'] === id)
+        return [token?.['scopes'], token?.['refused'], token?.['refusal']]
+      })
+    }
+    const before = await list()
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE members SET role = 'reviewer' WHERE user_id = ?1 AND site_id = ?2",
+      ).bind(lowered.userId, SITE_KEY),
+      env.DB.prepare('DELETE FROM members WHERE user_id = ?1 AND site_id = ?2').bind(
+        leaving.userId,
+        SITE_KEY,
+      ),
+    ])
+
+    expect(before).toEqual([
+      [['content:write'], false, null],
+      [['content:write'], false, null],
+      [['content:write'], false, null],
+    ])
+    expect(await list()).toEqual([
+      [[], true, 'role'],
+      [[], true, 'member'],
+      [[], true, 'member'],
+    ])
+  })
+
+  it('list a token without bounds by the scopes it stores that the Worker grants it: those its role allows, without those they imply, and only content:read for a read token', async () => {
+    const worker = boot()
+    const owner = await adminPerson(worker, 'owner')
+    const reviewer = await adminPerson(worker, 'reviewer')
+    const personal = await seedToken(env.DB, SITE_KEY, {
+      userId: reviewer.userId,
+      scopes: ['content:read', 'content:write', 'content:publish'],
+    })
+    const read = await seedToken(env.DB, SITE_KEY, {
+      userId: owner.userId,
+      read: true,
+      scopes: ['content:read', 'content:write'],
+    })
+
+    const listed = await (
+      await call(worker, owner.access, '/v1/admin/tokens')
+    ).json<{ tokens: Record<string, unknown>[] }>()
+    const of = (id: string) => listed.tokens.find((token) => token['id'] === id)
+
+    expect([of(personal.tokenId), of(read.tokenId)]).toMatchObject([
+      { scopes: ['content:read'], refused: false },
+      { scopes: ['content:read'], refused: false },
+    ])
+  })
+
+  it('list as refused a read token with bounds, and a bounded token by the scopes of its bounds', async () => {
+    const worker = boot()
+    const owner = await adminPerson(worker, 'owner')
+    const read = await seedToken(env.DB, SITE_KEY, {
+      userId: owner.userId,
+      read: true,
+      bounds: '{"paths":["guides"]}',
+    })
+    const bounded = await seedToken(env.DB, SITE_KEY, {
+      userId: owner.userId,
+      scopes: ['content:read', 'content:write'],
+      bounds: '{"collections":["blog"]}',
+    })
+    const plain = await seedToken(env.DB, SITE_KEY, { userId: owner.userId })
+
+    const listed = await (
+      await call(worker, owner.access, '/v1/admin/tokens')
+    ).json<{ tokens: Record<string, unknown>[] }>()
+    const of = (id: string) => listed.tokens.find((token) => token['id'] === id)
+
+    expect(of(read.tokenId)).toMatchObject({ scopes: [], refused: true })
+    expect(of(bounded.tokenId)).toMatchObject({
+      scopes: ['content:read', 'content:write'],
+      refused: false,
+    })
+    expect(of(plain.tokenId)).toMatchObject({ refused: false })
+  })
+
   it('make a personal token that expires after 90 days when no days are given, one that never does when asked, a read token that never expires, and one with its days', async () => {
     const worker = boot()
     const owner = await adminToken(worker, 'owner')

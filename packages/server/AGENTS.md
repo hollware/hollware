@@ -42,7 +42,7 @@ Run `*.workerd.test.ts` in `server:workerd` with local D1 and SiteStores.
   Extend _no_replace for new unique keys.
 - Site is the first store argument. Include site_id on every statement, including follow-ups.
   In one batch gate inserts and update on expectedVersion and tags on revision existence.
-  If RETURNING is empty, read once to distinguish conflict from absence.
+  If RETURNING is empty, read once to tell conflict from absence.
   See `tests/db/append-revision.workerd.test.ts` and `tests/db/isolation.workerd.test.ts`.
 - Use `src/db/lists.ts` for JSON lists, `src/db/chunks.ts` for the 90-binding limit and at
   most five terms per compound SELECT. Reject rows above MAX_ROW_BYTES before writing.
@@ -58,11 +58,12 @@ Run `*.workerd.test.ts` in `server:workerd` with local D1 and SiteStores.
   authorization and identity routes, then a JSON 404.
   Hono runs `src/http/errors.ts` before surrounding middleware. Catch route-specific
   answers in the route. Use `src/http/error-statuses.ts` and include request IDs in fixes.
-  A database failure is never a 401. Only a `Transient` of `src/ports.ts` answers Retry-After (`src/http/error-statuses.ts`); a site whose D1 row and SiteStore do not match (`matchingSite`) is no `Transient`, as only restoring both fixes it. Log one JSON object per line.
+  A database failure is never a 401. Only a `Transient` of `src/ports.ts` answers Retry-After (`src/http/error-statuses.ts`); a site whose D1 row and SiteStore do not match (`matchingSite`) is no `Transient`: only restoring both fixes it. Log one JSON object per line.
 - `src/auth` runs checkHostAndOrigin, readBearerToken then checkPersonalToken for
-  hw_pat_, hw_read_ and hw_agt_ tokens on primary D1. Other tokens go to the authorization server. Schedule touch with waitUntil.
-  Log refusal reasons privately and return one response for all invalid tokens.
-  Intersect scopes with current membership via ROLE_SCOPES. Only site:owner separates owners from admins.
+  hw_pat_, hw_read_ and hw_agt_ tokens on primary D1. Others go to the authorization server. Schedule touch by waitUntil.
+  Log refusals privately and answer all invalid tokens alike; a bounded token its role grants
+  nothing gets 403 `insufficient_role` by design, ops() too: api/ has no codes.
+  Intersect scopes with the member's ROLE_SCOPES. Only site:owner separates owners from admins.
 - `src/oauth` builds one authorization server per public URL with separate resource servers
   for MCP and v1. Send validation failures through the gateway to avoid a generic 503.
   Authorize by session cookie and role-limited consent. The admin is a registered public
@@ -77,14 +78,14 @@ Run `*.workerd.test.ts` in `server:workerd` with local D1 and SiteStores.
   Clients validate structured content against outputSchema even on isError. Use form elicitation
   for publish warnings with capable 2026 clients. See `src/mcp/annotations.ts` for hints,
   `src/limits.ts` for caps and timeouts (10 seconds, 30 for open-world tools) and `src/rpc/AGENTS.md` for service bindings.
-- A bounded token (`tokens.bounds`: collections, paths of slugs, a ChangeSet) calls only
+- A bounded token (`tokens.bounds`: collections, paths of slugs, a ChangeSet and its scopes; `tokens.scopes` `[]` for 2.4) calls only
   `BOUNDED_OPERATIONS` of `src/boundary.ts`, over MCP or POST /v1/ops. The lazy `src/bounded.ts`
   checks every entry, parent, source and ChangeSet it names, every entry and translation group a
   store write touches, and refuses an answer or error naming an entry outside. Stored verdicts lose
   findings of `ENTRY_CONTRACTS` before the answer is checked. An error after a store read hid an entry outside is a refusal; an ancestor of its paths
-  reads as published. With paths, list_entries seals every cursor it answers and takes back only its own. describe_site answers the collections it reaches without routes, the locales, contracts and style guide alone; in those it keeps a field but drops its `x-hollware` reference to a collection outside, drops a contract whose rule names one, and keeps `contentVersions`, which name only versions of the same family. An id nothing holds, in the trash or an open ChangeSet, reveals nothing; `placesOf` judges a revision by its entry, an entry by its row and open moves. It keeps content:read, content:write, entries:write and changesets:write alone.
-  A slug is unique in its collection and locale, so a refusal of a slug under its paths tells that an entry outside holds it.
-  The CLI cannot see a ChangeSet, so while the token's own is not open in its site (`unopened` of `src/ops/generation.ts`), every call answers one refusal naming it.
+  reads as published. With paths, list_entries seals every cursor it answers and takes back only its own. It reads only the route-like fields `KEPT` lists. describe_site answers the collections it reaches without routes, the locales, contracts, style guide; in those it keeps a field but drops its `x-hollware` reference to a collection outside, drops a contract whose rule names one, and keeps `contentVersions` (same family). An id nothing holds, in the trash or an open ChangeSet, reveals nothing; `placesOf` judges a revision by its entry, an entry by its row and open moves. It keeps what `boundedGrant` of core grants.
+  A slug is unique in its collection and locale, so refusing a slug under its paths tells an entry outside holds it.
+  While its ChangeSet is not open (`unopened` of `src/ops/generation.ts`), every call answers one refusal naming it.
   See `tests/bounded.test.ts` and `tests/http/bounded-tokens.workerd.test.ts`.
 - `src/events/agents.ts` issues an hw_agt_ grant for an hour per delivery. Owners can issue lasting agent tokens
   with at most author scopes.
@@ -114,11 +115,11 @@ Run `*.workerd.test.ts` in `server:workerd` with local D1 and SiteStores.
 
 ## Accepted on purpose
 
-Do not "fix" these: each is a decision of the maintainer.
+Do not "fix" these: the maintainer decided each.
 
 - A preflight answers for the origins of every site; the read that follows checks the token's.
 - A read token is public once a browser has it: it reads only what the site publishes.
-- A personal token may never expire, when its maker asks for that; given no days, it lasts 90.
+- A personal token may never expire, if its maker asks; given no days, it lasts 90.
 - `GET /authorize` with a URL `client_id` fetches that URL: public addresses only, cached, capped.
 - OAuth lifetimes fit the Free plan's 1,000 KV writes a day.
 - A draft's preview loads its images from their hosts (sandboxed, no referrer, no cookie).

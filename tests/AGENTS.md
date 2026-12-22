@@ -1,6 +1,6 @@
 # Tests
 
-Repository guards, CI tests and fixtures are here. Package tests sit beside their code.
+Repository guards, CI tests and fixtures. Package tests sit by their code.
 
 - `tests/guards/` exports pure `check...(input): Violation[]` functions that never throw.
 - `tests/conventions/` checks repository facts. `tests/meta/` checks docs, tests and guards. One guard per file. Test the repository and assert exact violations on bad fixtures in `describe('self-test: ...')`.
@@ -20,9 +20,9 @@ Run `pnpm exec vp test --project repo`. After a build, `node scripts/check-bins.
 - `tests/conventions/licenses.test.ts`: every package `LICENSE` is a byte copy of the root MIT one and its copyright line.
 - `tests/conventions/no-claude-md.test.ts`: no `CLAUDE.md`, tracked or not.
 - `tests/conventions/core-purity.test.ts`: `packages/core` has no Cloudflare or Node import, global or dependency; `src` type-checks against the web platform only; each test runs in Node and workerd.
-- `tests/conventions/server-types.test.ts`: `packages/server/src` type-checks with the generated Workers runtime types only, so a Node global is a type error.
+- `tests/conventions/server-types.test.ts`: `packages/server/src` type-checks with the generated Workers runtime types only: no Node global.
 - `tests/conventions/schema.test.ts`: each table has an `id` primary key and timestamps; one outside `TABLES_WITHOUT_SITE` has `site_id`, its foreign key to `sites` and `UNIQUE(id, site_id)`, and its foreign keys to site tables carry `site_id`.
-- `tests/conventions/shipped-migrations.test.ts`: no migration of a `@hollware/server@*` tag is edited or removed, with the tags there to compare.
+- `tests/conventions/shipped-migrations.test.ts`: tags' migrations unchanged; `tests/conventions/pinned-release.test.ts`: CLI's 2.4.1 copy = tags. Both need tags (`git fetch origin --tags`); CI runs no test.
 - `tests/conventions/declared-imports.test.ts`: every bare import is declared by its package; `virtual:` only per `VIRTUAL_IMPORTS`.
 - `tests/conventions/brand.test.ts`: site and admin share one dark look (one theme block; same Nuxt UI colors, radius, width; no slot changed), text at 4.5:1; the sign-in pages its ground and accent; every logo and icon one mark; no `rounded-full`; the media kit in theme colors.
 - `tests/conventions/starter-template.test.ts`: create-hollware's template is `templates/starter`, synced by `scripts/sync-starter.ts` on build or pack, not committed: its files, the catalog's exact versions, `HOLLWARE_VERSION`, a standalone tsconfig.
@@ -33,7 +33,7 @@ Run `pnpm exec vp test --project repo`. After a build, `node scripts/check-bins.
 - `tests/conventions/pnpm-policy.test.ts`: release age, trust policy, reasoned builds, excludes, ignored advisories, exact catalog.
 - `tests/conventions/wrangler-dates.test.ts`: no `compatibility_date` newer than the bundled workerd.
 - `tests/conventions/wrangler-flags.test.ts`: every `wrangler.jsonc`: both `no_nodejs_compat` flags, no Node.js opt-in, no metrics outside `templates/`; a Hollware Worker (D1 `DB`): `global_fetch_strictly_public`, `SiteStore` in `new_sqlite_classes`; per env `OAUTH_KV`, `SITES` (its `SiteStore`), `secrets.required` `HOLLWARE_SECRET` if deployed, a cron, a consumer whose `<queue>-dlq` is consumed, but `WORKERS_WITHOUT_EVENTS`.
-- `tests/conventions/worker-projects.test.ts`: every Wrangler config sits in a workspace package defining `build` and a `types:check` that names a config inside it.
+- `tests/conventions/worker-projects.test.ts`: every Wrangler config sits in a workspace package defining `build` and a `types:check` naming its config.
 - `tests/conventions/dev-port.test.ts`: the playground and the starter serve `vp dev` on a fixed port with `strictPort`, which their `HOLLWARE_PUBLIC_URL` names.
 - `tests/conventions/worker-build.test.ts`: starter = playground: startup, `hollwareChunks()`, hash names, one JSON Schema, root; `budgets.json`: lazy chunks.
 - `tests/conventions/import-cycles.test.ts`: no static import cycle in core or server.
@@ -77,7 +77,7 @@ Run `pnpm exec vp test --project repo`. After a build, `node scripts/check-bins.
 - `tests/meta/package-lists.test.ts`: Layout, README table and changeset README list the real packages.
 - `tests/meta/agents-size.test.ts`: 12,000 characters per file, 32 KiB per chain.
 - `tests/meta/test-projects.test.ts`: every test file is in a project of `vp test`, or under its own runner, a root task `check:local` runs.
-- `tests/meta/disabled-tests.test.ts`: no test is skipped, postponed, focused or conditioned, with no exception.
+- `tests/meta/disabled-tests.test.ts`: no test is skipped, postponed, focused or conditioned.
 - `tests/meta/test-bar.test.ts`: imports the TypeScript checker resolves, or a failure; no test whose own assertions (or else its hooks') only check that a value exists or was called; no expected value computed by code the test does not exercise, via aliases, `length`/`size`, builtin wrappers and support helpers, but `DERIVED_EXPECTED` (per test and callee); no mock of a module here, by path, constant, alias, `import()`. Not caught: other properties of a result, a helper's arguments.
 - `tests/meta/contributing.test.ts`: `CONTRIBUTING.md` agrees on Node.js, pnpm and the commands table.
 - `tests/meta/exceptions.test.ts`: exception lists keep their recorded size; none lives outside `tests/guards/exceptions.ts`.

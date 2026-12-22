@@ -1,3 +1,4 @@
+import { json, refused } from './json.ts'
 import { newId } from '@hollware/core'
 import { refusalOf } from '../db/refusals.ts'
 import { removeMember } from '../identity/people.ts'
@@ -10,14 +11,6 @@ const DELIVERIES_PAGE = 50
 export interface AgentsNote {
   target?: { readonly type: string; readonly id: string }
   detail?: Readonly<Record<string, unknown>>
-}
-
-function json(body: unknown, status = 200): Response {
-  return Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
-}
-
-function refused(code: string, message: string, fix: string, status: number): Response {
-  return json({ code, message, fix }, status)
 }
 
 export async function listAgents(db: D1Database, site: string): Promise<Response> {

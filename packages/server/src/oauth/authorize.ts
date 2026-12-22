@@ -1,5 +1,5 @@
 import { personActor, type AuditActor, type AuditLog, type AuditSite } from '../audit/log.ts'
-import { isScope, type Scope } from '@hollware/core'
+import type { Scope } from '@hollware/core'
 import {
   AuthorizationError,
   authorizationErrorRedirect,
@@ -28,9 +28,7 @@ export interface AuthorizeOptions {
 const BASELINE: readonly Scope[] = ['content:read']
 
 export function grantableScopes(role: string, asked: readonly string[]): Scope[] {
-  if (!isRole(role)) return []
-  const scopes = asked.filter(isScope)
-  return ROLE_SCOPES[role].filter((scope) => scopes.includes(scope))
+  return isRole(role) ? ROLE_SCOPES[role].filter((scope) => asked.includes(scope)) : []
 }
 
 function html(body: string, status = 200, extra?: Headers): Response {

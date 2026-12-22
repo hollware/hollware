@@ -1,4 +1,4 @@
-import type { Scope } from '@hollware/core'
+import { isScope, type Scope } from '@hollware/core'
 import { effectiveScopes, ROLE_SCOPES, ROLES } from '../auth/roles.ts'
 import { hasExpired, parseTokenScopes } from '../auth/token-check.ts'
 import { isAdminClient } from '../oauth/admin.ts'
@@ -76,7 +76,7 @@ async function grantScopes(
     }
     cursor = page.list_complete ? null : page.cursor
   } while (cursor !== null)
-  return parseTokenScopes(JSON.stringify([...scopes]))
+  return [...scopes].filter(isScope)
 }
 
 const ACTIVATING = ROLES.filter((role) => ROLE_SCOPES[role].includes('content:publish'))

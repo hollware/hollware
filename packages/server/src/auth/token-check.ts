@@ -2,7 +2,7 @@ import { isScope, type Scope } from '@hollware/core'
 import type { D1Like } from '../db/d1.ts'
 import type { Principal } from './types.ts'
 
-export type TokenRejection = 'unknown' | 'expired' | 'revoked'
+export type TokenRejection = 'unknown' | 'expired' | 'revoked' | 'bounds' | 'member' | 'role'
 
 export type TokenPrincipal = Extract<Principal, { readonly kind: 'token' | 'read' }>
 
@@ -28,7 +28,7 @@ export function parseTokenScopes(json: string): Scope[] {
     return []
   }
   if (!Array.isArray(parsed)) return []
-  return parsed.filter((value): value is Scope => typeof value === 'string' && isScope(value))
+  return parsed.filter(isScope)
 }
 
 export function hasExpired(expiresAt: string | null, now: Date): boolean {

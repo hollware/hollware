@@ -1,3 +1,4 @@
+import { isRecord } from '../records.ts'
 export const REQUEST_TIMEOUT_MS = 25_000
 
 export const MAX_ANSWER_BYTES = 2 * 1024 * 1024
@@ -14,10 +15,6 @@ export class ProviderError extends Error {
     this.kind = kind
     this.fix = fix
   }
-}
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 const MAX_MESSAGE_LENGTH = 300

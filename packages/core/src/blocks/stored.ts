@@ -1,3 +1,4 @@
+import { isRecord } from '../records.ts'
 import * as z from 'zod'
 import { NAME } from '../config/constants.ts'
 
@@ -119,10 +120,6 @@ export const blockMigration = z
   .describe('How each instance of the block changes: rename, then defaults, then drop.')
 
 export type BlockMigration = z.output<typeof blockMigration>
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 /** The props of an instance once a migration changed them: renamed, then filled, then dropped. */
 export function migratedProps(

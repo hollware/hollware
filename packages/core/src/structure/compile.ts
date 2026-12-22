@@ -1,3 +1,4 @@
+import { isRecord } from '../records.ts'
 import * as z from 'zod'
 import { ConfigError, Problems } from '../config/config-error.ts'
 import type { BodyDefinition } from '../config/fields.ts'
@@ -123,10 +124,6 @@ function compileCollection(
     ...(collection.nesting === null ? {} : { nesting: collection.nesting }),
     ...(collection.body === null ? {} : { body: bodyOf(collection.body) }),
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function blockComponent(raw: unknown): {

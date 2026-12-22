@@ -2030,8 +2030,10 @@ test('a form the owner types in keeps their words when an agent changes the same
     const held = await agent.call('get_changeset', { id: behind })
     expect(held.output['layouts']).toMatchObject([{ name: 'reports', stale: false }])
     let saved = false
+    let lastRead = Date.now()
     const saving = (request: Request) => {
       if (request.url().endsWith('/v1/ops/set_layout')) saved = true
+      if (request.url().endsWith('/v1/ops/get_changeset')) lastRead = Date.now()
     }
     owner.on('request', saving)
     await owner.route('**/v1/ops/get_changeset', (route) =>
@@ -2045,6 +2047,8 @@ test('a form the owner types in keeps their words when an agent changes the same
         timeout: 2_000,
       })
     }).toPass({ timeout: 30_000 })
+    await expect(owner.locator('[inert]')).toHaveCount(0)
+    await expect.poll(() => Date.now() - lastRead).toBeGreaterThan(500)
     owner.off('request', saving)
     await expect(ours.getByRole('button', { name: 'Save the layout' })).toBeDisabled()
     await expect(ours.getByRole('textbox')).toBeDisabled()

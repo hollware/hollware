@@ -1,3 +1,4 @@
+import { isRecord } from '../records.ts'
 export type Fetcher = (request: Request) => Promise<Response>
 
 export class TokenRefused extends Error {
@@ -25,10 +26,6 @@ type Algorithm = keyof typeof ALGORITHMS
 
 function isAlgorithm(value: unknown): value is Algorithm {
   return value === 'RS256' || value === 'ES256'
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function bytesOf(part: string): Uint8Array<ArrayBuffer> {

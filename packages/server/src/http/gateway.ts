@@ -1,3 +1,4 @@
+import { json, refused as problem } from './json.ts'
 import { matchingSite } from '../structure/store.ts'
 import { creationOf } from '../structure/compiling.ts'
 import { backupBucketOf, backupKey, backupScope } from '../backup/run.ts'
@@ -57,14 +58,15 @@ export interface GatewayOptions {
   readonly handlers?: Handlers
 }
 
-function withRefusalBody(response: Response, refused: boolean): Response {
-  const ours = unauthorized(refused ? 'unknown' : undefined)
+function withRefusalBody(response: Response, refusal: Refusal | null): Response {
+  const ours = unauthorized(refusal === null ? undefined : refusal === 'role' ? 'role' : 'unknown')
   const headers = new Headers(response.headers)
   headers.set('content-type', 'application/json')
   const challenge = headers.get('www-authenticate')
-  if (challenge !== null)
+  if (refusal === 'role') headers.delete('www-authenticate')
+  else if (challenge !== null)
     headers.set('www-authenticate', challenge.replace('realm="OAuth"', 'realm="hollware"'))
-  return new Response(ours.body, { status: 401, headers })
+  return new Response(ours.body, { status: ours.status, headers })
 }
 
 export type Gateway = (
@@ -143,7 +145,7 @@ export function createGateway(options: GatewayOptions): Gateway {
     if (outcome.failure !== null) throw outcome.failure.error
     if (response.status !== 401) return response
     log({ kind: 'auth_refused', requestId, reason: outcome.refusal ?? 'no_token' })
-    return withRefusalBody(response, outcome.refusal !== null)
+    return withRefusalBody(response, outcome.refusal)
   }
 
   const isCorsRead = (request: Request): boolean => {
@@ -168,13 +170,11 @@ export function createGateway(options: GatewayOptions): Gateway {
   ): Promise<Response> =>
     protect(c, resource, async (principal, auth) =>
       principal.kind === 'read'
-        ? Response.json(
-            {
-              code: 'forbidden',
-              message: 'A read token reads published content over GET /v1, and nothing else.',
-              fix: 'Use a personal token (hw_pat_) or sign in with OAuth for this.',
-            },
-            { status: 403, headers: { 'cache-control': 'no-store' } },
+        ? problem(
+            'forbidden',
+            'A read token reads published content over GET /v1, and nothing else.',
+            'Use a personal token (hw_pat_) or sign in with OAuth for this.',
+            403,
           )
         : proceed(principal, auth),
     )
@@ -222,13 +222,14 @@ export function createGateway(options: GatewayOptions): Gateway {
     const { success } = await limiter.limit({ key: `${group}:${address}` })
     if (success) return next()
     log({ kind: 'rate_limited', requestId: c.get('requestId'), route: group })
-    return Response.json(
+    return json(
       {
         code: 'rate_limited',
         message: 'Too many requests from this address to this route.',
         fix: 'Wait a minute and try again.',
       },
-      { status: 429, headers: { 'retry-after': '60', 'cache-control': 'no-store' } },
+      429,
+      { 'retry-after': '60' },
     )
   })
 
@@ -250,9 +251,7 @@ export function createGateway(options: GatewayOptions): Gateway {
       }),
   )
 
-  app.get('/health', () =>
-    Response.json({ ok: true }, { headers: { 'cache-control': 'no-store' } }),
-  )
+  app.get('/health', () => json({ ok: true }))
 
   const serveMcp = (c: Context<GatewayEnv>, resource: 'mcp' | 'editorial') =>
     protectWrites(c, resource, async (principal) => {
@@ -447,13 +446,11 @@ export function createGateway(options: GatewayOptions): Gateway {
       return new Response(null, { status: 416, headers: { 'cache-control': 'no-store' } })
     }
     if (file === null) {
-      return Response.json(
-        {
-          code: 'not_found',
-          message: 'There is no image at this URL.',
-          fix: 'Use the url that upload_asset or get_asset gave the image.',
-        },
-        { status: 404, headers: { 'cache-control': 'no-store' } },
+      return problem(
+        'not_found',
+        'There is no image at this URL.',
+        'Use the url that upload_asset or get_asset gave the image.',
+        404,
       )
     }
     const headers = new Headers({
@@ -507,13 +504,11 @@ export function createGateway(options: GatewayOptions): Gateway {
           ? null
           : await bucket.get(backupKey(backupScope(principal.site, created), date))
       if (object === null) {
-        return Response.json(
-          {
-            code: 'not_found',
-            message: `The site has no backup of ${date}.`,
-            fix: 'List the backups of the site with list_backups.',
-          },
-          { status: 404, headers: { 'cache-control': 'no-store' } },
+        return problem(
+          'not_found',
+          `The site has no backup of ${date}.`,
+          'List the backups of the site with list_backups.',
+          404,
         )
       }
       return new Response(object.body, {
@@ -540,13 +535,11 @@ export function createGateway(options: GatewayOptions): Gateway {
           : ((await media.files.get(originalKey(row.site, row.id))) ??
             (await media.files.get(servedKey(row.site, row.id))))
       if (file === null) {
-        return Response.json(
-          {
-            code: 'not_found',
-            message: `The site has no image ${id}.`,
-            fix: 'List the images of the site with list_assets.',
-          },
-          { status: 404, headers: { 'cache-control': 'no-store' } },
+        return problem(
+          'not_found',
+          `The site has no image ${id}.`,
+          'List the images of the site with list_assets.',
+          404,
         )
       }
       return new Response(file.body, {

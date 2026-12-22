@@ -1,7 +1,14 @@
 import {
   AGENT_SCOPE_CEILING,
+  BOUNDED_SCOPES,
+  boundedGrant,
+  effectiveScopes,
   hashPersonalToken,
+  isRole,
+  isScope,
+  parseTokenBounds,
   PERSONAL_TOKEN_TTL_DAYS,
+  ROLE_SCOPES,
   type Scope,
 } from '@hollware/core'
 import { parseFlags } from '../args.ts'
@@ -92,7 +99,10 @@ export const TOKEN_CREATE_USAGE = [
 export const TOKEN_LIST_USAGE = [
   'Usage: hollware token list [--site <key>] [--local | --remote] [--database <name>]',
   '',
-  'Lists the tokens of a site: id, label, whose, status, expiry, last use and scopes. Never the hashes.',
+  'Lists the tokens of a site: id, label, whose, status, expiry, last use and the scopes it stores that Hollware grants. Never the hashes.',
+  'Hollware refuses a bounded token whose stored bounds are incomplete, "refused (bounds)", or whose',
+  'member\'s role allows none of its scopes or is no role, "refused (role)", and any token whose user is no member, "refused (member)".',
+  'A revoked token shows "revoked" and an expired one "expired" before any refusal, as Hollware checks them.',
   '',
   'Options:',
   ...WHERE_FLAGS,
@@ -108,13 +118,6 @@ export const TOKEN_REVOKE_USAGE = [
 ].join('\n')
 
 export const DEFAULT_SCOPES: readonly Scope[] = ['content:read', 'content:write']
-
-const BOUNDED_SCOPES: readonly Scope[] = [
-  'content:read',
-  'content:write',
-  'entries:write',
-  'changesets:write',
-]
 
 export async function token(argv: readonly string[], io: Io): Promise<number> {
   const [subcommand, ...rest] = argv
@@ -242,10 +245,27 @@ async function createToken(argv: readonly string[], io: Io): Promise<number> {
     throw new CliError('the database has no owner yet. Run "hollware init --site <key>" first.')
   }
   if (member !== undefined) {
-    const [agents = []] = await query(io.wrangler, database, target, agentMemberQuery(site, member))
-    if (agents.length === 0) {
+    const [[agent] = []] = await query(
+      io.wrangler,
+      database,
+      target,
+      agentMemberQuery(site, member),
+    )
+    if (agent === undefined) {
       throw new CliError(
         `${member} is no agent member of the site "${site}". "hollware agent list" shows the ones that are.`,
+      )
+    }
+    const role = String(agent.role)
+    if (
+      bounds !== null &&
+      typeof boundedGrant(JSON.stringify({ ...bounds, scopes }), 'personal', role) === 'string'
+    ) {
+      const allowed = isRole(role)
+        ? ROLE_SCOPES[role].filter((scope) => BOUNDED_SCOPES.includes(scope))
+        : []
+      throw new CliError(
+        `the role of the agent ${member} in the site "${site}", ${printable(role)}, allows none of ${scopes.join(', ')}: Hollware would refuse the token. ${allowed.length === 0 ? 'Make it for an agent member that is an author.' : `Ask for --scopes ${allowed.join(',')}, which that role allows, or make it for an agent member that is an author.`}`,
       )
     }
   }
@@ -364,7 +384,7 @@ async function listTokenRows(argv: readonly string[], io: Io): Promise<number> {
         statusOf(row, now),
         text(row.expires_at, 'never'),
         text(row.last_used_at, 'never'),
-        scopesOf(row.scopes),
+        scopesShown(row),
         ...(anyBounds ? [storedBounds(row.bounds)] : []),
       ]),
     ),
@@ -446,26 +466,43 @@ function text(value: unknown, otherwise = ''): string {
   return typeof value === 'string' ? printable(value) : otherwise
 }
 
-function statusOf(row: Row, now: Date): 'revoked' | 'expired' | 'active' {
+function statusOf(row: Row, now: Date): string {
   if (typeof row.revoked_at === 'string') return 'revoked'
-  if (typeof row.expires_at === 'string' && Date.parse(row.expires_at) <= now.getTime()) {
-    return 'expired'
+  if (typeof row.expires_at === 'string') {
+    const instant = Date.parse(row.expires_at)
+    if (Number.isNaN(instant) || instant <= now.getTime()) return 'expired'
   }
-  return 'active'
+  const granted = boundedOf(row)
+  return typeof granted === 'string' ? `refused (${granted})` : 'active'
 }
 
-function scopesOf(value: unknown): string {
-  if (typeof value !== 'string') return ''
+function storedScopes(row: Row): Scope[] {
   try {
-    const parsed: unknown = JSON.parse(value)
-    if (Array.isArray(parsed)) {
-      return parsed
-        .filter((scope): scope is string => typeof scope === 'string')
-        .map(printable)
-        .join(' ')
-    }
-  } catch {}
-  return printable(value)
+    const parsed: unknown = typeof row.scopes === 'string' ? JSON.parse(row.scopes) : null
+    return Array.isArray(parsed) ? parsed.filter(isScope) : []
+  } catch {
+    return []
+  }
+}
+
+function boundedOf(row: Row): ReturnType<typeof boundedGrant> {
+  return boundedGrant(
+    typeof row.bounds === 'string' ? row.bounds : null,
+    String(row.kind),
+    typeof row.role === 'string' ? row.role : null,
+  )
+}
+
+function scopesShown(row: Row): string {
+  const granted = boundedOf(row)
+  if (typeof granted === 'string') return ''
+  const stored: readonly unknown[] =
+    granted === null
+      ? storedScopes(row)
+      : (parseTokenBounds(String(row.bounds), String(row.kind))?.scopes ?? [])
+  return (granted?.scopes ?? effectiveScopes(String(row.role), storedScopes(row)))
+    .filter((scope) => stored.includes(scope) && (row.kind !== 'read' || scope === 'content:read'))
+    .join(' ')
 }
 
 function boundsOf(bounds: {

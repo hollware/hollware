@@ -1,3 +1,4 @@
+import { refused } from './json.ts'
 import { PAGE_ISOLATION } from '../identity/pages.ts'
 import { SCOPES, type AdminPath, type ResolvedSite } from '@hollware/core'
 import type { Context, Hono } from 'hono'
@@ -30,13 +31,11 @@ export function adminPolicy(siteUrls: Iterable<string | null>): string {
 }
 
 function notInstalled(): Response {
-  return Response.json(
-    {
-      code: 'not_found',
-      message: 'The admin is not installed in this Worker.',
-      fix: 'Bind the static assets as ASSETS and serve the files of @hollware/admin (adminAssets()), as the starter does.',
-    },
-    { status: 404, headers: { 'cache-control': 'no-store' } },
+  return refused(
+    'not_found',
+    'The admin is not installed in this Worker.',
+    'Bind the static assets as ASSETS and serve the files of @hollware/admin (adminAssets()), as the starter does.',
+    404,
   )
 }
 

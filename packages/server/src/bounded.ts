@@ -47,6 +47,20 @@ export function scrub(bounds: TokenBounds, value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, scrub(bounds, one)]))
 }
 
+function unrouted(given: unknown) {
+  const answer = Object(given)
+  const lists = (...keys: string[]) => keys.flatMap((key) => answer[key] ?? [])
+  for (const one of [
+    ...lists('entry', 'entries', 'related', 'ported', 'unchanged'),
+    ...Object.values<object>(Object(answer.references)).flat(),
+    ...lists('referrers', 'items', 'conflicts', 'results').map((held) => held?.entry),
+  ])
+    if (one?.path) one.path = null
+  for (const held of lists('results')) if (held?.passage) held.passage.url = null
+  if (answer.redirect) answer.redirect = { ...answer.redirect, fromPath: null, toPath: null }
+  return answer
+}
+
 const located = async (
   store: ContentStore,
   site: string,
@@ -372,7 +386,7 @@ export async function admit(
     )
     if (holder === null || !placeIn(bounds, holder.entry)) refuse()
   }
-  const { ancestors: _ancestors, alternates: _alternates, ...answer } = Object(scrub(bounds, raw))
+  const { ancestors: _ancestors, alternates: _alternates, ...answer } = unrouted(scrub(bounds, raw))
   const shown = told(name, answer, context, bounds)
   if (await foreign(shown)) refuse()
   return shown

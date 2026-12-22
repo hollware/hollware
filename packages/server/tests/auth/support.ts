@@ -27,6 +27,17 @@ export function newSite(): string {
   return `site-${crypto.randomUUID()}`
 }
 
+function boundWith(bounds: string, scopes: readonly string[]): string {
+  try {
+    const parsed: unknown = JSON.parse(bounds)
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+      ? JSON.stringify({ ...parsed, scopes })
+      : bounds
+  } catch {
+    return bounds
+  }
+}
+
 export async function seedToken(
   db: D1Database,
   site: string,
@@ -36,6 +47,12 @@ export async function seedToken(
   const tokenId = newId('tok')
   const read = options.read === true
   const token = options.secret ?? (read ? generateReadToken() : generatePersonalToken())
+  const scopes =
+    options.scopes ??
+    (read
+      ? ['content:read']
+      : ['content:read', 'content:write', 'content:publish', 'schema:admin', 'site:owner'])
+  const bounds = options.bounds === undefined ? null : boundWith(options.bounds, scopes)
   await db.batch([
     db
       .prepare('INSERT OR IGNORE INTO sites (id, created_at, updated_at) VALUES (?1, ?2, ?2)')
@@ -61,18 +78,13 @@ export async function seedToken(
         site,
         userId,
         await hashPersonalToken(token),
-        JSON.stringify(
-          options.scopes ??
-            (read
-              ? ['content:read']
-              : ['content:read', 'content:write', 'content:publish', 'schema:admin', 'site:owner']),
-        ),
+        JSON.stringify(bounds === null ? scopes : []),
         options.expiresAt ?? null,
         options.revokedAt ?? null,
         options.lastUsedAt ?? null,
         CREATED,
         read ? 'read' : 'personal',
-        options.bounds ?? null,
+        bounds,
       ),
   ])
   return { site, userId, tokenId, token }

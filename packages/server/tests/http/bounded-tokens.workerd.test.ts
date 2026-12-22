@@ -237,6 +237,13 @@ describe('a token bounded to collections and paths', () => {
       slug: `setup-${tag}`,
       related: true,
     })
+    const routed = await call(
+      'get_entry',
+      { collection: 'guides', locale: 'en', slug: `setup-${tag}` },
+      owner,
+    )
+    const passages = await call('search', { query: 'plan', passages: true })
+    const listed = await call('list_entries', { collection: 'guides' })
 
     expect(each(field(described.body, 'site', 'collections'), 'name')).toEqual(['guides'])
     expect(
@@ -290,6 +297,13 @@ describe('a token bounded to collections and paths', () => {
       false,
     ])
     expect(related).toEqual({ status: 403, body: outside })
+    expect([
+      field(routed.body, 'entry', 'path'),
+      field(setup.body, 'entry', 'path'),
+      each(field(found.body, 'results'), 'entry', 'path'),
+      each(field(passages.body, 'results'), 'passage', 'url'),
+      each(field(listed.body, 'entries'), 'path'),
+    ]).toEqual([`/guides/handbook-${tag}/setup-${tag}/`, null, [null], [null], [null, null]])
   })
 
   it('creates, edits and moves entries within its bounds and nowhere else', async () => {
@@ -387,6 +401,63 @@ describe('a token bounded to collections and paths', () => {
     expect([field(renamed.body, 'outcome'), field(renamed.body, 'entry', 'slugPath')]).toEqual([
       'moved',
       `handbook-${tag}/intro-two-${tag}`,
+    ])
+  })
+
+  it('reads no public path of the redirect a move leaves, in its ChangeSet or on the site', async () => {
+    const { call, owner, tag, ids, version } = await world()
+    const own = String(
+      field(
+        (await call('create_changeset', { idempotencyKey: `open-${tag}`, title: 'Moves' })).body,
+        'changeset',
+        'id',
+      ),
+    )
+    const staged = await call('move_entry', {
+      idempotencyKey: `move-${tag}-staged`,
+      id: ids.setup,
+      version: version(ids.setup),
+      changeset: own,
+      slug: `setup-staged-${tag}`,
+    })
+    await call('abandon_changeset', { idempotencyKey: `abandon-${tag}`, id: own }, owner)
+    await call('unpublish', { idempotencyKey: `unpublish-${tag}`, id: ids.setup }, owner)
+    const current = async (slug: string) =>
+      Number(
+        field(
+          (await call('get_entry', { collection: 'guides', locale: 'en', slug }, owner)).body,
+          'entry',
+          'version',
+        ),
+      )
+    const moved = await call('move_entry', {
+      idempotencyKey: `move-${tag}-direct`,
+      id: ids.setup,
+      version: await current(`setup-${tag}`),
+      slug: `setup-moved-${tag}`,
+    })
+    const back = await call(
+      'move_entry',
+      {
+        idempotencyKey: `move-${tag}-back`,
+        id: ids.setup,
+        version: await current(`setup-moved-${tag}`),
+        slug: `setup-${tag}`,
+      },
+      owner,
+    )
+    const redirect = (answer: Answer) => [
+      field(answer.body, 'outcome'),
+      field(answer.body, 'redirect', 'fromPath'),
+      field(answer.body, 'redirect', 'toPath'),
+    ]
+
+    expect(redirect(staged)).toEqual(['moved', null, null])
+    expect(redirect(moved)).toEqual(['moved', null, null])
+    expect(redirect(back)).toEqual([
+      'moved',
+      `/guides/handbook-${tag}/setup-moved-${tag}/`,
+      `/guides/handbook-${tag}/setup-${tag}/`,
     ])
   })
 

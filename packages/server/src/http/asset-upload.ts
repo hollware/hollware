@@ -1,3 +1,4 @@
+import { json } from './json.ts'
 import { HollwareError, MAX_ASSET_BYTES, uploadAsset as uploadAssetSpec } from '@hollware/core'
 import type { ResolvedSite } from '@hollware/core'
 import type { Context, Hono } from 'hono'
@@ -39,10 +40,6 @@ const STATUS: Readonly<Record<string, number>> = {
   uploaded: 200,
   aborted: 200,
   unavailable: 503,
-}
-
-function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
-  return Response.json(body, { status, headers: { 'cache-control': 'no-store', ...headers } })
 }
 
 const problem = (status: number, code: string, message: string, fix: string) =>

@@ -199,8 +199,11 @@ export interface NewToken {
 export function insertToken(token: NewToken): string {
   const kind = token.kind === undefined ? ['', ''] : [', kind', `, ${quote(token.kind)}`]
   const bounds =
-    token.bounds === undefined ? ['', ''] : [', bounds', `, ${quote(JSON.stringify(token.bounds))}`]
-  return `INSERT INTO tokens (id, site_id, user_id, label, hash, scopes, expires_at, created_at, updated_at${kind[0]}${bounds[0]}) VALUES (${quote(token.id)}, ${quote(token.site)}, ${quote(token.userId)}, ${quote(token.label)}, ${quote(token.hash)}, ${quote(JSON.stringify(token.scopes))}, ${token.expiresAt === null ? 'NULL' : quote(token.expiresAt)}, ${quote(token.now)}, ${quote(token.now)}${kind[1]}${bounds[1]});`
+    token.bounds === undefined
+      ? ['', '']
+      : [', bounds', `, ${quote(JSON.stringify({ ...token.bounds, scopes: token.scopes }))}`]
+  const scopes = token.bounds === undefined ? token.scopes : []
+  return `INSERT INTO tokens (id, site_id, user_id, label, hash, scopes, expires_at, created_at, updated_at${kind[0]}${bounds[0]}) VALUES (${quote(token.id)}, ${quote(token.site)}, ${quote(token.userId)}, ${quote(token.label)}, ${quote(token.hash)}, ${quote(JSON.stringify(scopes))}, ${token.expiresAt === null ? 'NULL' : quote(token.expiresAt)}, ${quote(token.now)}, ${quote(token.now)}${kind[1]}${bounds[1]});`
 }
 
 export interface InitialStructure {
@@ -323,11 +326,11 @@ export function tokenSitesQuery(): string {
 }
 
 export function listTokens(site: string, bounded: boolean): string {
-  return `SELECT tokens.id AS id, tokens.label AS label, tokens.scopes AS scopes, tokens.expires_at AS expires_at, tokens.revoked_at AS revoked_at, tokens.last_used_at AS last_used_at, tokens.created_at AS created_at, ${bounded ? 'tokens.bounds' : 'NULL'} AS bounds, users.name AS user_name, users.kind AS user_kind FROM tokens JOIN users ON users.id = tokens.user_id WHERE tokens.site_id = ${quote(site)} ORDER BY tokens.created_at, tokens.id;`
+  return `SELECT tokens.id AS id, tokens.kind AS kind, tokens.label AS label, tokens.scopes AS scopes, tokens.expires_at AS expires_at, tokens.revoked_at AS revoked_at, tokens.last_used_at AS last_used_at, tokens.created_at AS created_at, ${bounded ? 'tokens.bounds' : 'NULL'} AS bounds, users.name AS user_name, users.kind AS user_kind, members.role AS role FROM tokens JOIN users ON users.id = tokens.user_id LEFT JOIN members ON members.user_id = tokens.user_id AND members.site_id = tokens.site_id WHERE tokens.site_id = ${quote(site)} ORDER BY tokens.created_at, tokens.id;`
 }
 
 export function agentMemberQuery(site: string, userId: string): string {
-  return `SELECT users.id AS id, users.name AS name FROM members JOIN users ON users.id = members.user_id WHERE members.site_id = ${quote(site)} AND members.user_id = ${quote(userId)} AND users.kind = 'agent';`
+  return `SELECT users.id AS id, users.name AS name, members.role AS role FROM members JOIN users ON users.id = members.user_id WHERE members.site_id = ${quote(site)} AND members.user_id = ${quote(userId)} AND users.kind = 'agent';`
 }
 
 export function revokeToken(id: string, site: string | undefined, now: string): string {

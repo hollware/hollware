@@ -1,3 +1,4 @@
+import { json } from './json.ts'
 import {
   AGENT_SCOPE_CEILING,
   canSignPreviews,
@@ -9,6 +10,8 @@ import {
   isScope,
   newId,
   parseHollwareEvent,
+  boundedGrant,
+  parseTokenBounds,
   PERSONAL_TOKEN_TTL_DAYS,
   PREVIEW_EMBED_PARAM,
   PREVIEW_QUERY_PARAM,
@@ -20,7 +23,8 @@ import {
 import { and, desc, eq, isNull } from 'drizzle-orm'
 import type { Context, Hono } from 'hono'
 import { insufficientScope } from '../auth/index.ts'
-import { isRole, mayAssign, ROLES, type Role } from '../auth/roles.ts'
+import { parseTokenScopes } from '../auth/token-check.ts'
+import { effectiveScopes, isRole, mayAssign, ROLES, type Role } from '../auth/roles.ts'
 import { languageOf, sendInvitation } from '../identity/invitation-mail.ts'
 import { anonymizePerson, formerPeople } from '../identity/anonymize.ts'
 import { removeMember, setRole, type PeopleChange } from '../identity/people.ts'
@@ -102,10 +106,6 @@ export interface AdminApiOptions {
   readonly log?: (entry: GatewayLogEntry) => void
 }
 
-function json(body: unknown, status = 200): Response {
-  return Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
-}
-
 const REFUSAL_CODES = {
   400: 'invalid_input',
   403: 'forbidden',
@@ -129,17 +129,6 @@ interface AuditNote {
 
 function refused(message: string, fix: string, status: 400 | 403 | 404 | 409 = 400): Response {
   return json({ code: REFUSAL_CODES[status], message, fix }, status)
-}
-
-function parseScopes(json: string): Scope[] {
-  try {
-    const value: unknown = JSON.parse(json)
-    return Array.isArray(value)
-      ? value.filter((scope): scope is Scope => typeof scope === 'string' && isScope(scope))
-      : []
-  } catch {
-    return []
-  }
 }
 
 function invitationDays(value: unknown, fallback: number): number | null {
@@ -530,6 +519,8 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
           kind: tokens.kind,
           label: tokens.label,
           scopes: tokens.scopes,
+          bounds: tokens.bounds,
+          role: members.role,
           user: users.name,
           userId: tokens.userId,
           userKind: users.kind,
@@ -540,9 +531,35 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
         })
         .from(tokens)
         .innerJoin(users, eq(users.id, tokens.userId))
+        .leftJoin(
+          members,
+          and(eq(members.userId, tokens.userId), eq(members.siteId, tokens.siteId)),
+        )
         .where(eq(tokens.siteId, person.site))
         .orderBy(desc(tokens.createdAt), desc(tokens.id))
-      return json({ tokens: rows.map((row) => ({ ...row, scopes: parseScopes(row.scopes) })) })
+      return json({
+        tokens: rows.map(({ bounds, role, ...row }) => {
+          const granted = boundedGrant(bounds, row.kind, role) ?? {
+            scopes: effectiveScopes(role, parseTokenScopes(row.scopes)),
+          }
+          const refused = typeof granted === 'string'
+          const stored: readonly unknown[] =
+            bounds === null
+              ? parseTokenScopes(row.scopes)
+              : (parseTokenBounds(bounds, row.kind)?.scopes ?? [])
+          return {
+            ...row,
+            scopes: refused
+              ? []
+              : granted.scopes.filter(
+                  (scope) =>
+                    stored.includes(scope) && (row.kind !== 'read' || scope === 'content:read'),
+                ),
+            refused,
+            refusal: refused ? granted : null,
+          }
+        }),
+      })
     }),
   )
 

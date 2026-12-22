@@ -1,8 +1,5 @@
+import { isRecord } from '../records.ts'
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY } from '@modelcontextprotocol/server'
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 const MAX_CLIENT_FIELD_LENGTH = 120
 

@@ -1,3 +1,5 @@
+import { json, refused } from '../http/json.ts'
+import { isRecord } from '../records.ts'
 import {
   HollwareError,
   type ResolvedAuth,
@@ -53,10 +55,6 @@ function federationCookie(binding: string): string {
 const ENDED_FEDERATION = `${FEDERATE_COOKIE}=; HttpOnly; Secure; SameSite=Lax; Path=/auth/federate; Max-Age=0`
 
 const ENDED_COOKIE = `${SESSION_COOKIE}=; HttpOnly; Secure; SameSite=Lax; Path=/authorize; Max-Age=0`
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 export interface IdentityOptions {
   readonly clock: Clock
@@ -274,13 +272,11 @@ export function installIdentity(app: Hono<GatewayEnv>, options: IdentityOptions)
   })
 
   const passkeysOff = () =>
-    Response.json(
-      {
-        code: 'forbidden',
-        message: 'This Hollware does not sign people in with passkeys.',
-        fix: 'Sign in with your account at /signin.',
-      },
-      { status: 403, headers: { 'cache-control': 'no-store' } },
+    refused(
+      'forbidden',
+      'This Hollware does not sign people in with passkeys.',
+      'Sign in with your account at /signin.',
+      403,
     )
   app.use('/auth/register/*', async (_c, next) => (options.auth.passkeys ? next() : passkeysOff()))
   app.use('/auth/signin/*', async (_c, next) => (options.auth.passkeys ? next() : passkeysOff()))
@@ -404,6 +400,6 @@ export function installIdentity(app: Hono<GatewayEnv>, options: IdentityOptions)
         target: { type: 'user', id: userId },
       })
     }
-    return c.json({ ok: true }, 200, { 'set-cookie': ENDED_COOKIE, 'cache-control': 'no-store' })
+    return json({ ok: true }, 200, { 'set-cookie': ENDED_COOKIE })
   })
 }
