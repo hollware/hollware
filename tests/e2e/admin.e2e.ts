@@ -2042,6 +2042,12 @@ test('a form the owner types in keeps their words when an agent changes the same
     await expect(ours.getByRole('button', { name: 'Save the layout' })).toBeDisabled()
     await expect(ours.getByRole('textbox')).toBeDisabled()
     await owner.unroute('**/v1/ops/get_changeset')
+    const layoutsRead = owner.getByRole('region', { name: 'Layouts', exact: true })
+    await layoutsRead.getByRole('button', { name: 'Try again' }).click()
+    await expect(layoutsRead.getByText('The layouts of the ChangeSet were not read')).toHaveCount(0)
+    await expect(ours.getByRole('textbox')).toBeEnabled()
+    await ours.getByRole('textbox').fill('title')
+    await expect(ours.getByRole('button', { name: 'Save the layout' })).toBeEnabled()
     await agent.call('abandon_changeset', { id: behind })
   } finally {
     await agent.call('abandon_changeset', { id })
