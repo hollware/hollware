@@ -23,10 +23,7 @@ export function firstSteps(input: {
   readonly now: string
 }): Step[] {
   const agent = input.tokens.some(
-    (token) =>
-      token.kind === 'personal' &&
-      tokenState(token) === 'live' &&
-      (token.expiresAt === null || token.expiresAt > input.now),
+    (token) => token.kind === 'personal' && tokenState(token, new Date(input.now)) === 'live',
   )
   return [
     { key: 'agent', to: '/settings/tokens', done: agent },

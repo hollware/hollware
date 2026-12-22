@@ -2,8 +2,10 @@ import {
   AGENT_SCOPE_CEILING,
   BOUNDED_SCOPES,
   boundedGrant,
+  effectiveScopes,
   hashPersonalToken,
   isRole,
+  isScope,
   PERSONAL_TOKEN_TTL_DAYS,
   ROLE_SCOPES,
   type Scope,
@@ -96,9 +98,10 @@ export const TOKEN_CREATE_USAGE = [
 export const TOKEN_LIST_USAGE = [
   'Usage: hollware token list [--site <key>] [--local | --remote] [--database <name>]',
   '',
-  'Lists the tokens of a site: id, label, whose, status, expiry, last use and scopes. Never the hashes.',
+  'Lists the tokens of a site: id, label, whose, status, expiry, last use and the scopes Hollware grants. Never the hashes.',
   'Hollware refuses a bounded token whose stored bounds are incomplete, "refused (bounds)", or whose',
-  'member\'s role allows none of its scopes, "refused (role)", and any token whose user is no member, "refused (member)".',
+  'member\'s role allows none of its scopes or is no role, "refused (role)", and any token whose user is no member, "refused (member)".',
+  'A revoked token shows "revoked" and an expired one "expired" before any refusal, as Hollware checks them.',
   '',
   'Options:',
   ...WHERE_FLAGS,
@@ -464,26 +467,24 @@ function text(value: unknown, otherwise = ''): string {
 
 function statusOf(row: Row, now: Date): string {
   if (typeof row.revoked_at === 'string') return 'revoked'
-  const granted = boundedOf(row)
-  if (typeof granted === 'string') return `refused (${granted})`
-  if (typeof row.expires_at === 'string' && Date.parse(row.expires_at) <= now.getTime()) {
-    return 'expired'
+  if (typeof row.expires_at === 'string') {
+    const instant = Date.parse(row.expires_at)
+    if (Number.isNaN(instant) || instant <= now.getTime()) return 'expired'
   }
-  return 'active'
+  const granted = boundedOf(row)
+  return typeof granted === 'string' ? `refused (${granted})` : 'active'
 }
 
-function scopesOf(value: unknown): string {
-  if (typeof value !== 'string') return ''
+function scopesOf(row: Row): Scope[] {
   try {
-    const parsed: unknown = JSON.parse(value)
-    if (Array.isArray(parsed)) {
-      return parsed
-        .filter((scope): scope is string => typeof scope === 'string')
-        .map(printable)
-        .join(' ')
-    }
-  } catch {}
-  return printable(value)
+    const parsed: unknown = typeof row.scopes === 'string' ? JSON.parse(row.scopes) : null
+    const stored = Array.isArray(parsed) ? parsed.filter(isScope) : []
+    return effectiveScopes(typeof row.role === 'string' ? row.role : null, stored).filter(
+      (scope) => row.kind !== 'read' || scope === 'content:read',
+    )
+  } catch {
+    return []
+  }
 }
 
 function boundedOf(row: Row): ReturnType<typeof boundedGrant> {
@@ -497,7 +498,7 @@ function boundedOf(row: Row): ReturnType<typeof boundedGrant> {
 function scopesShown(row: Row): string {
   const granted = boundedOf(row)
   return granted === null
-    ? scopesOf(row.scopes)
+    ? scopesOf(row).join(' ')
     : typeof granted === 'string'
       ? ''
       : granted.scopes.join(' ')

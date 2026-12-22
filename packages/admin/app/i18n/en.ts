@@ -1950,6 +1950,7 @@ export const en = {
     empty: 'No tokens yet.',
     revoked: 'revoked',
     refused: 'refused',
+    expired: 'expired',
     refusedNote: {
       bounds:
         'Hollware refuses this token: its stored bounds are incomplete. Revoke it and make a new one.',

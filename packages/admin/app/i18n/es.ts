@@ -1995,6 +1995,7 @@ export const es: Messages = {
     empty: 'Todavía no hay tokens.',
     revoked: 'revocado',
     refused: 'rechazado',
+    expired: 'vencido',
     refusedNote: {
       bounds:
         'Hollware rechaza este token: los límites que guarda están incompletos. Revócalo y crea uno nuevo.',

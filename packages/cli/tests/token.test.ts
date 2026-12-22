@@ -696,11 +696,11 @@ describe('hollware token list', () => {
     expect(wrangler.calls[1]?.args[6]).not.toContain('hash')
     expect(out).toEqual([
       [
-        'ID                              LABEL          WHOSE          STATUS            EXPIRES                   LAST USED                 SCOPES                                                   BOUNDS',
-        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  hollware init  Sergio         active            2027-01-10T12:00:00.000Z  2026-10-12T11:00:00.000Z  content:read content:write content:publish schema:admin  none',
-        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VX  ci             agent gateway  expired           2026-10-01T00:00:00.000Z  never                     content:read                                             collections guides; paths handbook,docs/setup',
-        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VY  old laptop     owner          revoked           2027-01-10T12:00:00.000Z  never                     content:read content:write                               none',
-        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VZ  before 2.5.1   owner          refused (bounds)  never                     never                                                                              collections blog',
+        'ID                              LABEL          WHOSE          STATUS            EXPIRES                   LAST USED                 SCOPES                                                                                                                                                                                                      BOUNDS',
+        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  hollware init  Sergio         active            2027-01-10T12:00:00.000Z  2026-10-12T11:00:00.000Z  content:read content:write content:publish schema:admin review:read review:comment entries:write changesets:write menus:manage layouts:manage media:write versions:manage analytics:manage webhooks:manage  none',
+        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VX  ci             agent gateway  expired           2026-10-01T00:00:00.000Z  never                     content:read                                                                                                                                                                                                collections guides; paths handbook,docs/setup',
+        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VY  old laptop     owner          revoked           2027-01-10T12:00:00.000Z  never                     content:read content:write review:read review:comment entries:write changesets:write menus:manage layouts:manage media:write                                                                                none',
+        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VZ  before 2.5.1   owner          refused (bounds)  never                     never                                                                                                                                                                                                                                 collections blog',
       ].join('\n'),
     ])
     expect(out.join('\n')).not.toMatch(/[def]{64}/)
@@ -869,7 +869,7 @@ describe('hollware token list', () => {
         out: [
           [
             'ID                              LABEL  WHOSE   STATUS  EXPIRES  LAST USED  SCOPES',
-            'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  ci     Sergio  active  never    never      content:read',
+            'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  ci     Sergio  active  never    never      content:read review:read',
           ].join('\n'),
         ],
         err: [
@@ -906,9 +906,91 @@ describe('hollware token list', () => {
 
     expect(lines.map((line) => [column('STATUS', line), column('SCOPES', line)])).toEqual([
       ['refused (member)', ''],
-      ['active', 'content:read'],
+      ['active', 'content:read review:read'],
     ])
   })
+
+  it('shows a token in the order the Worker checks it: revoked, then expired, then refused', async () => {
+    const row = {
+      id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+      kind: 'personal',
+      label: 'ci',
+      scopes: '["content:read"]',
+      expires_at: '2026-10-01T00:00:00.000Z',
+      revoked_at: null,
+      last_used_at: null,
+      bounds: null,
+      user_name: 'Sergio',
+      user_kind: 'person',
+      role: null,
+    }
+    const wrangler = fakeWrangler(
+      d1([{ id: 'blog' }], [{ bounded: 1 }]),
+      d1([
+        row,
+        { ...row, bounds: '{"collections":["blog"],"scopes":[]}', role: 'owner' },
+        { ...row, bounds: '{"collections":["blog"],"scopes":["content:write"]}', role: 'reviewer' },
+        { ...row, expires_at: 'soon', role: 'guest' },
+        { ...row, revoked_at: '2026-09-01T00:00:00.000Z' },
+        { ...row, expires_at: null },
+      ]),
+    )
+    const project = setup(wrangler)
+
+    const { out } = await project.run(['token', 'list'])
+    const [header = '', ...lines] = out[0]?.split('\n') ?? []
+
+    expect(lines.map((line) => line.slice(header.indexOf('STATUS')).split(/\s{2,}/)[0])).toEqual([
+      'expired',
+      'expired',
+      'expired',
+      'expired',
+      'revoked',
+      'refused (member)',
+    ])
+  })
+
+  it.each([
+    ['owner', 'personal', '["content:read","everything"]', 'active', 'content:read review:read'],
+    [
+      'reviewer',
+      'personal',
+      '["content:read","content:write","content:publish"]',
+      'active',
+      'content:read review:read review:comment',
+    ],
+    ['owner', 'read', '["content:read"]', 'active', 'content:read'],
+    ['guest', 'personal', '["content:read"]', 'refused (role)', ''],
+  ])(
+    'shows of a token without bounds of a member who is %s, a %s token holding %s, only what the Worker grants',
+    async (role, kind, scopes, status, granted) => {
+      const wrangler = fakeWrangler(
+        d1([{ id: 'blog' }], [{ bounded: 1 }]),
+        d1([
+          {
+            id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+            kind,
+            label: 'ci',
+            scopes,
+            expires_at: null,
+            revoked_at: null,
+            last_used_at: null,
+            bounds: null,
+            user_name: 'Sergio',
+            user_kind: 'person',
+            role,
+          },
+        ]),
+      )
+      const project = setup(wrangler)
+
+      const { out } = await project.run(['token', 'list'])
+      const [header = '', line = ''] = out[0]?.split('\n') ?? []
+      const column = (name: string) => line.slice(header.indexOf(name)).split(/\s{2,}/)[0]
+
+      expect([column('STATUS'), column('SCOPES')]).toEqual([status, granted])
+    },
+  )
 
   it('lists the tokens of a site where none has bounds without the column of bounds', async () => {
     const wrangler = fakeWrangler(
@@ -935,7 +1017,7 @@ describe('hollware token list', () => {
       out: [
         [
           'ID                              LABEL  WHOSE   STATUS  EXPIRES  LAST USED  SCOPES',
-          'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  ci     Sergio  active  never    never      content:read',
+          'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  ci     Sergio  active  never    never      content:read review:read',
         ].join('\n'),
       ],
       err: [],

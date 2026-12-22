@@ -143,7 +143,10 @@ describe("the admin's own routes", () => {
     expect(created.scopes).toEqual(['content:read', 'content:publish'])
     expect(created.secret).toMatch(/^hw_pat_/)
     const row = listed.tokens.find((token) => token['id'] === created.id)
-    expect(row).toMatchObject({ label: 'Agent', scopes: ['content:read', 'content:publish'] })
+    expect(row).toMatchObject({
+      label: 'Agent',
+      scopes: ['content:read', 'content:publish', 'review:read'],
+    })
     expect(row).not.toHaveProperty('hash')
     expect(JSON.stringify(listed)).not.toContain(created.secret)
     expect([before.status, after.status]).toEqual([200, 401])
@@ -273,12 +276,45 @@ describe("the admin's own routes", () => {
     expect(before).toEqual([
       [['content:write', 'entries:write', 'changesets:write'], false, null],
       [['content:write', 'entries:write', 'changesets:write'], false, null],
-      [['content:write'], false, null],
+      [
+        [
+          'content:write',
+          'review:comment',
+          'entries:write',
+          'changesets:write',
+          'menus:manage',
+          'layouts:manage',
+          'media:write',
+        ],
+        false,
+        null,
+      ],
     ])
     expect(await list()).toEqual([
       [[], true, 'role'],
       [[], true, 'member'],
       [[], true, 'member'],
+    ])
+  })
+
+  it('list a token without bounds by what the Worker grants it: its scopes with those they imply that its role allows, and only content:read for a read token', async () => {
+    const worker = boot()
+    const owner = await adminPerson(worker, 'owner')
+    const reviewer = await adminPerson(worker, 'reviewer')
+    const personal = await seedToken(env.DB, SITE_KEY, {
+      userId: reviewer.userId,
+      scopes: ['content:read', 'content:write', 'content:publish'],
+    })
+    const read = await seedToken(env.DB, SITE_KEY, { userId: owner.userId, read: true })
+
+    const listed = await (
+      await call(worker, owner.access, '/v1/admin/tokens')
+    ).json<{ tokens: Record<string, unknown>[] }>()
+    const of = (id: string) => listed.tokens.find((token) => token['id'] === id)
+
+    expect([of(personal.tokenId), of(read.tokenId)]).toMatchObject([
+      { scopes: ['content:read', 'review:read', 'review:comment'], refused: false },
+      { scopes: ['content:read'], refused: false },
     ])
   })
 

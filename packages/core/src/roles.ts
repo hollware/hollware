@@ -70,14 +70,14 @@ export type BoundedRefusal = 'bounds' | 'role' | 'member'
  * that the role allows. Else why it refuses the token: `bounds` when `parseTokenBounds` refuses
  * them or they store no bounded scope, `member` when its user is no member of the site, `role`
  * when the member's role is no role or allows none of them. A token without bounds gets `null`,
- * or `member` when its user is no member.
+ * `member` when its user is no member, or `role` when the member's role is no role.
  */
 export function boundedGrant(
   json: string | null,
   kind: string,
   role: string | null,
 ): BoundedGrant | BoundedRefusal | null {
-  if (json === null) return role === null ? 'member' : null
+  if (json === null) return role === null ? 'member' : isRole(role) ? null : 'role'
   const stored = parseTokenBounds(json, kind)
   const bounded = withImplied(stored?.scopes.filter(isScope) ?? []).filter((scope) =>
     BOUNDED_SCOPES.includes(scope),

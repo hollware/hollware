@@ -23,7 +23,7 @@ import { and, desc, eq, isNull } from 'drizzle-orm'
 import type { Context, Hono } from 'hono'
 import { insufficientScope } from '../auth/index.ts'
 import { parseTokenScopes } from '../auth/token-check.ts'
-import { isRole, mayAssign, ROLES, type Role } from '../auth/roles.ts'
+import { effectiveScopes, isRole, mayAssign, ROLES, type Role } from '../auth/roles.ts'
 import { languageOf, sendInvitation } from '../identity/invitation-mail.ts'
 import { anonymizePerson, formerPeople } from '../identity/anonymize.ts'
 import { removeMember, setRole, type PeopleChange } from '../identity/people.ts'
@@ -539,7 +539,9 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
       return json({
         tokens: rows.map(({ bounds, role, ...row }) => {
           const granted = boundedGrant(bounds, row.kind, role) ?? {
-            scopes: parseTokenScopes(row.scopes),
+            scopes: effectiveScopes(role, parseTokenScopes(row.scopes)).filter(
+              (scope) => row.kind !== 'read' || scope === 'content:read',
+            ),
           }
           const refused = typeof granted === 'string'
           return {

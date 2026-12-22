@@ -185,11 +185,27 @@ describe('the end of a token', () => {
 })
 
 describe('the state of a token in the list', () => {
+  const now = new Date('2026-12-22T00:00:00.000Z')
+
   it('shows as refused a token the server refuses, until it is revoked', () => {
-    expect(tokenState({ revokedAt: null, refused: true })).toBe('refused')
-    expect(tokenState({ revokedAt: '2026-12-01T00:00:00.000Z', refused: true })).toBe('revoked')
-    expect(tokenState({ revokedAt: null, refused: false })).toBe('live')
-    expect(tokenState({ revokedAt: null })).toBe('live')
+    expect(tokenState({ revokedAt: null, refused: true }, now)).toBe('refused')
+    expect(tokenState({ revokedAt: '2026-12-01T00:00:00.000Z', refused: true }, now)).toBe(
+      'revoked',
+    )
+    expect(tokenState({ revokedAt: null, refused: false }, now)).toBe('live')
+    expect(tokenState({ revokedAt: null }, now)).toBe('live')
+  })
+
+  it('shows a token by the order of the Worker: revoked, then expired, then refused', () => {
+    expect(
+      [
+        { revokedAt: '2026-12-01T00:00:00.000Z', expiresAt: '2026-12-02T00:00:00.000Z' },
+        { revokedAt: null, expiresAt: '2026-12-22T00:00:00.000Z', refused: true },
+        { revokedAt: null, expiresAt: 'soon', refused: false },
+        { revokedAt: null, expiresAt: '2026-12-22T00:00:00.001Z', refused: true },
+        { revokedAt: null, expiresAt: null, refused: false },
+      ].map((token) => tokenState(token, now)),
+    ).toEqual(['revoked', 'expired', 'expired', 'refused', 'live'])
   })
 })
 

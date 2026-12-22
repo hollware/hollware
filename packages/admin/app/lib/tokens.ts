@@ -71,11 +71,20 @@ export function grantedBy(chosen: readonly string[]): readonly string[] {
 
 export type TokenRefusal = 'bounds' | 'role' | 'member'
 
-export function tokenState(token: {
-  readonly revokedAt: string | null
-  readonly refused?: boolean
-}): 'revoked' | 'refused' | 'live' {
-  return token.revokedAt !== null ? 'revoked' : token.refused === true ? 'refused' : 'live'
+export function tokenState(
+  token: {
+    readonly revokedAt: string | null
+    readonly expiresAt?: string | null
+    readonly refused?: boolean
+  },
+  now: Date,
+): 'revoked' | 'expired' | 'refused' | 'live' {
+  if (token.revokedAt !== null) return 'revoked'
+  if (typeof token.expiresAt === 'string') {
+    const instant = Date.parse(token.expiresAt)
+    if (Number.isNaN(instant) || instant <= now.getTime()) return 'expired'
+  }
+  return token.refused === true ? 'refused' : 'live'
 }
 
 export function refusalOf(token: { readonly refusal?: TokenRefusal | null }): TokenRefusal {
