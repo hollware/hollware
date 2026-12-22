@@ -396,9 +396,5 @@ it('finds the places of an id from the index of each, scanning only the id and i
     entry,
     open,
     item,
-    'SCAN ids',
-    entry,
-    open,
-    item,
   ])
 })

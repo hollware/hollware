@@ -39,14 +39,12 @@ export function createSiteStore(db: D1Like, options: { readonly clock?: Clock } 
     findEntry: (site, ref, view) => reads.findEntry(database, site, ref, view),
     findEntryById: (site, id, view) => reads.findEntryById(database, site, id, view),
     placesOf: (site, id) =>
-      database.all(sql`with ids(id) as (select ${id} union select entry_id from revisions where id = ${id} and site_id = ${site}),
-        held as (select e.collection as collection, i.slug_path as current, i.base_slug_path as base
+      database.all(sql`with ids(id) as (select ${id} union select entry_id from revisions where id = ${id} and site_id = ${site})
+        select e.collection as "collection", e.slug_path as "slugPath" from ids cross join entries as e where e.id = ids.id and e.site_id = ${site}
+        union all select e.collection, i.slug_path
           from ids cross join entries as e cross join changesets as c cross join changeset_items as i
           where e.id = ids.id and e.site_id = ${site} and c.site_id = ${site} and c.status = 'open'
-            and i.site_id = ${site} and i.changeset_id = c.id and i.entry_id = ids.id)
-        select e.collection as "collection", e.slug_path as "slugPath" from ids cross join entries as e where e.id = ids.id and e.site_id = ${site}
-        union all select collection, current from held where current is not null
-        union all select collection, base from held where base is not null`),
+            and i.site_id = ${site} and i.changeset_id = c.id and i.entry_id = ids.id and i.slug_path is not null`),
     listEntries: (site, query) => reads.listEntries(database, site, query),
     childrenOf: (site, ref, view) => reads.childrenOf(database, site, ref, view),
     descendantsOf: (site, ref) => reads.descendantsOf(database, site, ref),

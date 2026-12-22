@@ -1327,7 +1327,7 @@ describe('a bounded token and the ids of entries no view of its own holds', () =
     ])
   })
 
-  it('judges an entry by its row and the items of open ChangeSets, never by a closed one', async () => {
+  it('judges an entry by its row and the moves of open ChangeSets, never by a closed one', async () => {
     const { call, owner, tag, ids, version, write } = await world()
     const made = await write({
       collection: 'guides',
@@ -1408,8 +1408,92 @@ describe('a bounded token and the ids of entries no view of its own holds', () =
     ])
     expect({ staged, movedLive, activated }).toEqual({
       staged: [outside, outside],
-      movedLive: [outside, outside],
+      movedLive: [`No ${drifter}.`, outside],
       activated: [`No ${drifter}.`, `No ${ids.setup}.`],
+    })
+  })
+
+  it('judges an entry by where it is now, not by the place an open ChangeSet edited it at', async () => {
+    const { call, owner, tag, ids, write } = await world()
+    const made = await write({
+      collection: 'guides',
+      slug: `stale-${tag}`,
+      parent: `other-${tag}`,
+      markdown: markdown('Stale'),
+    })
+    const stale = String(field(made.body, 'entry', 'id'))
+    const open = async (key: string) =>
+      String(
+        field(
+          (await call('create_changeset', { idempotencyKey: `${key}-${tag}`, title: key }, owner))
+            .body,
+          'changeset',
+          'id',
+        ),
+      )
+    const edits = await open('edits')
+    const edited = await call(
+      'update_draft',
+      {
+        idempotencyKey: `edit-${tag}-stale`,
+        id: stale,
+        version: 1,
+        changeset: edits,
+        markdown: markdown(`Stale ${tag} again`),
+      },
+      owner,
+    )
+    await siteSql(SITE_KEY)
+      .prepare('UPDATE entries SET slug_path = ?1, parent_id = ?2 WHERE id = ?3')
+      .bind(`handbook-${tag}/stale-${tag}`, ids.handbook, stale)
+      .run()
+    const context = {
+      site: { ...SITE, key: SITE_KEY },
+      principal: tokenPrincipal(),
+      view: 'head' as const,
+      store: storeOf(env.DB, CLOCK),
+      clock: CLOCK,
+      client: null,
+      requestId: 'req_bounded',
+    }
+    const bounds = { collections: ['guides'], paths: [`handbook-${tag}`], changeset: null }
+    const judged = () =>
+      admit('describe_site', {}, context, bounds, async () => {
+        throw new HollwareError('invalid_input', `No ${stale}.`, 'Fix it.')
+      }).then(
+        () => 'answered',
+        (error: Error) => error.message,
+      )
+    const item = () =>
+      siteSql(SITE_KEY)
+        .prepare(
+          'SELECT base_slug_path AS base, slug_path AS path FROM changeset_items WHERE entry_id = ?1 ORDER BY created_at, id',
+        )
+        .bind(stale)
+        .all<{ base: string; path: string | null }>()
+
+    const edit = await judged()
+    const away = await call(
+      'move_entry',
+      {
+        idempotencyKey: `move-${tag}-stale`,
+        id: stale,
+        version: 1,
+        parent: `other-${tag}`,
+        changeset: await open('away'),
+      },
+      owner,
+    )
+    const leaving = await judged()
+
+    expect([field(edited.body, 'outcome'), field(away.body, 'outcome')]).toEqual(['saved', 'moved'])
+    expect((await item()).results).toEqual([
+      { base: `other-${tag}/stale-${tag}`, path: null },
+      { base: `handbook-${tag}/stale-${tag}`, path: `other-${tag}/stale-${tag}` },
+    ])
+    expect({ edit, leaving }).toEqual({
+      edit: `No ${stale}.`,
+      leaving: OUTSIDE.message.replace('handbook', `handbook-${tag}`),
     })
   })
 })
