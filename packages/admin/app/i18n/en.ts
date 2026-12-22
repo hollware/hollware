@@ -1708,6 +1708,9 @@ export const en = {
     noApps: 'No apps connected.',
     thisAdmin: 'this admin',
     thisAdminNote: 'Sign out to end it',
+    unclassified: 'not classified yet',
+    unclassifiedNote:
+      'Hollware cannot tell yet whether this is the admin. Reload once KV answers again.',
     revoke: (name: string) => `Revoke ${name}`,
     revokeTitle: (name: string) => `Revoke ${name}?`,
     revokeBody:

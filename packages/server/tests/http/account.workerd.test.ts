@@ -1086,7 +1086,7 @@ describe("a person's sessions", () => {
     expect([status, apps?.map((app) => app.admin)]).toEqual([200, [true]])
   })
 
-  it('lists the apps connected before and after a sign-out everywhere while KV cannot import pending origins, and refuses to revoke one until KV can tell', async () => {
+  it('lists the apps connected before and after a sign-out everywhere while KV cannot import pending origins, marks the earlier one unclassified and revokes only the later one', async () => {
     const worker = boot({ config: WITH_REGISTRATION })
     const me = await person(worker)
     const before = await connectApp(worker, me.cookie, 'Before the cutoff')
@@ -1099,12 +1099,17 @@ describe("a person's sessions", () => {
     const page = await call(worker, again.access, '/v1/admin/account')
     const status = page.status
     const { apps } = await page.json<{
-      apps?: { grantId: string; clientId: string; admin: boolean }[]
+      apps?: { grantId: string; clientId: string; admin: boolean | null }[]
     }>()
     const listed = (clientId: string) => apps?.find((app) => app.clientId === clientId)
-    const revoked = await call(worker, again.access, '/v1/admin/account/apps/revoke', {
-      grantId: listed(after.clientId)?.grantId,
-    })
+    const revoke = (clientId: string) =>
+      call(worker, again.access, '/v1/admin/account/apps/revoke', {
+        grantId: listed(clientId)?.grantId,
+      })
+    const held = await revoke(before.clientId)
+    const revoked = await revoke(after.clientId)
+    const answer = await revoked.json()
+    const left = await mcpStatus(worker, after.access)
     Reflect.set(worker.env, 'OAUTH_KV', env.OAUTH_KV)
     await drain()
 
@@ -1113,8 +1118,56 @@ describe("a person's sessions", () => {
       apps?.length,
       listed(before.clientId)?.admin,
       listed(after.clientId)?.admin,
+      held.status,
       revoked.status,
-    ]).toEqual([200, 3, false, false, 503])
+      answer,
+      left,
+    ]).toEqual([
+      200,
+      3,
+      null,
+      false,
+      503,
+      200,
+      { outcome: 'revoked', grantId: listed(after.clientId)?.grantId },
+      401,
+    ])
+  })
+
+  it('marks unclassified, not as an app, a closed grant of an admin client only KV registers while KV cannot import its origin, and leaves it out once KV can', async () => {
+    await fresh()
+    const worker = boot()
+    const me = await person(worker)
+    await env.OAUTH_KV.put('hollware:admin-client:https://old.example/callback', 'kv-only-admin')
+    const name = 'grant:' + me.userId + ':kv-only'
+    await env.OAUTH_KV.put(
+      name,
+      JSON.stringify({
+        id: 'kv-only',
+        clientId: 'kv-only-admin',
+        userId: me.userId,
+        scope: [],
+        createdAt: 1,
+        metadata: { site: SITE_KEY, signedInAt: SIGNED_IN.toISOString() },
+      }),
+    )
+    Reflect.set(worker.env, 'HOLLWARE_PREVIOUS_ADMIN_ORIGINS', 'https://old.example')
+    Reflect.set(worker.env, 'OAUTH_KV', unreadable(env.OAUTH_KV))
+    await call(worker, me.access, '/v1/admin/account/sessions/end', {})
+    const again = await signInAdmin(worker, await sessionOf(me.userId, new Date(LATER)))
+    const listed = async () =>
+      (
+        await (
+          await call(worker, again.access, '/v1/admin/account')
+        ).json<{ apps: { grantId: string; admin: boolean | null }[] }>()
+      ).apps.find(({ grantId }) => grantId === 'kv-only')?.admin
+    const unknown = await listed()
+    Reflect.set(worker.env, 'OAUTH_KV', env.OAUTH_KV)
+    const known = await listed()
+    await env.OAUTH_KV.delete('hollware:admin-client:https://old.example/callback')
+    await drain()
+
+    expect([unknown, known]).toEqual([null, undefined])
   })
 
   it('imports pending origins once a request and reads the admin registrations of D1 once before and once after', async () => {
