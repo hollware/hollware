@@ -226,9 +226,54 @@ describe("the admin's own routes", () => {
     const of = (id: string) => listed.tokens.find((token) => token['id'] === id)
 
     expect([of(handEdited), of(noScope), of(byRole)]).toMatchObject([
-      { scopes: [], refused: true },
-      { scopes: ['entries:write'], refused: false },
-      { scopes: ['content:read'], refused: false },
+      { scopes: [], refused: true, refusal: 'bounds' },
+      { scopes: ['entries:write'], refused: false, refusal: null },
+      { scopes: ['content:read'], refused: false, refusal: null },
+    ])
+  })
+
+  it("list a bounded token as refused for its role once its member's role allows none of its scopes, and for its member once they leave the site", async () => {
+    const worker = boot()
+    const owner = await adminPerson(worker, 'owner')
+    const lowered = await adminPerson(worker, 'author')
+    const leaving = await adminPerson(worker, 'author')
+    const seed = async (userId: string) =>
+      (
+        await seedToken(env.DB, SITE_KEY, {
+          userId,
+          scopes: ['content:write'],
+          bounds: '{"collections":["blog"]}',
+        })
+      ).tokenId
+    const byRole = await seed(lowered.userId)
+    const byMember = await seed(leaving.userId)
+    const list = async () => {
+      const listed = await (
+        await call(worker, owner.access, '/v1/admin/tokens')
+      ).json<{ tokens: Record<string, unknown>[] }>()
+      return [byRole, byMember].map((id) => {
+        const token = listed.tokens.find((one) => one['id'] === id)
+        return [token?.['scopes'], token?.['refused'], token?.['refusal']]
+      })
+    }
+    const before = await list()
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE members SET role = 'reviewer' WHERE user_id = ?1 AND site_id = ?2",
+      ).bind(lowered.userId, SITE_KEY),
+      env.DB.prepare('DELETE FROM members WHERE user_id = ?1 AND site_id = ?2').bind(
+        leaving.userId,
+        SITE_KEY,
+      ),
+    ])
+
+    expect(before).toEqual([
+      [['content:write', 'entries:write', 'changesets:write'], false, null],
+      [['content:write', 'entries:write', 'changesets:write'], false, null],
+    ])
+    expect(await list()).toEqual([
+      [[], true, 'role'],
+      [[], true, 'member'],
     ])
   })
 

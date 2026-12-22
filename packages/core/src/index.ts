@@ -323,6 +323,7 @@ export {
   ROLE_SCOPES,
   ROLES,
   type BoundedGrant,
+  type BoundedRefusal,
   type Role,
 } from './roles.ts'
 export {

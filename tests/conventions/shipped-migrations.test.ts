@@ -38,6 +38,11 @@ function blobsOf(ids: readonly string[]): Map<string, string> {
 
 function shippedReleases() {
   const tags = git('tag', '--list', '@hollware/server@*').split('\n').filter(Boolean).sort()
+  if (tags.length === 0) {
+    throw new Error(
+      'This clone holds no tag @hollware/server@*, as a clone with --no-tags or a shallow one: run git fetch origin --tags',
+    )
+  }
   const listed = tags.map((tag) => ({
     tag,
     entries: git('ls-tree', `${tag}:${MIGRATIONS}`)

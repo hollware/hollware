@@ -60,9 +60,10 @@ Run `*.workerd.test.ts` in `server:workerd` with local D1 and SiteStores.
   answers in the route. Use `src/http/error-statuses.ts` and include request IDs in fixes.
   A database failure is never a 401. Only a `Transient` of `src/ports.ts` answers Retry-After (`src/http/error-statuses.ts`); a site whose D1 row and SiteStore do not match (`matchingSite`) is no `Transient`, as only restoring both fixes it. Log one JSON object per line.
 - `src/auth` runs checkHostAndOrigin, readBearerToken then checkPersonalToken for
-  hw_pat_, hw_read_ and hw_agt_ tokens on primary D1. Other tokens go to the authorization server. Schedule touch with waitUntil.
-  Log refusal reasons privately and return one response for all invalid tokens.
-  Intersect scopes with current membership via ROLE_SCOPES. Only site:owner separates owners from admins.
+  hw_pat_, hw_read_ and hw_agt_ tokens on primary D1. Others go to the authorization server. Schedule touch by waitUntil.
+  Log refusals privately and answer all invalid tokens alike; a bounded token its role grants
+  nothing gets 403 `insufficient_role`.
+  Intersect scopes with the member's ROLE_SCOPES. Only site:owner separates owners from admins.
 - `src/oauth` builds one authorization server per public URL with separate resource servers
   for MCP and v1. Send validation failures through the gateway to avoid a generic 503.
   Authorize by session cookie and role-limited consent. The admin is a registered public

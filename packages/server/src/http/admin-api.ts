@@ -1,3 +1,4 @@
+import { json } from './json.ts'
 import {
   AGENT_SCOPE_CEILING,
   canSignPreviews,
@@ -102,10 +103,6 @@ export interface AdminApiOptions {
   readonly protect: (c: Context<GatewayEnv>, proceed: Proceed) => Promise<Response>
   readonly metadataUrl: (c: Context<GatewayEnv>) => string
   readonly log?: (entry: GatewayLogEntry) => void
-}
-
-function json(body: unknown, status = 200): Response {
-  return Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
 }
 
 const REFUSAL_CODES = {
@@ -542,10 +539,17 @@ export function installAdminApi(app: Hono<GatewayEnv>, options: AdminApiOptions)
       return json({
         tokens: rows.map(({ bounds, role, ...row }) => {
           const bounded = bounds === null ? null : boundedGrant(bounds, row.kind, role)
+          const refusal = typeof bounded === 'string' ? bounded : null
           return {
             ...row,
-            scopes: bounds === null ? parseTokenScopes(row.scopes) : (bounded?.scopes ?? []),
-            refused: bounds !== null && bounded === null,
+            scopes:
+              bounded === null
+                ? parseTokenScopes(row.scopes)
+                : typeof bounded === 'string'
+                  ? []
+                  : bounded.scopes,
+            refused: refusal !== null,
+            refusal,
           }
         }),
       })

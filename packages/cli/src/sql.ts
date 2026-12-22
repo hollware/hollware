@@ -330,7 +330,7 @@ export function listTokens(site: string, bounded: boolean): string {
 }
 
 export function agentMemberQuery(site: string, userId: string): string {
-  return `SELECT users.id AS id, users.name AS name FROM members JOIN users ON users.id = members.user_id WHERE members.site_id = ${quote(site)} AND members.user_id = ${quote(userId)} AND users.kind = 'agent';`
+  return `SELECT users.id AS id, users.name AS name, members.role AS role FROM members JOIN users ON users.id = members.user_id WHERE members.site_id = ${quote(site)} AND members.user_id = ${quote(userId)} AND users.kind = 'agent';`
 }
 
 export function revokeToken(id: string, site: string | undefined, now: string): string {

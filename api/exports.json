@@ -248,6 +248,7 @@
       "BlockSlotRule": "type",
       "BodyDefinition": "type",
       "BoundedGrant": "type",
+      "BoundedRefusal": "type",
       "BuiltInContractId": "type",
       "BuiltInOptions": "type",
       "CATALOG": "value",

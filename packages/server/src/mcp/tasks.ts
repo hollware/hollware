@@ -1,3 +1,4 @@
+import { isRecord } from '../records.ts'
 import type { Operation } from '@hollware/core'
 import {
   CLIENT_CAPABILITIES_META_KEY,
@@ -41,10 +42,6 @@ type Handler = (request: unknown, mcp: ServerContext) => Promise<CallToolResult>
 
 interface Handled {
   _getRequestHandler(method: string): Handler | undefined
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 export function declaresTasks(envelope: unknown): boolean {

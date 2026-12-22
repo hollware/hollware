@@ -61,16 +61,27 @@ export interface BoundedGrant {
   readonly scopes: Scope[]
 }
 
+/** Why Hollware refuses a bounded token: its stored bounds, its member's role, or no member. */
+export type BoundedRefusal = 'bounds' | 'role' | 'member'
+
 /**
  * What Hollware grants a bounded token held by a member of `role`, from its `bounds` column and
  * its `kind`: the scopes its bounds store, with those they imply, that are bounded scopes and
- * that the role allows. `null` when Hollware refuses the token: `parseTokenBounds` refuses its
- * bounds, or they grant no scope.
+ * that the role allows. Else why it refuses the token: `bounds` when `parseTokenBounds` refuses
+ * them or they store no bounded scope, `member` when its user is no member of the site, `role`
+ * when the member's role allows none of them.
  */
-export function boundedGrant(json: string, kind: string, role: string | null): BoundedGrant | null {
+export function boundedGrant(
+  json: string,
+  kind: string,
+  role: string | null,
+): BoundedGrant | BoundedRefusal {
   const stored = parseTokenBounds(json, kind)
-  const scopes = effectiveScopes(role, stored?.scopes.filter(isScope) ?? []).filter((scope) =>
+  const bounded = withImplied(stored?.scopes.filter(isScope) ?? []).filter((scope) =>
     BOUNDED_SCOPES.includes(scope),
   )
-  return stored === null || scopes.length === 0 ? null : { bounds: stored.bounds, scopes }
+  if (stored === null || bounded.length === 0) return 'bounds'
+  if (!isRole(role)) return 'member'
+  const scopes = ROLE_SCOPES[role].filter((scope) => bounded.includes(scope))
+  return scopes.length === 0 ? 'role' : { bounds: stored.bounds, scopes }
 }

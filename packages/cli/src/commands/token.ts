@@ -3,7 +3,9 @@ import {
   BOUNDED_SCOPES,
   boundedGrant,
   hashPersonalToken,
+  isRole,
   PERSONAL_TOKEN_TTL_DAYS,
+  ROLE_SCOPES,
   type Scope,
 } from '@hollware/core'
 import { parseFlags } from '../args.ts'
@@ -95,6 +97,8 @@ export const TOKEN_LIST_USAGE = [
   'Usage: hollware token list [--site <key>] [--local | --remote] [--database <name>]',
   '',
   'Lists the tokens of a site: id, label, whose, status, expiry, last use and scopes. Never the hashes.',
+  'Hollware refuses a bounded token whose stored bounds are incomplete, "refused (bounds)", whose',
+  'member\'s role allows none of its scopes, "refused (role)", or whose user is no member, "refused (member)".',
   '',
   'Options:',
   ...WHERE_FLAGS,
@@ -237,10 +241,27 @@ async function createToken(argv: readonly string[], io: Io): Promise<number> {
     throw new CliError('the database has no owner yet. Run "hollware init --site <key>" first.')
   }
   if (member !== undefined) {
-    const [agents = []] = await query(io.wrangler, database, target, agentMemberQuery(site, member))
-    if (agents.length === 0) {
+    const [[agent] = []] = await query(
+      io.wrangler,
+      database,
+      target,
+      agentMemberQuery(site, member),
+    )
+    if (agent === undefined) {
       throw new CliError(
         `${member} is no agent member of the site "${site}". "hollware agent list" shows the ones that are.`,
+      )
+    }
+    const role = String(agent.role)
+    if (
+      bounds !== null &&
+      typeof boundedGrant(JSON.stringify({ ...bounds, scopes }), 'personal', role) === 'string'
+    ) {
+      const allowed = isRole(role)
+        ? ROLE_SCOPES[role].filter((scope) => BOUNDED_SCOPES.includes(scope))
+        : []
+      throw new CliError(
+        `the role of the agent ${member} in the site "${site}", ${printable(role)}, allows none of ${scopes.join(', ')}: Hollware would refuse the token. ${allowed.length === 0 ? 'Make it for an agent member that is an author.' : `Ask for --scopes ${allowed.join(',')}, which that role allows, or make it for an agent member that is an author.`}`,
       )
     }
   }
@@ -441,9 +462,10 @@ function text(value: unknown, otherwise = ''): string {
   return typeof value === 'string' ? printable(value) : otherwise
 }
 
-function statusOf(row: Row, now: Date): 'revoked' | 'refused' | 'expired' | 'active' {
+function statusOf(row: Row, now: Date): string {
   if (typeof row.revoked_at === 'string') return 'revoked'
-  if (typeof row.bounds === 'string' && boundScopes(row).length === 0) return 'refused'
+  const granted = boundedOf(row)
+  if (typeof granted === 'string') return `refused (${granted})`
   if (typeof row.expires_at === 'string' && Date.parse(row.expires_at) <= now.getTime()) {
     return 'expired'
   }
@@ -464,12 +486,15 @@ function scopesOf(value: unknown): string {
   return printable(value)
 }
 
-function boundScopes(row: Row): Scope[] {
-  const bounded =
-    typeof row.bounds === 'string'
-      ? boundedGrant(row.bounds, String(row.kind), String(row.role))
-      : null
-  return bounded?.scopes ?? []
+function boundedOf(row: Row): ReturnType<typeof boundedGrant> | null {
+  return typeof row.bounds === 'string'
+    ? boundedGrant(row.bounds, String(row.kind), typeof row.role === 'string' ? row.role : null)
+    : null
+}
+
+function boundScopes(row: Row): readonly Scope[] {
+  const bounded = boundedOf(row)
+  return typeof bounded === 'object' && bounded !== null ? bounded.scopes : []
 }
 
 function boundsOf(bounds: {

@@ -134,7 +134,7 @@ describe('hollware token create', () => {
     expect([code, err]).toEqual([0, []])
     expect(wrangler.calls.map((call) => call.args[6])).toEqual([
       CONTEXT_QUERY,
-      `SELECT users.id AS id, users.name AS name FROM members JOIN users ON users.id = members.user_id WHERE members.site_id = 'blog' AND members.user_id = '${agent}' AND users.kind = 'agent';`,
+      `SELECT users.id AS id, users.name AS name, members.role AS role FROM members JOIN users ON users.id = members.user_id WHERE members.site_id = 'blog' AND members.user_id = '${agent}' AND users.kind = 'agent';`,
       insertSql(
         "'executor'",
         '["content:read","content:write"]',
@@ -161,6 +161,47 @@ describe('hollware token create', () => {
       'hollware token create: --member and --read cannot be used together: an agent gets a personal token. Run "hollware token create --help" for the options.',
     ])
   })
+
+  it.each([
+    [
+      'reviewer',
+      ['--scopes', 'content:write'],
+      'the role of the agent usr_01JAB3XQ8ZK4M6N2P5R7S9T0VX in the site "blog", reviewer, allows none of content:write: Hollware would refuse the token. Ask for --scopes content:read, which that role allows, or make it for an agent member that is an author.',
+    ],
+    [
+      'guest',
+      [],
+      'the role of the agent usr_01JAB3XQ8ZK4M6N2P5R7S9T0VX in the site "blog", guest, allows none of content:read, content:write: Hollware would refuse the token. Make it for an agent member that is an author.',
+    ],
+  ])(
+    'refuses a bounded token for an agent member who is a %s, whose role allows none of its scopes, and writes nothing',
+    async (role, flags, message) => {
+      const agent = 'usr_01JAB3XQ8ZK4M6N2P5R7S9T0VX'
+      const wrangler = fakeWrangler(
+        d1([{ id: 'blog' }], [{ id: OWNER_ID }]),
+        d1([{ id: agent, name: 'reviewer', role }]),
+        d1([{ id: 'blog' }], [{ id: OWNER_ID }]),
+        d1([{ id: agent, name: 'reviewer', role }]),
+        d1([]),
+      )
+      const project = setup(wrangler)
+      const create = (more: string[]) =>
+        project.run(['token', 'create', '--label', 'x', '--member', agent, ...flags, ...more])
+
+      const bounded = await create(['--collections', 'blog'])
+      const unbounded = await create([])
+
+      expect([bounded.code, bounded.err]).toEqual([1, [`hollware token create: ${message}`]])
+      expect([unbounded.code, unbounded.err]).toEqual([0, []])
+      expect(wrangler.calls.map((call) => call.args[6]?.slice(0, 11))).toEqual([
+        CONTEXT_QUERY.slice(0, 11),
+        'SELECT user',
+        CONTEXT_QUERY.slice(0, 11),
+        'SELECT user',
+        'INSERT INTO',
+      ])
+    },
+  )
 
   it('refuses --member for a user that is no agent member of the site, and writes nothing', async () => {
     const person = 'usr_01JAB3XQ8ZK4M6N2P5R7S9T0VX'
@@ -653,11 +694,11 @@ describe('hollware token list', () => {
     expect(wrangler.calls[1]?.args[6]).not.toContain('hash')
     expect(out).toEqual([
       [
-        'ID                              LABEL          WHOSE          STATUS   EXPIRES                   LAST USED                 SCOPES                                                   BOUNDS',
-        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  hollware init  Sergio         active   2027-01-10T12:00:00.000Z  2026-10-12T11:00:00.000Z  content:read content:write content:publish schema:admin  none',
-        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VX  ci             agent gateway  expired  2026-10-01T00:00:00.000Z  never                     content:read                                             collections guides; paths handbook,docs/setup',
-        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VY  old laptop     owner          revoked  2027-01-10T12:00:00.000Z  never                     content:read content:write                               none',
-        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VZ  before 2.5.1   owner          refused  never                     never                                                                              collections blog',
+        'ID                              LABEL          WHOSE          STATUS            EXPIRES                   LAST USED                 SCOPES                                                   BOUNDS',
+        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  hollware init  Sergio         active            2027-01-10T12:00:00.000Z  2026-10-12T11:00:00.000Z  content:read content:write content:publish schema:admin  none',
+        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VX  ci             agent gateway  expired           2026-10-01T00:00:00.000Z  never                     content:read                                             collections guides; paths handbook,docs/setup',
+        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VY  old laptop     owner          revoked           2027-01-10T12:00:00.000Z  never                     content:read content:write                               none',
+        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VZ  before 2.5.1   owner          refused (bounds)  never                     never                                                                              collections blog',
       ].join('\n'),
     ])
     expect(out.join('\n')).not.toMatch(/[def]{64}/)
@@ -706,7 +747,7 @@ describe('hollware token list', () => {
     ['a ChangeSet that is not text', '{"changeset":1,"scopes":["content:read"]}'],
     ['no scopes, as 2.5.0 stored them', '{"collections":["blog"],"paths":null,"changeset":null}'],
     ['scopes that are not a list', '{"collections":["blog"],"scopes":"content:read"}'],
-  ])('says refused, with no scopes, of a token with %s', async (_, bounds) => {
+  ])('says refused for its bounds, with no scopes, of a token with %s', async (_, bounds) => {
     const row = {
       id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
       kind: 'personal',
@@ -744,17 +785,19 @@ describe('hollware token list', () => {
       line.slice(header.indexOf(name)).split(/\s{2,}/)[0]
 
     expect(lines.map((line) => [column('STATUS', line), column('SCOPES', line)])).toEqual([
-      ['refused', ''],
+      ['refused (bounds)', ''],
       ['active', 'content:write entries:write changesets:write'],
-      ['refused', ''],
+      ['refused (bounds)', ''],
     ])
   })
 
   it.each([
-    ['owner', '["content:publish","schema:admin"]', 'refused', ''],
+    ['owner', '["content:publish","schema:admin"]', 'refused (bounds)', ''],
     ['owner', '["publish everything","entries:write"]', 'active', 'entries:write'],
     ['reviewer', '["content:read","content:write"]', 'active', 'content:read'],
-    [null, '["content:read"]', 'refused', ''],
+    ['reviewer', '["content:write"]', 'refused (role)', ''],
+    ['guest', '["content:read"]', 'refused (member)', ''],
+    [null, '["content:read"]', 'refused (member)', ''],
   ])(
     'shows of a bounded token of a member who is %s, whose bounds hold %s, only what the Worker grants',
     async (role, scopes, status, granted) => {
@@ -895,7 +938,7 @@ describe('hollware token list', () => {
 
     expect(out[0]).not.toContain('\u001B')
     expect(out[0]?.split('\n')[1]).toBe(
-      'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  evil?[2Jlabel  owner  refused  never    never              paths evil?[1m',
+      'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  evil?[2Jlabel  owner  refused (bounds)  never    never              paths evil?[1m',
     )
   })
 

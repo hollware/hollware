@@ -156,6 +156,49 @@ describe('a request to /mcp with a token that is refused', () => {
     },
   )
 
+  it("is refused with 403 insufficient_role over MCP and /v1/ops when it is bounded and its member's role allows none of its scopes", async () => {
+    const logs = captureLogs()
+    const seeded = await seedToken(env.DB, SITE_KEY, {
+      role: 'reviewer',
+      scopes: ['content:write'],
+      expiresAt: LATER,
+      bounds: '{"collections":["blog"]}',
+    })
+    const worker = boot()
+    vi.spyOn(crypto, 'randomUUID').mockReturnValueOnce(REQUEST_ID)
+
+    const mcp = await worker.send('/mcp', { method: 'POST', body: '{}', token: seeded.token })
+    const ops = await worker.send('/v1/ops/describe_site', {
+      method: 'POST',
+      body: '{}',
+      token: seeded.token,
+      headers: { 'content-type': 'application/json' },
+    })
+
+    const refused = {
+      status: 403,
+      headers: {
+        'cache-control': 'no-store',
+        'content-type': 'application/json',
+        'strict-transport-security': 'max-age=31536000',
+        'x-content-type-options': 'nosniff',
+        'x-robots-tag': 'noindex, nofollow',
+      },
+      body: {
+        code: 'insufficient_role',
+        message: "The member's role allows none of this token's scopes.",
+        fix: 'Give the member a role that allows them, or revoke the token.',
+      },
+    }
+    expect([await wire(mcp), await wire(ops)]).toEqual([refused, refused])
+    expect(logs.entries()[0]).toEqual({
+      kind: 'auth_refused',
+      requestId: REQUEST_ID,
+      reason: 'insufficient_role',
+    })
+    expect(worker.seen).toEqual([])
+  })
+
   it('looks the token up on the primary database, in the tokens of this site', async () => {
     const seeded = await seedToken(env.DB, SITE_KEY, { revokedAt: '2026-10-13T11:00:00.000Z' })
     const worker = boot()

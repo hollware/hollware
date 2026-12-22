@@ -17,10 +17,12 @@ import { api } from '../lib/session.ts'
 import {
   chooseScope,
   grantedBy,
+  refusalOf,
   scopeGroups,
   scopesFor,
   tokenRequest,
   tokenState,
+  type TokenRefusal,
 } from '../lib/tokens.ts'
 import type { AgentMember } from '../lib/agents.ts'
 import { PERSONAL_TOKEN_TTL_DAYS } from '@hollware/core'
@@ -35,6 +37,7 @@ type Token = {
   expiresAt: string | null
   revokedAt: string | null
   refused: boolean
+  refusal: TokenRefusal | null
   lastUsedAt: string | null
   createdAt: string
 }
@@ -262,7 +265,7 @@ const day = (value: string | null) => (value === null ? '—' : formatDate(value
               class="text-xs text-warning"
               role="note"
             >
-              {{ m.tokens.refusedNote }}
+              {{ m.tokens.refusedNote[refusalOf(row.original)] }}
             </p>
           </template>
           <template #user-cell="{ row }">

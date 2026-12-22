@@ -1,3 +1,4 @@
+import { isRecord } from './records.ts'
 /** The query parameter a site's page takes the ticket of a preview link from. */
 export const PREVIEW_QUERY_PARAM = 'hollware-preview'
 
@@ -100,10 +101,6 @@ async function verify(
 }
 
 const sessionInfo = (site: string) => `hollware changeset preview\n${site}`
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 export const PREVIEW_SESSION_PREFIX = 'hw_pvs_'
 

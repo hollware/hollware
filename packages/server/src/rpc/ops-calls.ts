@@ -1,3 +1,4 @@
+import { refused } from '../http/json.ts'
 import {
   HollwareError,
   isAgentGrant,
@@ -7,8 +8,9 @@ import {
 } from '@hollware/core'
 import { actorOf, createAuditLog, type AuditLogEntry } from '../audit/log.ts'
 import { readBearerToken, unauthorized } from '../auth/index.ts'
+import { ROLE_REFUSAL } from '../auth/responses.ts'
 import { checkPersonalToken } from '../auth/token.ts'
-import type { TokenPrincipal } from '../auth/token-check.ts'
+import type { TokenPrincipal, TokenRejection } from '../auth/token-check.ts'
 import { operationContext, type OperationContextDeps } from '../http/operation-context.ts'
 import type { AuthRefusedLog, EnqueueFailedLog } from '../http/types.ts'
 import type { HollwareEnv } from '../index.ts'
@@ -32,12 +34,14 @@ export interface OpsDeps extends OperationContextDeps {
 
 const CLIENT = { name: 'binding' }
 
-function tokenRefused(): HollwareError {
-  return new HollwareError(
-    'unauthorized',
-    'The token was not accepted.',
-    'Pass a personal token (hw_pat_) of a member of the site as { token }: create one with `hollware token create`. A read token reads over the read API only.',
-  )
+function tokenRefused(reason: TokenRejection): HollwareError {
+  return reason === 'insufficient_role'
+    ? new HollwareError('insufficient_scope', ROLE_REFUSAL.message, ROLE_REFUSAL.fix)
+    : new HollwareError(
+        'unauthorized',
+        'The token was not accepted.',
+        'Pass a personal token (hw_pat_) of a member of the site as { token }: create one with `hollware token create`. A read token reads over the read API only.',
+      )
 }
 
 function tokenOf(options: unknown): unknown {
@@ -65,10 +69,10 @@ export function opsCalls(deps: OpsDeps): OpsCalls {
     ctx: ExecutionContext,
     requestId: string,
     token: unknown,
-  ): Promise<TokenPrincipal | null> => {
+  ): Promise<TokenPrincipal | TokenRejection> => {
     if (typeof token !== 'string' || !(isPersonalToken(token) || isAgentGrant(token))) {
       deps.log({ kind: 'auth_refused', requestId, reason: token === null ? 'no_token' : 'unknown' })
-      return null
+      return 'unknown'
     }
     await deps.refresh?.(env.DB)
     const check = await checkPersonalToken(env.DB, token, {
@@ -78,7 +82,7 @@ export function opsCalls(deps: OpsDeps): OpsCalls {
     })
     if (!check.ok) {
       deps.log({ kind: 'auth_refused', requestId, reason: check.reason })
-      return null
+      return check.reason
     }
     if (check.touch !== null) ctx.waitUntil(check.touch)
     return check.principal
@@ -112,13 +116,13 @@ export function opsCalls(deps: OpsDeps): OpsCalls {
   ): Promise<unknown> => {
     const requestId = crypto.randomUUID()
     const method = `ops:${String(name)}`
-    let principal: TokenPrincipal | null
+    let principal: TokenPrincipal | TokenRejection
     try {
       principal = await principalOf(env, ctx, requestId, tokenOf(options))
     } catch (error) {
       throw forCaller(deps, requestId, method, error)
     }
-    if (principal === null) throw tokenRefused()
+    if (typeof principal === 'string') throw tokenRefused(principal)
     const spec = OPERATIONS.find((operation) => operation.name === name)
     if (spec === undefined) {
       throw new HollwareError(
@@ -166,7 +170,7 @@ export function opsCalls(deps: OpsDeps): OpsCalls {
     const token = readBearerToken(request)
     try {
       const principal = await principalOf(env, ctx, requestId, token)
-      if (principal === null) return unauthorized(token === null ? undefined : 'unknown')
+      if (typeof principal === 'string') return unauthorized(token === null ? undefined : principal)
       return await deps.mcp.fetch(request, {
         principal,
         requestId,
@@ -183,10 +187,7 @@ export function opsCalls(deps: OpsDeps): OpsCalls {
       })
     } catch (error) {
       if (error instanceof HollwareError && error.code === 'unavailable')
-        return Response.json(
-          { code: error.code, message: error.message, fix: error.fix },
-          { status: 503, headers: { 'cache-control': 'no-store' } },
-        )
+        return refused(error.code, error.message, error.fix, 503)
       deps.log({
         kind: 'rpc_error',
         requestId,
@@ -194,13 +195,11 @@ export function opsCalls(deps: OpsDeps): OpsCalls {
         errorCode: null,
         detail: describeError(error),
       })
-      return Response.json(
-        {
-          code: 'internal',
-          message: 'The request failed on the server.',
-          fix: `Try again. If it keeps failing, give the site operator this request id: ${requestId}.`,
-        },
-        { status: 500, headers: { 'cache-control': 'no-store' } },
+      return refused(
+        'internal',
+        'The request failed on the server.',
+        `Try again. If it keeps failing, give the site operator this request id: ${requestId}.`,
+        500,
       )
     }
   }

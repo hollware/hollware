@@ -1995,8 +1995,13 @@ export const es: Messages = {
     empty: 'Todavía no hay tokens.',
     revoked: 'revocado',
     refused: 'rechazado',
-    refusedNote:
-      'Hollware rechaza este token: los límites que guarda están incompletos. Revócalo y crea uno nuevo.',
+    refusedNote: {
+      bounds:
+        'Hollware rechaza este token: los límites que guarda están incompletos. Revócalo y crea uno nuevo.',
+      role: 'Hollware rechaza este token: el rol de su miembro no permite ninguno de sus permisos. Dale al miembro un rol que los permita, o revócalo.',
+      member:
+        'Hollware rechaza este token: la persona o el agente al que pertenece ya no es miembro del sitio. Revócalo.',
+    },
     revoke: 'Revocar',
     columns: {
       label: 'Etiqueta',

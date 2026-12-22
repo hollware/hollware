@@ -1,3 +1,4 @@
+import { json } from './json.ts'
 import type { RequestPrincipal } from '../auth/types.ts'
 import type { AuditLogFor } from '../mcp/index.ts'
 import { HollwareError, OPERATIONS } from '@hollware/core'
@@ -29,10 +30,6 @@ export interface OpsApiOptions {
 }
 
 const CLIENT = { name: 'hollware-admin' }
-
-function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
-  return Response.json(body, { status, headers: { 'cache-control': 'no-store', ...headers } })
-}
 
 export function installOpsApi(app: Hono<GatewayEnv>, options: OpsApiOptions): void {
   app.post('/v1/ops/:name', async (c) =>

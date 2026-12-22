@@ -1950,8 +1950,13 @@ export const en = {
     empty: 'No tokens yet.',
     revoked: 'revoked',
     refused: 'refused',
-    refusedNote:
-      'Hollware refuses this token: its stored bounds are incomplete. Revoke it and make a new one.',
+    refusedNote: {
+      bounds:
+        'Hollware refuses this token: its stored bounds are incomplete. Revoke it and make a new one.',
+      role: "Hollware refuses this token: its member's role allows none of its scopes. Give the member a role that allows them, or revoke it.",
+      member:
+        'Hollware refuses this token: the person or agent it belongs to is no longer a member of the site. Revoke it.',
+    },
     revoke: 'Revoke',
     columns: {
       label: 'Label',

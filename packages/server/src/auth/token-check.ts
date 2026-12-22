@@ -2,7 +2,7 @@ import { isScope, type Scope } from '@hollware/core'
 import type { D1Like } from '../db/d1.ts'
 import type { Principal } from './types.ts'
 
-export type TokenRejection = 'unknown' | 'expired' | 'revoked'
+export type TokenRejection = 'unknown' | 'expired' | 'revoked' | 'insufficient_role'
 
 export type TokenPrincipal = Extract<Principal, { readonly kind: 'token' | 'read' }>
 

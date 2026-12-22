@@ -77,8 +77,8 @@ export async function checkPersonalToken(
   if (row.revoked_at !== null) return { ok: false, reason: 'revoked' }
   if (hasExpired(row.expires_at, options.now)) return { ok: false, reason: 'expired' }
   const bounded = row.bounds === null ? null : boundedGrant(row.bounds, kind, row.role)
-  if (row.bounds !== null && bounded === null) {
-    return { ok: false, reason: 'revoked' }
+  if (typeof bounded === 'string') {
+    return { ok: false, reason: bounded === 'role' ? 'insufficient_role' : 'revoked' }
   }
   const recent = row.last_used_at !== null && row.last_used_at >= anHourBefore(options.now)
   const scopes = effectiveScopes(row.role, parseTokenScopes(row.scopes))

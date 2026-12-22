@@ -1,3 +1,4 @@
+import { isRecord } from '../records.ts'
 import type { Embedder, Semantic, VectorIndex, VectorMatch, VectorMetadata } from '../ports.ts'
 
 export const DEFAULT_EMBEDDING_MODEL = '@cf/baai/bge-m3'
@@ -24,10 +25,6 @@ interface VectorizeBinding {
       returnMetadata?: 'all' | 'indexed' | 'none'
     },
   ): Promise<{ matches: { id: string; score: number; metadata?: Record<string, unknown> }[] }>
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 export function workersAiEmbedder(ai: AiBinding, model: string): Embedder {

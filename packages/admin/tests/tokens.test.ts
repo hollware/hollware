@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vite-plus/test'
 import {
   chooseScope,
   grantedBy,
+  refusalOf,
   scopeGroups,
   scopesFor,
   tokenRequest,
   tokenState,
 } from '../app/lib/tokens.ts'
+import { en } from '../app/i18n/en.ts'
+import { es } from '../app/i18n/es.ts'
 
 const PERSONAL = {
   label: 'Agent',
@@ -187,5 +190,35 @@ describe('the state of a token in the list', () => {
     expect(tokenState({ revokedAt: '2026-12-01T00:00:00.000Z', refused: true })).toBe('revoked')
     expect(tokenState({ revokedAt: null, refused: false })).toBe('live')
     expect(tokenState({ revokedAt: null })).toBe('live')
+  })
+})
+
+describe('the note of a refused token', () => {
+  it('says why the server refuses it, by the reason the list answers, and bounds for a list without one', () => {
+    expect(
+      [
+        refusalOf({ refusal: 'role' }),
+        refusalOf({ refusal: 'member' }),
+        refusalOf({ refusal: null }),
+        refusalOf({}),
+      ].map((reason) => [en.tokens.refusedNote[reason], es.tokens.refusedNote[reason]]),
+    ).toEqual([
+      [
+        "Hollware refuses this token: its member's role allows none of its scopes. Give the member a role that allows them, or revoke it.",
+        'Hollware rechaza este token: el rol de su miembro no permite ninguno de sus permisos. Dale al miembro un rol que los permita, o revócalo.',
+      ],
+      [
+        'Hollware refuses this token: the person or agent it belongs to is no longer a member of the site. Revoke it.',
+        'Hollware rechaza este token: la persona o el agente al que pertenece ya no es miembro del sitio. Revócalo.',
+      ],
+      [
+        'Hollware refuses this token: its stored bounds are incomplete. Revoke it and make a new one.',
+        'Hollware rechaza este token: los límites que guarda están incompletos. Revócalo y crea uno nuevo.',
+      ],
+      [
+        'Hollware refuses this token: its stored bounds are incomplete. Revoke it and make a new one.',
+        'Hollware rechaza este token: los límites que guarda están incompletos. Revócalo y crea uno nuevo.',
+      ],
+    ])
   })
 })

@@ -1,3 +1,4 @@
+import { json, refused } from './json.ts'
 import {
   AGENT_SCOPE_CEILING,
   CHANGESET_REVIEW_SCOPES,
@@ -37,14 +38,6 @@ export interface GrantsDeps {
   readonly db: D1Database
   readonly store: ContentStore
   readonly now: Date
-}
-
-function json(body: unknown, status = 200): Response {
-  return Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
-}
-
-function refused(code: string, message: string, fix: string, status: number): Response {
-  return json({ code, message, fix }, status)
 }
 
 function invalid(message: string, fix: string): Response {

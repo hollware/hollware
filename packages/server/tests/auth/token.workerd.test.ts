@@ -479,6 +479,44 @@ describe('checkPersonalToken: a bounded token', () => {
     await settle(check)
   })
 
+  it("refuses as insufficient_role a token whose member's role, lowered after it was made, allows none of its scopes", async () => {
+    const site = newSite()
+    const seeded = await seedToken(env.DB, site, {
+      role: 'author',
+      scopes: ['content:write'],
+      bounds: '{"collections":["blog"],"paths":null,"changeset":null}',
+    })
+    const before = await checkPersonalToken(env.DB, seeded.token, at(site))
+    await settle(before)
+    await env.DB.prepare("UPDATE members SET role = 'reviewer' WHERE user_id = ?1 AND site_id = ?2")
+      .bind(seeded.userId, site)
+      .run()
+
+    expect(before).toMatchObject({
+      ok: true,
+      principal: { scopes: ['content:write', 'entries:write', 'changesets:write'] },
+    })
+    expect(await checkPersonalToken(env.DB, seeded.token, at(site))).toEqual({
+      ok: false,
+      reason: 'insufficient_role',
+    })
+  })
+
+  it('refuses as unknown a bounded token whose user is no longer a member of the site', async () => {
+    const site = newSite()
+    const seeded = await seedToken(env.DB, site, {
+      bounds: '{"collections":["blog"],"paths":null,"changeset":null}',
+    })
+    await env.DB.prepare('DELETE FROM members WHERE user_id = ?1 AND site_id = ?2')
+      .bind(seeded.userId, site)
+      .run()
+
+    expect(await checkPersonalToken(env.DB, seeded.token, at(site))).toEqual({
+      ok: false,
+      reason: 'unknown',
+    })
+  })
+
   it.each([
     ['scopes a bounded token never holds', '["content:publish","schema:admin"]'],
     ['strings that are no scopes', '["content:read everything","nope"]'],

@@ -160,7 +160,7 @@ describe('boundedGrant', () => {
 
   it('grants none of a hand-edited row of scopes a bounded token never holds, nor a string that is no scope', () => {
     expect(boundedGrant(stored('["content:publish","schema:admin"]'), 'personal', 'owner')).toBe(
-      null,
+      'bounds',
     )
     expect(
       boundedGrant(
@@ -171,9 +171,19 @@ describe('boundedGrant', () => {
     ).toEqual({ bounds, scopes: ['entries:write'] })
   })
 
-  it('refuses a member of no known role, and bounds that parseTokenBounds refuses', () => {
-    expect(boundedGrant(stored('["content:read"]'), 'personal', 'guest')).toBe(null)
-    expect(boundedGrant(stored('["content:read"]'), 'read', 'owner')).toBe(null)
-    expect(boundedGrant('{"scopes":["content:read"]}', 'personal', 'owner')).toBe(null)
+  it('refuses bounds that parseTokenBounds refuses or that store no bounded scope, before the member', () => {
+    expect(boundedGrant(stored('["content:read"]'), 'read', 'owner')).toBe('bounds')
+    expect(boundedGrant('{"scopes":["content:read"]}', 'personal', null)).toBe('bounds')
+    expect(boundedGrant(stored('[]'), 'personal', null)).toBe('bounds')
+  })
+
+  it('refuses a token whose user is no member, or a member of no known role', () => {
+    expect(boundedGrant(stored('["content:read"]'), 'personal', null)).toBe('member')
+    expect(boundedGrant(stored('["content:read"]'), 'personal', 'guest')).toBe('member')
+  })
+
+  it("refuses a token whose member's role allows none of its bounded scopes", () => {
+    expect(boundedGrant(stored('["content:write"]'), 'personal', 'reviewer')).toBe('role')
+    expect(boundedGrant(stored('["entries:write"]'), 'personal', 'reviewer')).toBe('role')
   })
 })
