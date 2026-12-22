@@ -765,6 +765,38 @@ describe('an access token', () => {
     expect(await ended.json()).toMatchObject({ error: 'invalid_grant' })
   })
 
+  it('tells a renewal whose grant was revoked while it could not mark it that the grant is gone, not to use another token', async () => {
+    let revoked = ''
+    let marks = 0
+    const kv = new Proxy(env.OAUTH_KV, {
+      get: (target, name) => {
+        const value: unknown = Reflect.get(target, name)
+        if (typeof value !== 'function') return value
+        return async (...args: unknown[]) => {
+          const key = String(args[0])
+          if (revoked !== '' && name === 'put' && key.startsWith('hollware:rotated:')) {
+            marks += 1
+            if (marks === 2) await env.OAUTH_KV.delete(revoked)
+            throw new Error('429')
+          }
+          return Reflect.apply(value, target, args)
+        }
+      },
+    })
+    const worker = boot({ config: WITH_REGISTRATION, bindings: { OAUTH_KV: kv } })
+    const { clientId, tokens } = await tokenFor(worker, 'editor')
+    const [userId, grantId] = tokens.refresh_token.split(':')
+    revoked = `grant:${userId}:${grantId}`
+
+    const ended = await refreshWith(worker, clientId, tokens.refresh_token)
+
+    expect([ended.status, marks]).toEqual([400, 2])
+    expect(await ended.json()).toEqual({
+      error: 'invalid_grant',
+      error_description: 'Grant not found',
+    })
+  })
+
   it('keeps the refresh token when KV cannot read it again after it could not mark it, and renews at the retry', async () => {
     let armed = false
     let marks = 0

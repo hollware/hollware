@@ -330,7 +330,7 @@ export function createGateway(options: GatewayOptions): Gateway {
         log({ kind: 'renewal_refused', requestId: c.get('requestId'), grantId: refresh.grantId })
         return unrecordedAnswer()
       }
-      if (again !== 'retried') return spentAnswer()
+      if (again !== null && again !== 'retried') return spentAnswer()
     }
     if (reused !== null && reused !== 'current' && reused !== 'retried') {
       await oauth(c.env.HOLLWARE_PUBLIC_URL)
