@@ -221,6 +221,7 @@ describe('hollware on a real local D1', () => {
         created_at: NOW,
         updated_at: NOW,
         kind: 'personal',
+        bounds: null,
       },
     ])
     expect(tokens?.[0]?.hash).not.toBe(token)
@@ -273,6 +274,7 @@ describe('hollware on a real local D1', () => {
         created_at: NOW,
         updated_at: NOW,
         kind: 'personal',
+        bounds: null,
       })
     }
     expect(await rows('SELECT count(*) AS tokens FROM tokens;')).toEqual([[{ tokens: 3 }]])

@@ -1,10 +1,8 @@
 import type { Scope } from '@hollware/core'
 import type { GrantRecord } from '../ports.ts'
 
-/** What a bounded token reaches: `null` leaves that bound open. */
 export interface TokenBounds {
   readonly collections: readonly string[] | null
-  /** Paths of slugs, each with every entry under it. */
   readonly paths: readonly string[] | null
   readonly changeset: string | null
 }

@@ -155,6 +155,7 @@ describe('budgets.json', () => {
       'packages/server/src/ops/translation-compare.ts',
       'packages/server/src/db/translation-states.ts',
       'packages/server/src/boundary.ts',
+      'packages/server/src/bounded.ts',
       'packages/server/src/db/refusals.ts',
       'packages/server/src/db/grants.ts',
       'packages/server/src/ops/grants.ts',

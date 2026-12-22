@@ -180,6 +180,7 @@ describe('--json', () => {
       member: null,
       label: 'ci',
       scopes: ['content:read'],
+      bounds: null,
       token: `hw_read_${'2'.repeat(52)}`,
       expiresAt: null,
       mcpUrl: 'https://cms.example.com/mcp',
