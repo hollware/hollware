@@ -1,5 +1,13 @@
 # @hollware/core
 
+## 2.4.1
+
+### Patch Changes
+
+- [#302](https://github.com/hollware/hollware/pull/302) [`64e3092`](https://github.com/hollware/hollware/commit/64e3092146d42b15615d6befe8241b6ff2963d4e) Thanks [@sergioazoc](https://github.com/sergioazoc)! - End a file that has frontmatter and no body at its closing fence, instead of after two blank lines. Such a file is stored in the new form the next time it is written. A change of one section no longer counts an empty text above the first heading as a section, so `insert_section` starts the body of such a file, `update_section` clears the text above the first heading with or without frontmatter, and a revision stored with its first heading right after the frontmatter takes every change of one section. Clearing that text keeps the ids of the sections after it, and also its own when frontmatter remains above them.
+
+- [#302](https://github.com/hollware/hollware/pull/302) [`64e3092`](https://github.com/hollware/hollware/commit/64e3092146d42b15615d6befe8241b6ff2963d4e) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Write the frontmatter of a draft with the js-yaml `@hollware/core` pins, so a project installed with pnpm, where comark can resolve another js-yaml, no longer fails every write with `internal`.
+
 ## 2.4.0
 
 ### Minor Changes

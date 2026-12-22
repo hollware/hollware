@@ -1,5 +1,41 @@
 # @hollware/server
 
+## 2.4.1
+
+### Patch Changes
+
+- [#302](https://github.com/hollware/hollware/pull/302) [`64e3092`](https://github.com/hollware/hollware/commit/64e3092146d42b15615d6befe8241b6ff2963d4e) Thanks [@sergioazoc](https://github.com/sergioazoc)! - End a file that has frontmatter and no body at its closing fence, instead of after two blank lines. Such a file is stored in the new form the next time it is written. A change of one section no longer counts an empty text above the first heading as a section, so `insert_section` starts the body of such a file, `update_section` clears the text above the first heading with or without frontmatter, and a revision stored with its first heading right after the frontmatter takes every change of one section. Clearing that text keeps the ids of the sections after it, and also its own when frontmatter remains above them.
+
+- [#302](https://github.com/hollware/hollware/pull/302) [`64e3092`](https://github.com/hollware/hollware/commit/64e3092146d42b15615d6befe8241b6ff2963d4e) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Check links against the pages readers follow in copied content versions and grouped reviews, including when the original page moves or goes offline. Keep fallback redirects when a move removes a more specific one. Show layout read errors in the admin's selected language.
+
+  Confirm warnings across the group together. Keep a request for one page separate from a larger pending review. Check the identity of the restored site before serving original files and backups.
+
+  Store daily backups under `backups/<site>@<created_at>/<date>.json` in R2. Old files remain intact outside automatic retention. Verify their site identity before copying them to the matching prefix to restore listing and downloads.
+
+  Required upgrade steps for each site with legacy backups, including sites in the trash
+
+  1. Before switching Workers, compare the site's D1 `created_at` with historical site records. Select only dates you can attribute to that creation. The legacy format does not record the creation. Leave ambiguous objects isolated for manual recovery.
+  2. In this checkout run `node scripts/adopt-backups.ts --config <config> <site> <created_at> <date>...` with a dedicated Wrangler config pointing at remote DB and remote BACKUPS (or MEDIA) bindings. Check the output against your inventory. The script verifies the D1 timestamp, site and backup dates without changing the site's trash status.
+  3. Repeat with `--apply` and verify the copies before switching Workers. It keeps existing destination keys and original files. Repeat for any backups written during the rollout. The new Worker only lists and serves scoped backups. Manage retention of the old prefix separately after verifying the migration.
+
+- [#302](https://github.com/hollware/hollware/pull/302) [`64e3092`](https://github.com/hollware/hollware/commit/64e3092146d42b15615d6befe8241b6ff2963d4e) Thanks [@sergioazoc](https://github.com/sergioazoc)! - End a token renewal with `invalid_grant`, and keep the grant, when its refresh token could not be marked and another renewal spent it meanwhile, instead of asking the app to retry a token that can no longer renew. When the grant itself was revoked meanwhile, the answer says so instead of pointing at a token nobody received.
+
+- [#302](https://github.com/hollware/hollware/pull/302) [`64e3092`](https://github.com/hollware/hollware/commit/64e3092146d42b15615d6befe8241b6ff2963d4e) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Protect published links during moves and show all blocking references in ChangeSet previews. Refresh removed and recreated sites after a restore, recover queued events, and retry incomplete semantic results. Stop grant cleanup at its deadline. Keep a saved edit when an older read arrives late. Recheck layouts before editing and offer a retry when the admin cannot read the account. Honor the server's retry delay and cancel pending retries on sign-out or site changes. Load search and event handlers on demand and skip building the RPC context on cache hits. Read a named translation revision once per write.
+
+- [#302](https://github.com/hollware/hollware/pull/302) [`64e3092`](https://github.com/hollware/hollware/commit/64e3092146d42b15615d6befe8241b6ff2963d4e) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Let the owner of a site in the trash download its backups from `GET /v1/backups/:date` again, to recover its content before it is purged. A site made again with the same key still never reads the backups of the one before.
+
+- [#302](https://github.com/hollware/hollware/pull/302) [`64e3092`](https://github.com/hollware/hollware/commit/64e3092146d42b15615d6befe8241b6ff2963d4e) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Stop sending an abandoned event of a site in its trash to the queue again every minute: the consumer acknowledges it.
+
+- [#302](https://github.com/hollware/hollware/pull/302) [`64e3092`](https://github.com/hollware/hollware/commit/64e3092146d42b15615d6befe8241b6ff2963d4e) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Stop sending an abandoned event of a site gone from D1 while its store still holds it to the queue again after 30 days, which no restore reaches back past: the consumer acknowledges it and logs `event_dropped`.
+
+  A first deferral time in the future counts from the moment the message is read, so a clock skew cannot extend the 30 days.
+
+- [#302](https://github.com/hollware/hollware/pull/302) [`64e3092`](https://github.com/hollware/hollware/commit/64e3092146d42b15615d6befe8241b6ff2963d4e) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Answer an upload or an operation over HTTP, while a site and its content do not match during a restore, with 503, `Retry-After: 60` and what to do, record the refusal in the activity log, and cancel the file the upload does not read, even when the client has already gone.
+
+- [#302](https://github.com/hollware/hollware/pull/302) [`64e3092`](https://github.com/hollware/hollware/commit/64e3092146d42b15615d6befe8241b6ff2963d4e) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Find the page that answers each path of a content version deleted in a ChangeSet by the index of its path: with 10,000 pages the plan took 14 seconds, now 26 ms.
+- Updated dependencies [[`64e3092`](https://github.com/hollware/hollware/commit/64e3092146d42b15615d6befe8241b6ff2963d4e), [`64e3092`](https://github.com/hollware/hollware/commit/64e3092146d42b15615d6befe8241b6ff2963d4e)]:
+  - @hollware/core@2.4.1
+
 ## 2.4.0
 
 ### Minor Changes
