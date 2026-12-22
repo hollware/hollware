@@ -35,6 +35,7 @@ const BIN_NAMES: Readonly<Record<string, string>> = {
 }
 
 const SUBPATHS: Readonly<Record<string, readonly string[]>> = {
+  cli: ['vite'],
   client: ['webhooks'],
   core: ['webhooks'],
   server: ['mcp-shims'],

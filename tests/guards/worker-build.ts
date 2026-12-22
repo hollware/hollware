@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
-import { defaultConfigEntry, defaultConfigSource } from '../support/ast.ts'
+import { defaultConfigEntry, defaultConfigSource, importBindings } from '../support/ast.ts'
 import { parseJsonc } from '../support/jsonc.ts'
 import { arrayAt, recordAt, stringAt } from '../support/values.ts'
 import type { TextFile, Violation } from './types.ts'
@@ -9,7 +9,7 @@ const READ_GROUP = {
   name: 'read',
   test: /\/(alternates|block-reads|menu-targets|revision-reads|translation-states|cloudflare|fallbacks|indexed|layout-read|menu-read|parts|redirects|search|versions|where)(?:\.ts|-[0-9a-f]+\.mjs)$/,
 }
-const LAZY_GROUP = { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 98_304 }
+const LAZY_GROUP = { call: 'lazyChunks' }
 const CHUNK_NAMES = '[hash].js'
 const ONE_JSON_SCHEMA =
   "{alias:{'@modelcontextprotocol/server/_shims':fileURLToPath(import.meta.resolve('@hollware/server/mcp-shims'))}}"
@@ -27,6 +27,12 @@ const compact = (source: string | undefined): string | undefined =>
 
 const resolveOf = (config: TextFile): string | undefined =>
   compact(defaultConfigSource(config.path, config.text, 'resolve'))
+
+const importsLazyChunks = (config: TextFile): boolean =>
+  importBindings(config.path, config.text).some(
+    ({ specifier, imported, local }) =>
+      specifier === 'hollware/vite' && imported === 'lazyChunks' && local === 'lazyChunks',
+  )
 
 const buildOf = (config: TextFile): unknown => {
   const build = defaultConfigEntry(config.path, config.text, 'build', true)
@@ -61,13 +67,14 @@ export function checkWorkerBuild(input: {
       READ_GROUP,
       { name: 'preview', test: '/candidate' },
       LAZY_GROUP,
-    ])
+    ]) ||
+    !importsLazyChunks(playground)
   ) {
     violations.push({
       rule: 'worker-build/merged-lazy-chunks',
       file: playground.path,
       message:
-        'Keep the read group after startup, including indexed queries. Isolate candidate previews and merge remaining lazy chunks up to 96 KiB.',
+        "Keep the read group after startup, including indexed queries. Isolate candidate previews and merge remaining lazy chunks with `lazyChunks()` of `import { lazyChunks } from 'hollware/vite'`, which merges up to 96 KiB and makes no two chunks import each other.",
     })
   }
   if (
@@ -89,7 +96,8 @@ export function checkWorkerBuild(input: {
   }
   if (
     !isDeepStrictEqual(buildOf(starter), measured) ||
-    resolveOf(starter) !== resolveOf(playground)
+    resolveOf(starter) !== resolveOf(playground) ||
+    importsLazyChunks(starter) !== importsLazyChunks(playground)
   ) {
     violations.push({
       rule: 'worker-build/as-measured',

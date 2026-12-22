@@ -48,11 +48,8 @@ The hook runs `vp run check:commit` before each commit. Install Chromium once wi
   mask DNS rebinding errors. It resets its local D1 and seeds it with the CLI.
 - A higher budget needs a reason. `scripts/check-budgets.ts` checks source maps for lazyPackages and
   lazySources in startup, fails above startup.ms and reports write costs.
-  It also rejects write handlers in the static imports of lazy RPC reads, and a chunk that reads
-  at its top level what a chunk importing it back sets. A resolved function runs a callback only where
-  its body calls or leaks it; an unresolved one runs all it is handed. `then`, `catch`, `finally`,
-  timers, `queueMicrotask`, a `Proxy` handler and `lazily` defer. Methods of call results, computed
-  members, functions in arrays and getters are not followed.
+  It also rejects write handlers in the static imports of lazy RPC reads, and any import cycle
+  between chunks. `lazyChunks()` of `hollware/vite` merges lazy chunks without making one.
 
 ## Layout
 

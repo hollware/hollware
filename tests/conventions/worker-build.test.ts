@@ -26,8 +26,10 @@ const wrangler = (alias = ALIAS) =>
 const check = (input: { playground: TextFile; starter: TextFile; conformance?: TextFile }) =>
   checkWorkerBuild({ conformance: wrangler(), ...input })
 
-const config = (path: string, build: string, resolve = RESOLVE) =>
-  file(path, `export default defineConfig({\n${resolve}  build: {\n${build}\n  },\n})\n`)
+const IMPORT = "import { lazyChunks } from 'hollware/vite'\n"
+
+const config = (path: string, build: string, resolve = RESOLVE, imports = IMPORT) =>
+  file(path, `${imports}export default defineConfig({\n${resolve}  build: {\n${build}\n  },\n})\n`)
 
 const STARTUP = String.raw`    minify: true,
     rolldownOptions: {
@@ -38,7 +40,7 @@ const STARTUP = String.raw`    minify: true,
             { name: 'startup', tags: ['$initial'] },
             { name: 'read', test: /\/(alternates|block-reads|menu-targets|revision-reads|translation-states|cloudflare|fallbacks|indexed|layout-read|menu-read|parts|redirects|search|versions|where)(?:\.ts|-[0-9a-f]+\.mjs)$/ },
             { name: 'preview', test: '/candidate' },
-            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 98_304 },
+            lazyChunks(),
           ],
         },
       },
@@ -77,11 +79,12 @@ describe('worker build', () => {
 
     it('reports a build whose lazy chunks are not merged, or merged up to another size', () => {
       for (const unmerged of [
+        STARTUP.replace('            lazyChunks(),\n', ''),
+        STARTUP.replace('lazyChunks()', 'otherChunks()'),
         STARTUP.replace(
-          "            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 98_304 },\n",
-          '',
+          'lazyChunks()',
+          "{ name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 98_304 }",
         ),
-        STARTUP.replace('98_304', '0'),
         STARTUP.replace('indexed|', ''),
         STARTUP.replace('menu-targets', 'menus'),
         STARTUP.replace('/candidate', '/other'),
@@ -103,10 +106,34 @@ describe('worker build', () => {
       }
     })
 
+    it('reports a lazyChunks that is not the one of hollware/vite, and a starter that imports another', () => {
+      for (const imports of [
+        '',
+        "import { lazyChunks } from './chunks.ts'\n",
+        "import { other as lazyChunks } from 'hollware/vite'\n",
+        "import type { lazyChunks } from 'hollware/vite'\n",
+      ]) {
+        expect(
+          check({
+            playground: config('p/vite.config.ts', STARTUP, RESOLVE, imports),
+            starter: config('s/vite.config.ts', STARTUP),
+          }).map(({ rule, file }) => [rule, file]),
+        ).toEqual([
+          ['worker-build/merged-lazy-chunks', 'p/vite.config.ts'],
+          ['worker-build/as-measured', 's/vite.config.ts'],
+        ])
+      }
+      expect(
+        check({
+          playground: config('p/vite.config.ts', STARTUP),
+          starter: config('s/vite.config.ts', STARTUP, RESOLVE, ''),
+        }).map(({ rule, file }) => [rule, file]),
+      ).toEqual([['worker-build/as-measured', 's/vite.config.ts']])
+    })
+
     it('reports groups in another order, or another group before them', () => {
       const startup = "            { name: 'startup', tags: ['$initial'] },\n"
-      const lazy =
-        "            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 98_304 },\n"
+      const lazy = '            lazyChunks(),\n'
       for (const moved of [
         STARTUP.replace(startup, '').replace(lazy, lazy + startup),
         STARTUP.replace(startup, "            { name: 'all', priority: 1 },\n" + startup),
@@ -133,6 +160,7 @@ describe('worker build', () => {
         STARTUP.replace('codeSplitting: {', 'codeSplitting: false && {'),
         STARTUP.replace(groups, 'groups,'),
         STARTUP.replace("tags: ['$initial']", "tags: ['$initial', ...more]"),
+        STARTUP.replace('lazyChunks()', 'lazyChunks({ mergeBytes: 0 })'),
       ]) {
         expect(
           check({

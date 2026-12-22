@@ -371,6 +371,13 @@ function entryOf(property: ESTree.ObjectPropertyKind): Entry | undefined {
 function literalValue(node: ESTree.Expression, patterns: boolean): LiteralResult {
   const expression = unwrap(node)
   switch (expression.type) {
+    case 'CallExpression':
+      return patterns &&
+        expression.callee.type === 'Identifier' &&
+        expression.arguments.length === 0 &&
+        expression.optional !== true
+        ? { ok: true, value: { call: expression.callee.name } }
+        : NOT_LITERAL
     case 'Literal': {
       const { value } = expression
       return value === null ||

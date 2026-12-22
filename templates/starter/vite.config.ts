@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { cloudflare } from '@cloudflare/vite-plugin'
 import { adminAssets } from '@hollware/admin'
+import { lazyChunks } from 'hollware/vite'
 import { defineConfig } from 'vite-plus'
 
 const LOCAL_URL = 'http://localhost:5199'
@@ -43,7 +44,7 @@ export default defineConfig(({ command }) => ({
               test: /\/(alternates|block-reads|menu-targets|revision-reads|translation-states|cloudflare|fallbacks|indexed|layout-read|menu-read|parts|redirects|search|versions|where)(?:\.ts|-[0-9a-f]+\.mjs)$/,
             },
             { name: 'preview', test: '/candidate' },
-            { name: 'lazy', entriesAware: true, entriesAwareMergeThreshold: 98_304 },
+            lazyChunks(),
           ],
         },
       },

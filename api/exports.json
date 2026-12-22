@@ -1023,6 +1023,14 @@
       "RunWrangler": "type",
       "WranglerResult": "type",
       "main": "value"
+    },
+    "./vite": {
+      "ChunkGraph": "type",
+      "ChunkModule": "type",
+      "LazyChunksGroup": "type",
+      "LazyChunksOptions": "type",
+      "ModuleTest": "type",
+      "lazyChunks": "value"
     }
   }
 }

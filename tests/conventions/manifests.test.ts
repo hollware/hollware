@@ -201,10 +201,10 @@ describe('package manifests', () => {
 
     it('reports a missing build script and a publishConfig without provenance', () => {
       const result = check({
-        manifests: replace('packages/cli', {
+        manifests: replace('packages/create-hollware', {
           scripts: { publint: 'publint --strict' },
           publishConfig: {
-            bin: { hollware: './dist/index.mjs' },
+            bin: { 'create-hollware': './dist/index.mjs' },
             exports: PUBLISHED_EXPORTS,
             access: 'public',
           },
@@ -214,13 +214,13 @@ describe('package manifests', () => {
       expect(result).toEqual([
         {
           rule: 'manifest/publish-config',
-          file: 'packages/cli/package.json',
+          file: 'packages/create-hollware/package.json',
           message:
-            '"publishConfig" must hold {"access":"public","provenance":true} and nothing else besides "exports" and "bin", found {"bin":{"hollware":"./dist/index.mjs"},"exports":{".":{"types":"./dist/index.d.mts","default":"./dist/index.mjs"},"./package.json":"./package.json"},"access":"public"}',
+            '"publishConfig" must hold {"access":"public","provenance":true} and nothing else besides "exports" and "bin", found {"bin":{"create-hollware":"./dist/index.mjs"},"exports":{".":{"types":"./dist/index.d.mts","default":"./dist/index.mjs"},"./package.json":"./package.json"},"access":"public"}',
         },
         {
           rule: 'manifest/scripts',
-          file: 'packages/cli/package.json',
+          file: 'packages/create-hollware/package.json',
           message: '"scripts.build" must be a non-empty command, found undefined',
         },
       ])
