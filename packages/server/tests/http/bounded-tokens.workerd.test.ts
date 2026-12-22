@@ -7,7 +7,8 @@ import { BOUNDED_OPERATIONS } from '../../src/boundary.ts'
 import { allHandlers } from '../../src/ops/index.ts'
 import { seedToken } from '../auth/support.ts'
 import { rpc } from '../mcp/support.ts'
-import { boot, SITE_KEY, type Booted } from './support.ts'
+import { siteSql } from '../support/store.ts'
+import { boot, OTHER_SITE_KEY, SITE_KEY, type Booted } from './support.ts'
 
 vi.setConfig({ testTimeout: 120_000 })
 
@@ -48,6 +49,16 @@ const CONFIG = defineConfig({
         blog: defineCollection({
           schema: z.object({ title: z.string().min(1) }),
           routes: { en: '/blog/:slug/', es: '/es/blog/:slug/' },
+        }),
+      },
+    },
+    [OTHER_SITE_KEY]: {
+      locales: ['en'],
+      defaultLocale: 'en',
+      collections: {
+        blog: defineCollection({
+          schema: z.object({ title: z.string().min(1) }),
+          routes: { en: '/blog/:slug/' },
         }),
       },
     },
@@ -530,6 +541,94 @@ describe('a token bounded to a ChangeSet', () => {
 
     expect(answers).toEqual(Array.from({ length: 3 }, () => ({ status: 403, body: outside })))
     expect(field(staged.body, 'outcome')).toBe('saved')
+  })
+})
+
+describe('a token bounded to a ChangeSet that is not open', () => {
+  it('answers every call with one refusal naming that ChangeSet and the fix, and works while it is open', async () => {
+    const { worker, owner, call, tag, ids, version } = await world()
+    const opened = async (key: string, token = owner) =>
+      String(
+        field(
+          (await call('create_changeset', { idempotencyKey: `open-${key}`, title: key }, token))
+            .body,
+          'changeset',
+          'id',
+        ),
+      )
+    const elsewhere = await seedToken(env.DB, OTHER_SITE_KEY)
+    const foreign = await opened(`${tag}-foreign`, elsewhere.token)
+    const abandoned = await opened(`${tag}-abandoned`)
+    await call('abandon_changeset', { idempotencyKey: `abandon-${tag}`, id: abandoned }, owner)
+    const activated = await opened(`${tag}-activated`)
+    await siteSql(SITE_KEY)
+      .prepare(
+        "UPDATE changesets SET status = 'activated', activated_at = ?1, release_id = ?2 WHERE id = ?3",
+      )
+      .bind('2026-10-02T00:00:00.000Z', `rel_${tag}`, activated)
+      .run()
+    const open = await opened(`${tag}-open`)
+    const missing = 'chs_01JZ8X0000000000000000ABCD'
+    const tokenFor = async (changeset: string) =>
+      (
+        await seedToken(env.DB, SITE_KEY, {
+          bounds: JSON.stringify({ paths: [`handbook-${tag}`], changeset }),
+        })
+      ).token
+    const calls = async (changeset: string, token: string) => [
+      await call('describe_site', {}, token),
+      await call('get_changeset', { id: changeset }, token),
+      await call(
+        'update_draft',
+        {
+          idempotencyKey: `edit-${tag}-${changeset}`,
+          id: ids.setup,
+          version: version(ids.setup),
+          changeset,
+          markdown: markdown('Setup plan, staged'),
+        },
+        token,
+      ),
+      await call(
+        'publish',
+        { idempotencyKey: `publish-${tag}-${changeset}`, id: ids.setup },
+        token,
+      ),
+    ]
+    const refusal = (changeset: string) => ({
+      status: 403,
+      body: {
+        code: 'insufficient_scope',
+        message: `This token is bounded to the ChangeSet ${changeset}, which this site does not hold open: it is not here, or it was abandoned or activated. The token reaches nothing.`,
+        fix: 'Open a ChangeSet, then create a new token bounded to it: hollware token create … --changeset <id>.',
+      },
+    })
+
+    const refused = await Promise.all(
+      [missing, foreign, abandoned, activated].map(async (changeset) =>
+        calls(changeset, await tokenFor(changeset)),
+      ),
+    )
+    const viaMcp = await rpc(worker.endpoint(await tokenFor(missing)), 'modern', 'tools/call', {
+      name: 'describe_site',
+      arguments: {},
+    })
+    const working = await calls(open, await tokenFor(open))
+
+    expect(refused).toEqual(
+      [missing, foreign, abandoned, activated].map((changeset) =>
+        Array.from({ length: 4 }, () => refusal(changeset)),
+      ),
+    )
+    expect(field(viaMcp.result, 'content', 0, 'text')).toBe(
+      JSON.stringify({
+        code: refusal(missing).body.code,
+        message: refusal(missing).body.message,
+        fix: refusal(missing).body.fix,
+      }),
+    )
+    expect(working.map(({ status }) => status)).toEqual([200, 200, 200, 403])
+    expect(field(working[2]?.body, 'outcome')).toBe('saved')
   })
 })
 

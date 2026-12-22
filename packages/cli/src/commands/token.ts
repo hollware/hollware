@@ -270,8 +270,13 @@ async function createToken(argv: readonly string[], io: Io): Promise<number> {
     }),
   )
   const delivered = deliverToken(tokenFile, secret)
+  const url = publicUrlOf(io.cwd, undefined)
+  const changesetCheck =
+    bounds === null || bounds.changeset === null
+      ? null
+      : `Hollware checks the ChangeSet ${bounds.changeset} when the token is first used: unless the site "${site}" holds it open, every call is refused. Check it with "hollware changeset get ${bounds.changeset} --url ${url ?? '<hollware url>'} --token-file ${'tokenFile' in delivered ? delivered.tokenFile : '<file>'}", or get_changeset over MCP.`
+  if (changesetCheck !== null) io.err(changesetCheck)
   if (values.json === true) {
-    const url = publicUrlOf(io.cwd, undefined)
     io.out(
       JSON.stringify({
         site,
@@ -281,6 +286,7 @@ async function createToken(argv: readonly string[], io: Io): Promise<number> {
         label,
         scopes,
         bounds,
+        changesetCheck,
         ...delivered,
         expiresAt,
         mcpUrl: url === undefined ? null : `${url}/mcp`,

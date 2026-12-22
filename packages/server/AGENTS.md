@@ -84,6 +84,7 @@ Run `*.workerd.test.ts` in `server:workerd` with local D1 and SiteStores.
   findings of `ENTRY_CONTRACTS`. An error after a store read hid an entry outside is a refusal; an ancestor of its paths
   reads as published. Past ten pages outside, list_entries seals its cursor. It keeps content:read, content:write, entries:write and changesets:write alone.
   A slug is unique in its collection and locale, so a refusal of a slug under its paths tells that an entry outside holds it.
+  The CLI cannot see a ChangeSet, so while the token's own is not open in its site (`unopened` of `src/ops/generation.ts`), every call answers one refusal naming it.
   See `tests/bounded.test.ts` and `tests/http/bounded-tokens.workerd.test.ts`.
 - `src/events/agents.ts` issues an hw_agt_ grant for an hour per delivery. Owners can issue lasting agent tokens
   with at most author scopes.

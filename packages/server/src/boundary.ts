@@ -6,7 +6,7 @@ import type { Principal } from './auth/types.ts'
 import { admit, outside } from './bounded.ts'
 import { within } from './mcp/timeout.ts'
 import { candidateOf, changesetOf, inCandidate } from './ops/candidate.ts'
-import { generationOf } from './ops/generation.ts'
+import { generationOf, unopened } from './ops/generation.ts'
 import { invoke } from './ops/invoke.ts'
 import { asReviewed } from './ops/review-target.ts'
 import type { Handlers, OperationContext } from './ops/types.ts'
@@ -150,15 +150,19 @@ export async function cross<Spec extends Operation>(
     throw new Refusal(decision.missing)
   }
   const bounds = boundsOf(context.principal)
-  if (!withinConfinement(context.principal, spec.name, raw ?? {})) {
+  const closed = await unopened(context.store, site.key, bounds?.changeset ?? null)
+  if (closed !== null || !withinConfinement(context.principal, spec.name, raw ?? {})) {
     await written(audit, site, refusalLine(spec, site.key))
-    throw bounds === null
-      ? new HollwareError(
-          'insufficient_scope',
-          `This grant reviews the ChangeSet ${confinedTo(context.principal)} only: it reads that ChangeSet and its evidence and records evidence on it, and nothing else.`,
-          'Call get_changeset, list_evidence or record_evidence with that ChangeSet.',
-        )
-      : outside(bounds)
+    throw (
+      closed ??
+      (bounds === null
+        ? new HollwareError(
+            'insufficient_scope',
+            `This grant reviews the ChangeSet ${confinedTo(context.principal)} only: it reads that ChangeSet and its evidence and records evidence on it, and nothing else.`,
+            'Call get_changeset, list_evidence or record_evidence with that ChangeSet.',
+          )
+        : outside(bounds))
+    )
   }
   if (spec.effect !== 'read' && context.writes) {
     const allowed = await context.writes.limit(`write:${site.key}:${writerOf(context.principal)}`)

@@ -187,13 +187,53 @@ describe('hollware token create', () => {
       '--json',
     ])
 
-    expect([code, err]).toEqual([0, []])
+    const check = `Hollware checks the ChangeSet ${changeset} when the token is first used: unless the site "blog" holds it open, every call is refused. Check it with "hollware changeset get ${changeset} --url <hollware url> --token-file <file>", or get_changeset over MCP.`
+    expect([code, err]).toEqual([0, [check]])
     expect(wrangler.calls[1]?.args[6]).toBe(
       `INSERT INTO tokens (id, site_id, user_id, label, hash, scopes, expires_at, created_at, updated_at, bounds) VALUES ('${TOKEN_ID}', 'blog', '${OWNER_ID}', 'ci', '${HASH}', '["content:read","content:write"]', '${IN_90_DAYS}', '${NOW}', '${NOW}', '{"collections":["guides","blog"],"paths":["handbook","docs/setup"],"changeset":"${changeset}"}');`,
     )
     expect(JSON.parse(out[0] ?? '')).toMatchObject({
       bounds: { collections: ['guides', 'blog'], paths: ['handbook', 'docs/setup'], changeset },
+      changesetCheck: check,
     })
+  })
+
+  it('warns on stderr that the ChangeSet is checked on first use, naming the token file to check it with', async () => {
+    const wrangler = fakeWrangler(...createAnswers())
+    const project = setup(wrangler)
+    const changeset = 'chs_01JAB3XQ8ZK4M6N2P5R7S9T0VW'
+
+    const bounded = await project.run([
+      'token',
+      'create',
+      '--label',
+      'ci',
+      '--changeset',
+      changeset,
+      '--token-file',
+      'bounded.token',
+    ])
+    const plain = await setup(fakeWrangler(...createAnswers())).run([
+      'token',
+      'create',
+      '--label',
+      'ci',
+      '--paths',
+      'handbook',
+      '--json',
+    ])
+
+    expect([bounded.code, bounded.err]).toEqual([
+      0,
+      [
+        `Hollware checks the ChangeSet ${changeset} when the token is first used: unless the site "blog" holds it open, every call is refused. Check it with "hollware changeset get ${changeset} --url <hollware url> --token-file ${project.cwd}/bounded.token", or get_changeset over MCP.`,
+      ],
+    ])
+    expect([plain.code, plain.err, JSON.parse(plain.out[0] ?? '').changesetCheck]).toEqual([
+      0,
+      [],
+      null,
+    ])
   })
 
   it.each([

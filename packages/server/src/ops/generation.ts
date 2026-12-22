@@ -35,6 +35,20 @@ export function movedSinceChecked(id: string): HollwareError {
   )
 }
 
+export async function unopened(
+  store: ContentStore,
+  site: string,
+  id: string | null,
+): Promise<HollwareError | null> {
+  return id === null || (await store.findChangeset(site, id))?.status === 'open'
+    ? null
+    : new HollwareError(
+        'insufficient_scope',
+        `This token is bounded to the ChangeSet ${id}, which this site does not hold open: it is not here, or it was abandoned or activated. The token reaches nothing.`,
+        'Open a ChangeSet, then create a new token bounded to it: hollware token create … --changeset <id>.',
+      )
+}
+
 export async function generationOf(
   context: {
     readonly store: ContentStore
