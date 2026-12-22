@@ -1,5 +1,19 @@
 # @hollware/admin
 
+## 2.5.0
+
+### Minor Changes
+
+- [#303](https://github.com/hollware/hollware/pull/303) [`042498e`](https://github.com/hollware/hollware/commit/042498e2a0b61b26516fd0ad6cad67f809e5dcb8) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Signing out everywhere ends earlier admin sessions and stops their renewals and scheduled writes. Other connected apps retain their grants. If KV is unavailable during migration, requests with older unclassified grants can fail temporarily. Retry after recovery. Hollware records admin clients in D1 and clears closed grants in bounded background batches.
+
+  If the public URL changed, set `HOLLWARE_PREVIOUS_ADMIN_ORIGINS` to the former origins separated by spaces before deploying. Keep the original OAuth KV namespace. Loading the admin configuration imports the former callback registrations into D1. D1 records the import for that origin list once each former origin has a registration; until then the admin configuration answers `X-Hollware-Admin-Migration: retry`. Signing out everywhere repeats the check for registrations that arrived late. Remove the variable after verifying both callback registrations for each former host in D1.
+
+  Run both database migrations before deploying. If KV is unavailable, Hollware retains the unresolved origins in D1 and retries before acting on unmarked grants or advancing their cleanup.
+
+### Patch Changes
+
+- [#303](https://github.com/hollware/hollware/pull/303) [`042498e`](https://github.com/hollware/hollware/commit/042498e2a0b61b26516fd0ad6cad67f809e5dcb8) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Connected apps and personal tokens keep working after a sign-out everywhere: Hollware checks whether a grant belongs to the admin only when the admin cutoff decides, reads D1 before KV, and no longer reads KV for an app connected after the cutoff. A grant of a client D1 already records as the admin is refused during a KV outage instead of answering 503. Repeated sign-outs during an import keep each former origin once. A cleanup queued behind a pending import still runs while KV is unavailable. A former origin whose admin registration only D1 holds counts as imported, so the import stops answering retry. The account page marks admin grants from what D1 records, without KV, and revokes an app connected after the cutoff without KV. An earlier app a KV outage keeps it from classifying is listed as not classified yet (`admin: null`) with its revoke disabled until KV answers again, and warned of as publishing alone when it holds `content:publish`, as any app but the admin is; it imports pending origins at most once per request and reads the admin registrations of D1 once. Only a KV failure moves a pending import behind the other cleanups; a run that runs out of time keeps its place.
+
 ## 2.4.1
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @hollware/core
 
+## 2.5.0
+
+### Patch Changes
+
+- [#303](https://github.com/hollware/hollware/pull/303) [`042498e`](https://github.com/hollware/hollware/commit/042498e2a0b61b26516fd0ad6cad67f809e5dcb8) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The Worker uploads about 2 KiB less: core names what it uses of js-yaml, comark and `@cfworker/json-schema` where it loads them on the first write, so the build leaves out the rest of js-yaml's API.
+
 ## 2.4.1
 
 ### Patch Changes
