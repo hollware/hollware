@@ -557,7 +557,7 @@ describe('earlyReads', () => {
   const ran = (
     statements: readonly string[],
     exported = 'var m=1;export{m};',
-    shared = 'function e(e){return e()}function t(e){let t;return()=>t??=e()}export{e as now,t as later};',
+    shared = 'function e(e){return e()}function t(e){let t;return()=>t??=e()}function n(e){return()=>e.f()}function r(e){return e.f()}export{e as now,t as later,n as make,r as call};',
   ) => {
     const cycle: Record<string, string> = {
       'p.js': ['import{m}from"./q.js";', ...statements, 'export{p};'].join('\n'),
@@ -687,16 +687,69 @@ describe('earlyReads', () => {
       'var p=now(()=>m);',
     ],
     [
-      'a local function that defers the callback but is not lazily',
-      ['function later(load){let v;return()=>v??=load()}', 'var p=later(()=>m);'],
+      'the result of a local function that defers the callback, called on the spot',
+      ['function later(load){let v;return()=>v??=load()}', 'var p=later(()=>m)();'],
       ['m'],
-      'var p=later(()=>m);',
+      'var p=later(()=>m)();',
     ],
     [
-      'a function of a chunk outside the cycle that defers the callback but is not lazily',
-      ['import{later as l}from"./s.js";', 'var p=l(()=>m);'],
+      'the result of a function of a chunk outside the cycle that defers the callback, called on the spot',
+      ['import{later as l}from"./s.js";', 'var p=l(()=>m)();'],
       ['m'],
-      'var p=l(()=>m);',
+      'var p=l(()=>m)();',
+    ],
+    [
+      'a local function that keeps the callback in an array and runs it from there',
+      ['function keep(f){const r=[f];return r[0]()}', 'var p=keep(()=>m);'],
+      ['m'],
+      'var p=keep(()=>m);',
+    ],
+    [
+      'a constructor of a local class that runs the callback it is handed',
+      ['class C{constructor(f){this.v=f()}}', 'var p=new C(()=>m);'],
+      ['m'],
+      'var p=new C(()=>m);',
+    ],
+    [
+      'a method of a local object it hands, in a variable, to a function it cannot resolve',
+      ['var o={f(){return m}};', 'var p=make(o);'],
+      ['o.f()'],
+      'var p=make(o);',
+    ],
+    [
+      'a method of a local object it hands, in a variable, to a local function that calls it',
+      ['var o={f(){return m}};', 'function make(d){return d.f()}', 'var p=make(o);'],
+      ['o.f()'],
+      'var p=make(o);',
+    ],
+    [
+      'a method of a local object it hands to a local function and calls through the result',
+      ['var o={f(){return m}};', 'function make(d){return()=>d.f()}', 'var p=make(o)();'],
+      ['o.f()'],
+      'var p=make(o)();',
+    ],
+    [
+      'a method of a local object it hands to a function of a chunk outside the cycle that calls it',
+      ['import{call as c}from"./s.js";', 'var o={f(){return m}};', 'var p=c(o);'],
+      ['o.f()'],
+      'var p=c(o);',
+    ],
+    [
+      'a local function that hands the callback to another, after an earlier call with another callback',
+      [
+        'function now(f){return f()}',
+        'function w(f){return now(f)}',
+        'w(()=>1);',
+        'var p=w(()=>m);',
+      ],
+      ['m'],
+      'var p=w(()=>m);',
+    ],
+    [
+      'a local function that assigns a module variable the callback of an earlier call',
+      ['var g;', 'function c(f){g=()=>f()}', 'c(()=>m);', 'var p=g();'],
+      ['m'],
+      'var p=g();',
     ],
   ])(
     'names a statement that reads a binding of its cycle through %s',
@@ -725,6 +778,34 @@ describe('earlyReads', () => {
     [
       'the constructor of a local class whose other static method it calls',
       ['class C{constructor(){this.v=m}static g(){return 1}}', 'var p=C.g();'],
+    ],
+    [
+      'a local function that defers the callback but is not lazily',
+      ['function later(load){let v;return()=>v??=load()}', 'var p=later(()=>m);'],
+    ],
+    [
+      'a function of a chunk outside the cycle that defers the callback but is not lazily',
+      ['import{later as l}from"./s.js";', 'var p=l(()=>m);'],
+    ],
+    [
+      'a local function that ignores the callback it is handed',
+      ['function one(){return 1}', 'var p=one(()=>m);'],
+    ],
+    [
+      'the constructor of a local class whose parameter shadows it',
+      ['class C{constructor(m){this.v=m}}', 'var p=new C(1);'],
+    ],
+    [
+      'the constructor of a local class whose local shadows it',
+      ['class C{constructor(){const m=1;this.v=m}}', 'var p=new C();'],
+    ],
+    [
+      'a method of a local object it hands, in a variable, to a local function that defers it',
+      ['var o={f(){return m}};', 'function make(d){return()=>d.f()}', 'var p=make(o);'],
+    ],
+    [
+      'a method of a local object it hands to a function of a chunk outside the cycle that defers it',
+      ['import{make as k}from"./s.js";', 'var o={f(){return m}};', 'var p=k(o);'],
     ],
   ])('names no statement that reads a binding of its cycle only in %s', (_, statements) => {
     expect(ran(statements)).toEqual([])
@@ -852,6 +933,39 @@ describe('earlyReads', () => {
       ['c()'],
       'var p=c(f);',
     ],
+    [
+      'the result a function it runs assigns to a variable of the chunk, called later',
+      ['var g;', 'function c(){g=l(()=>m)}', 'c();', 'var p=g();'],
+      ['g()'],
+      'var p=g();',
+    ],
+    [
+      'the result it assigns to a variable only when the variable is empty, and calls',
+      ['var g;', 'g??=l(()=>m);', 'var p=g();'],
+      ['g()'],
+      'var p=g();',
+    ],
+    [
+      'the result a function returns, held in a variable and called',
+      ['function mk(){return l(()=>m)}', 'var h=mk();', 'var p=h();'],
+      ['h()'],
+      'var p=h();',
+    ],
+    [
+      'the result a function it runs assigns to a property of an object of the chunk, called later',
+      ['var o={};', 'function c(){o.g=l(()=>m)}', 'c();', 'var p=o.g();'],
+      ['o.g()'],
+      'var p=o.g();',
+    ],
+    [
+      'a function it runs that holds loaders and hands a handler that calls them to a function it cannot resolve',
+      [
+        'function c(){const e=l(()=>m);const x={fetch(){return e().then(f=>f)}};return{ops:make({mcp:x})}}',
+        'var p=c();',
+      ],
+      ['c()'],
+      'var p=c();',
+    ],
   ])(
     'names a statement that reads a binding of its cycle through lazily when it runs %s',
     (_, statements, names, statement) => {
@@ -875,9 +989,14 @@ describe('earlyReads', () => {
     [
       'a function it runs that holds loaders and returns handlers that call them',
       [
+        'function make(d){const t=l(async()=>d.mcp);return class{fetch(r){return t().then(o=>o.fetch(r))}}}',
         'function c(h){const e=l(()=>m),g=l(async()=>(await h.all(),m)),k=l(()=>m);const x={fetch(r){return e().then(f=>f(r))}};return{fetch:async r=>(await g())(r),queue:async b=>(await k()).queue(b),x,ops:make({mcp:x})}}',
         'var p=c({all:()=>1});',
       ],
+    ],
+    [
+      'a function it runs that assigns a loader to a variable it declares itself',
+      ['var g;', 'function c(){var g;g=l(()=>m)}', 'c();', 'var p=g();'],
     ],
     ['a function it runs that holds a loader it never calls', ['var p=(()=>{var g=l(()=>m)})();']],
     ['a loader it hands to then', ['var g=l(()=>m);', 'var p=Promise.resolve().then(g);']],

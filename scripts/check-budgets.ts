@@ -490,42 +490,45 @@ function within(value: unknown, visit: (node: Node) => void): void {
   for (const [key, child] of Object.entries(value)) if (key !== 'type') within(child, visit)
 }
 
-interface Frame {
-  readonly parent?: Frame
+interface Bound {
+  readonly value: unknown
+  readonly scope?: Node
+}
+
+interface Static {
+  readonly fn?: Node
+  readonly outer?: Node
   readonly declared: ReadonlySet<string>
-  readonly bindings: ReadonlyMap<string, readonly unknown[]>
+  readonly bindings: ReadonlyMap<string, readonly Bound[]>
   readonly keyed: ReadonlySet<string>
 }
 
-function bindingsIn(root: unknown): Omit<Frame, 'parent' | 'declared'> {
-  const bindings = new Map<string, unknown[]>()
-  const keyed = new Set<string>()
-  const add = (key: string, value: unknown) =>
-    bindings.set(key, [...(bindings.get(key) ?? []), value])
-  const bind = (name: string | undefined, value: unknown) => {
-    const one = unwrapped(value)
-    if (name === undefined || !isNode(one)) return
-    if (RUNNABLE.has(one.type)) {
-      if (!FUNCTIONS.has(one.type)) keyed.add(name)
-      for (const [key, fn] of runnables(name, one)) add(key, fn)
-    } else if (BOUND.has(one.type)) add(name, one)
-  }
-  within(root, (node) => {
-    if (node.type === 'FunctionDeclaration' || node.type === 'ClassDeclaration')
-      bind(nameOf(node.id), node)
-    if (node.type === 'VariableDeclarator' && isNode(node.id) && node.id.type === 'Identifier')
-      bind(nameOf(node.id), node.init)
-    if (node.type !== 'AssignmentExpression' || node.operator !== '=' || !isNode(node.left)) return
-    if (node.left.type === 'Identifier') bind(nameOf(node.left), node.right)
-    const { object, property, computed } = node.left
-    const owner = unwrapped(object)
-    const right = unwrapped(node.right)
-    if (node.left.type !== 'MemberExpression' || computed === true || !isNode(owner)) return
-    if (owner.type !== 'Identifier' || !isNode(right) || !CALLABLE.has(right.type)) return
-    add(`${nameOf(owner)}.${nameOf(property)}`, right)
-  })
-  return { bindings, keyed }
+interface Entry {
+  readonly value: unknown
+  readonly frame: Frame
+  readonly whole?: boolean
 }
+
+interface Frame extends Static {
+  readonly parent?: Frame
+  readonly file: string
+  readonly passed: ReadonlyMap<string, readonly Entry[]>
+  readonly argv?: readonly Entry[]
+  readonly assigned: Map<string, Entry[]>
+}
+
+interface Result {
+  readonly entries: readonly Entry[]
+  readonly unknown: boolean
+}
+
+const NONE: Result = { entries: [], unknown: false }
+
+const UNKNOWN: Result = { entries: [], unknown: true }
+
+const DEPTH = 64
+
+const BINDING = new Set(['=', '??=', '||=', '&&='])
 
 function declaredIn(fn: Node): Set<string> {
   const names = Array.isArray(fn.params) ? fn.params.flatMap(patternNames) : []
@@ -545,75 +548,416 @@ function declaredIn(fn: Node): Set<string> {
   return new Set(names)
 }
 
-const frames = new WeakMap<Node, Omit<Frame, 'parent'>>()
+interface Scanned {
+  readonly fn?: Node
+  readonly outer?: Node
+  readonly declared: Set<string>
+  readonly bindings: Map<string, Bound[]>
+  readonly keyed: Set<string>
+}
 
-function frameOf(fn: Node, parent: Frame): Frame {
-  const known = frames.get(fn) ?? { declared: declaredIn(fn), ...bindingsIn(fn.body) }
-  frames.set(fn, known)
-  return { ...known, parent }
+const statics = new WeakMap<Node, Static>()
+
+function scan(root: unknown): Static {
+  const make = (fn?: Node, outer?: Node): Scanned => ({
+    fn,
+    outer,
+    declared: fn === undefined ? new Set() : declaredIn(fn),
+    bindings: new Map(),
+    keyed: new Set(),
+  })
+  const module = make()
+  const visit = (value: unknown, chain: readonly Scanned[]): void => {
+    if (Array.isArray(value)) {
+      for (const one of value) visit(one, chain)
+      return
+    }
+    if (!isNode(value)) return
+    const here = chain.at(-1) ?? module
+    const declaring = (name: string): Scanned =>
+      chain.findLast((one) => one.declared.has(name)) ?? module
+    const add = (target: Scanned, key: string, bound: unknown) =>
+      target.bindings.set(key, [
+        ...(target.bindings.get(key) ?? []),
+        { value: bound, scope: target === here ? undefined : here.fn },
+      ])
+    const bind = (target: Scanned, name: string | undefined, bound: unknown) => {
+      const one = unwrapped(bound)
+      if (name === undefined || !isNode(one)) return
+      if (RUNNABLE.has(one.type)) {
+        if (!FUNCTIONS.has(one.type)) target.keyed.add(name)
+        for (const [key, fn] of runnables(name, one)) add(target, key, fn)
+      } else if (BOUND.has(one.type)) add(target, name, one)
+    }
+    if (value.type === 'FunctionDeclaration' || value.type === 'ClassDeclaration')
+      bind(here, nameOf(value.id), value)
+    if (value.type === 'VariableDeclarator' && isNode(value.id) && value.id.type === 'Identifier')
+      bind(here, nameOf(value.id), value.init)
+    if (
+      value.type === 'AssignmentExpression' &&
+      BINDING.has(String(value.operator)) &&
+      isNode(value.left)
+    ) {
+      const { left } = value
+      const name = nameOf(left.type === 'Identifier' ? left : unwrapped(left.object))
+      const right = unwrapped(value.right)
+      if (left.type === 'Identifier' && name !== undefined) bind(declaring(name), name, right)
+      const owner = unwrapped(left.object)
+      if (
+        left.type === 'MemberExpression' &&
+        left.computed !== true &&
+        isNode(owner) &&
+        owner.type === 'Identifier' &&
+        name !== undefined &&
+        isNode(right) &&
+        CALLABLE.has(right.type)
+      )
+        add(declaring(name), `${name}.${nameOf(left.property)}`, right)
+    }
+    if (FUNCTIONS.has(value.type)) {
+      const inner = make(value, here.fn)
+      statics.set(value, inner)
+      visit([value.params, value.body], [...chain, inner])
+      return
+    }
+    for (const [key, child] of Object.entries(value)) if (key !== 'type') visit(child, chain)
+  }
+  visit(root, [])
+  return module
+}
+
+const staticOf = (fn: Node): Static => {
+  const known = statics.get(fn)
+  if (known !== undefined) return known
+  scan(fn)
+  return statics.get(fn) ?? { declared: new Set(), bindings: new Map(), keyed: new Set() }
+}
+
+const framed = (
+  known: Static,
+  parent: Frame | undefined,
+  file: string,
+  passed: ReadonlyMap<string, readonly Entry[]> = new Map(),
+  argv?: readonly Entry[],
+): Frame => ({ ...known, parent, file, passed, argv, assigned: new Map() })
+
+const lexicals = new WeakMap<Frame, Map<Node, Frame>>()
+
+const lexical = (scope: Node | undefined, at: Frame): Frame => {
+  if (scope === undefined || scope === at.fn) return at
+  const cached = lexicals.get(at) ?? new Map<Node, Frame>()
+  lexicals.set(at, cached)
+  const known = cached.get(scope)
+  if (known !== undefined) return known
+  const outer = staticOf(scope)
+  const made = framed(outer, lexical(outer.outer, at), at.file)
+  cached.set(scope, made)
+  return made
+}
+
+const returns = new WeakMap<Node, unknown[]>()
+
+function returnsOf(fn: Node): unknown[] {
+  const known = returns.get(fn)
+  if (known !== undefined) return known
+  const values: unknown[] = []
+  if (fn.type === 'ArrowFunctionExpression' && fn.expression === true) values.push(fn.body)
+  else
+    within(fn.body, (node) => {
+      if (node.type === 'ReturnStatement' && isNode(node.argument)) values.push(node.argument)
+    })
+  returns.set(fn, values)
+  return values
+}
+
+const argsOf = (call: Node): unknown[] => (Array.isArray(call.arguments) ? call.arguments : [])
+
+const ids = new WeakMap<object, number>()
+
+let nextId = 0
+
+const idOf = (value: unknown): number => {
+  if (typeof value !== 'object' || value === null) return 0
+  const known = ids.get(value)
+  if (known !== undefined) return known
+  nextId += 1
+  ids.set(value, nextId)
+  return nextId
+}
+
+interface Module {
+  readonly file: string
+  readonly body: readonly Node[]
+  readonly frame: Frame
+  readonly imports: ReadonlyMap<string, readonly [string, string]>
+  readonly lazy: ReadonlySet<string>
 }
 
 interface Scope {
+  readonly file: string
   readonly values: ReadonlySet<string>
   readonly calls: ReadonlySet<string>
-  readonly lazy: ReadonlySet<string>
-  readonly module: Frame
+  readonly moduleOf: (file: string) => Module
+  readonly exportsOf: (file: string) => ReadonlyMap<string, unknown>
 }
 
-function uses(root: unknown, scope: Scope, running = false): string[] {
-  const { values, calls, lazy, module } = scope
-  const found = new Set<string>()
-  const ran = new Set<unknown>()
-  const entered = new Set<unknown>()
+function analyser(scope: Scope, running = false): (root: unknown) => string[] {
+  const { file, values, calls, moduleOf, exportsOf } = scope
+  const home = moduleOf(file).frame
+  const summaries = new Map<string, ReadonlySet<string>>()
+  const frames = new Map<string, Frame>()
+  const outcomes = new Map<string, Result>()
+  const visited = new Set<string>()
+  const stack: { readonly key: string; readonly found: Set<string>; tainted: boolean }[] = []
+  let depth = 0
+  const note = (name: string): void => {
+    stack.at(-1)?.found.add(name)
+  }
+  const once = (key: string, run: () => void): void => {
+    const known = summaries.get(key)
+    if (known !== undefined) {
+      for (const name of known) note(name)
+      return
+    }
+    const at = stack.findIndex((one) => one.key === key)
+    for (const one of at === -1 ? [] : stack.slice(at + 1)) one.tainted = true
+    if (visited.has(key)) return
+    visited.add(key)
+    const pending = { key, found: new Set<string>(), tainted: false }
+    stack.push(pending)
+    try {
+      run()
+    } finally {
+      stack.pop()
+    }
+    for (const name of pending.found) note(name)
+    if (!pending.tainted) summaries.set(key, pending.found)
+  }
   const shadowed = (name: string, frame: Frame): boolean => {
     for (let at = frame; at.parent !== undefined; at = at.parent)
       if (at.declared.has(name)) return true
     return false
   }
+  const read = (name: string, frame: Frame): void => {
+    if (frame.file === file && values.has(name) && !shadowed(name, frame)) note(name)
+  }
   const loader = (value: unknown, frame: Frame): boolean => {
     if (!isNode(value) || value.type !== 'CallExpression') return false
     const callee = calleeOf(value.callee)
     const name = isNode(callee) && callee.type === 'Identifier' ? nameOf(callee) : undefined
-    return name !== undefined && lazy.has(name) && !shadowed(name, frame)
+    return name !== undefined && moduleOf(frame.file).lazy.has(name) && !shadowed(name, frame)
   }
-  const enter = (fn: Node, frame: Frame): void => {
-    if (entered.has(fn)) return
-    entered.add(fn)
-    walk([fn.params, fn.body], frameOf(fn, frame))
-  }
-  const run = (one: unknown, frame: Frame): void => {
-    if (ran.has(one)) return
-    ran.add(one)
-    if (Array.isArray(one)) walk(one, frame)
-    else call(one, frame)
-  }
-  const resolve = (name: string, frame: Frame, method?: string): boolean => {
-    for (let at = frame; at.parent !== undefined; at = at.parent) {
-      const own = method === undefined || !at.keyed.has(name) ? at.bindings.get(name) : undefined
-      const member = method === undefined ? undefined : at.bindings.get(`${name}.${method}`)
-      for (const one of [...(own ?? []), ...(member ?? [])]) run(one, at)
-      if (at.declared.has(name)) return true
+  const merge = (results: readonly Result[]): Result => ({
+    entries: results.flatMap((one) => one.entries),
+    unknown: results.some((one) => one.unknown),
+  })
+  const membersOf = (entry: Entry, method: string): Result => {
+    const one = unwrapped(entry.value)
+    if (!isNode(one)) return UNKNOWN
+    if (one.type === 'Identifier') {
+      const name = nameOf(one)
+      return name === undefined ? UNKNOWN : targetsOf(name, method, entry.frame)
     }
-    return false
+    if (FUNCTIONS.has(one.type)) return { entries: [{ ...entry, whole: true }], unknown: false }
+    if (one.type !== 'ObjectExpression' || !Array.isArray(one.properties)) return UNKNOWN
+    const parts = one.properties.filter(isNode)
+    const hit = parts.findLast(
+      (part) => part.type === 'Property' && part.computed !== true && nameOf(part.key) === method,
+    )
+    if (hit !== undefined)
+      return { entries: [{ value: hit.value, frame: entry.frame }], unknown: false }
+    return {
+      entries: [],
+      unknown: parts.some((part) => part.type !== 'Property' || part.computed === true),
+    }
   }
-  const call = (callee: unknown, frame: Frame): void => {
+  const targetsOf = (name: string, method: string | undefined, frame: Frame): Result => {
+    const key = method === undefined ? name : `${name}.${method}`
+    const results: Result[] = []
+    for (let at: Frame | undefined = frame; at !== undefined; at = at.parent) {
+      const top = at.parent === undefined
+      if (top && at.file === file) {
+        if (calls.has(key) || (method !== undefined && calls.has(name) && !at.keyed.has(name))) {
+          note(`${key}()`)
+          return NONE
+        }
+        if (values.has(name)) {
+          note(name)
+          return NONE
+        }
+      }
+      for (const entry of [...(at.passed.get(name) ?? []), ...(at.assigned.get(name) ?? [])])
+        results.push(
+          method === undefined ? { entries: [entry], unknown: false } : membersOf(entry, method),
+        )
+      const own = method === undefined || !at.keyed.has(name) ? (at.bindings.get(name) ?? []) : []
+      const members = method === undefined ? [] : (at.bindings.get(key) ?? [])
+      const scope = at
+      results.push({
+        entries: [
+          ...own.map((bound) => ({
+            value: bound.value,
+            frame: lexical(bound.scope, scope),
+            whole: method !== undefined,
+          })),
+          ...members.map((bound) => ({ value: bound.value, frame: lexical(bound.scope, scope) })),
+          ...(method === undefined ? [] : (at.assigned.get(key) ?? [])),
+        ],
+        unknown: false,
+      })
+      const imported = top ? moduleOf(at.file).imports.get(name) : undefined
+      const fn = imported === undefined ? undefined : exportsOf(imported[0]).get(imported[1])
+      if (imported !== undefined && fn !== undefined && method === undefined)
+        results.push({
+          entries: [{ value: fn, frame: moduleOf(imported[0]).frame }],
+          unknown: false,
+        })
+      if (top || at.declared.has(name)) {
+        const result = merge(results)
+        return result.entries.length === 0 ? UNKNOWN : result
+      }
+    }
+    return UNKNOWN
+  }
+  const releaseAll = (args: readonly unknown[], frame: Frame): void => {
+    for (const arg of args) release(arg, frame)
+  }
+  const argKey = (arg: unknown, frame: Frame): string => {
+    const one = unwrapped(arg)
+    const name = isNode(one) && one.type === 'Identifier' ? nameOf(one) : undefined
+    for (let at = frame; name !== undefined && at.parent !== undefined; at = at.parent) {
+      const [entry] = at.passed.get(name) ?? []
+      if (entry !== undefined) return argKey(entry.value, entry.frame)
+      if (at.declared.has(name)) break
+    }
+    return String(idOf(one))
+  }
+  const enter = (fn: Node, args: readonly unknown[], argFrame: Frame, parent: Frame): Frame => {
+    const key = [idOf(fn), ...args.map((arg) => argKey(arg, argFrame)), idOf(parent)].join(':')
+    once(`enter:${key}`, () => {
+      const spread = args.some((arg) => isNode(arg) && arg.type === 'SpreadElement')
+      const given = args.map((value) => ({ value, frame: argFrame }))
+      const passed = new Map<string, Entry[]>()
+      const params: unknown[] = Array.isArray(fn.params) ? fn.params : []
+      if (spread) releaseAll(args, argFrame)
+      else
+        for (const [index, param] of params.entries()) {
+          const simple = isNode(param) && param.type === 'AssignmentPattern' ? param.left : param
+          const name = isNode(simple) && simple.type === 'Identifier' ? nameOf(simple) : undefined
+          const rest = isNode(param) && param.type === 'RestElement'
+          const entry = given[index]
+          if (name !== undefined && entry !== undefined) passed.set(name, [entry])
+          else releaseAll(args.slice(index, rest ? undefined : index + 1), argFrame)
+        }
+      const arrow = fn.type === 'ArrowFunctionExpression'
+      const frame = framed(staticOf(fn), parent, parent.file, passed, arrow ? undefined : given)
+      frames.set(key, frame)
+      within(params, (node) => {
+        if (node.type === 'AssignmentPattern') walk(node.right, frame)
+      })
+      walk(fn.body, frame)
+    })
+    return frames.get(key) ?? parent
+  }
+  const construct = (made: Node, args: readonly unknown[], argFrame: Frame, frame: Frame) => {
+    once(`construct:${[made, ...args, frame].map(idOf).join(':')}`, () => {
+      const members = isNode(made.body) && Array.isArray(made.body.body) ? made.body.body : []
+      const parts = members.filter(isNode)
+      for (const member of parts)
+        if (member.type === 'PropertyDefinition' && member.static !== true)
+          walk(member.value, frame)
+      const builder = parts.find((member) => member.kind === 'constructor')
+      if (isNode(builder?.value)) enter(builder.value, args, argFrame, frame)
+      else if (isNode(made.superClass)) invoke(made.superClass, args, frame, argFrame)
+    })
+  }
+  const apply = (targets: Result, args: readonly unknown[], argFrame: Frame): Result => {
+    if (targets.unknown) releaseAll(args, argFrame)
+    const results = targets.entries.map((target) => {
+      if (target.whole !== true) return invoke(target.value, args, target.frame, argFrame)
+      releaseAll(args, argFrame)
+      return invoke(target.value, [], target.frame, target.frame)
+    })
+    return merge([{ entries: [], unknown: targets.unknown }, ...results])
+  }
+  const invoke = (
+    callee: unknown,
+    args: readonly unknown[],
+    frame: Frame,
+    argFrame: Frame,
+  ): Result => {
+    if (depth > DEPTH) {
+      releaseAll(args, argFrame)
+      return UNKNOWN
+    }
+    const key = `invoke:${[callee, ...args, frame, argFrame].map(idOf).join(':')}`
+    depth += 1
+    try {
+      once(key, () => outcomes.set(key, invoked(callee, args, frame, argFrame)))
+    } finally {
+      depth -= 1
+    }
+    return outcomes.get(key) ?? NONE
+  }
+  const invoked = (
+    callee: unknown,
+    args: readonly unknown[],
+    frame: Frame,
+    argFrame: Frame,
+  ): Result => {
     const one = calleeOf(callee)
-    if (!isNode(one)) return
-    if (FUNCTIONS.has(one.type)) return enter(one, frame)
-    if (loader(one, frame)) return call(Array.isArray(one.arguments) ? one.arguments[0] : [], frame)
-    const member = one.type === 'MemberExpression' && one.computed !== true
-    const owner = member ? unwrapped(one.object) : one
-    const named = isNode(owner) && owner.type === 'Identifier' ? nameOf(owner) : undefined
-    const method = member ? nameOf(one.property) : undefined
-    if (named === undefined || (member && method === undefined)) return
-    if (resolve(named, frame, method)) return
-    const key = method === undefined ? named : `${named}.${method}`
-    if (calls.has(key) || (member && calls.has(named) && !module.keyed.has(named)))
-      found.add(`${key}()`)
+    if (!isNode(one)) return apply(UNKNOWN, args, argFrame)
+    if (FUNCTIONS.has(one.type)) {
+      const inner = enter(one, args, argFrame, frame)
+      return { entries: returnsOf(one).map((value) => ({ value, frame: inner })), unknown: false }
+    }
+    if (CLASSES.has(one.type)) {
+      construct(one, args, argFrame, frame)
+      return NONE
+    }
+    if (loader(one, frame)) {
+      invoke(argsOf(one)[0], [], frame, frame)
+      return NONE
+    }
+    if (one.type === 'CallExpression')
+      return apply(invoke(one.callee, argsOf(one), frame, frame), args, argFrame)
+    if (one.type === 'Identifier') {
+      const name = nameOf(one)
+      return apply(name === undefined ? UNKNOWN : targetsOf(name, undefined, frame), args, argFrame)
+    }
+    const owner =
+      one.type === 'MemberExpression' && one.computed !== true ? unwrapped(one.object) : undefined
+    const method = nameOf(one.property)
+    if (!isNode(owner) || method === undefined) return apply(UNKNOWN, args, argFrame)
+    const name = owner.type === 'Identifier' ? nameOf(owner) : undefined
+    if (name !== undefined) return apply(targetsOf(name, method, frame), args, argFrame)
+    if (owner.type === 'ObjectExpression')
+      return apply(membersOf({ value: owner, frame }, method), args, argFrame)
+    return apply(UNKNOWN, args, argFrame)
+  }
+  const releaseName = (name: string, frame: Frame): void => {
+    for (let at: Frame | undefined = frame; at !== undefined; at = at.parent) {
+      const own = at.parent === undefined && at.file === file
+      if (own && values.has(name)) note(name)
+      for (const entry of at.passed.get(name) ?? []) release(entry.value, entry.frame)
+      for (const [key, list] of at.assigned)
+        if (key === name || key.startsWith(`${name}.`))
+          for (const entry of list) invoke(entry.value, [], entry.frame, entry.frame)
+      for (const [key, list] of at.bindings) {
+        if (key !== name && !key.startsWith(`${name}.`)) continue
+        if (own && calls.has(key)) note(`${key}()`)
+        else for (const bound of list) invoke(bound.value, [], lexical(bound.scope, at), at)
+      }
+      if (own && calls.has(name)) note(`${name}()`)
+      if (at.declared.has(name)) return
+    }
   }
   const release = (arg: unknown, frame: Frame): void => {
     const one = unwrapped(arg)
     if (!isNode(one)) return
+    once(`release:${idOf(one)}:${idOf(frame)}`, () => released(one, frame))
+  }
+  const released = (one: Node, frame: Frame): void => {
     if (one.type === 'SpreadElement') return release(one.argument, frame)
     const parts =
       one.type === 'ObjectExpression'
@@ -621,9 +965,54 @@ function uses(root: unknown, scope: Scope, running = false): string[] {
         : one.type === 'ArrayExpression'
           ? one.elements
           : undefined
-    if (parts === undefined) return call(one, frame)
-    for (const part of Array.isArray(parts) ? parts : [])
-      release(isNode(part) && part.type === 'Property' ? part.value : part, frame)
+    if (parts !== undefined) {
+      for (const part of Array.isArray(parts) ? parts : [])
+        release(isNode(part) && part.type === 'Property' ? part.value : part, frame)
+      return
+    }
+    const name = one.type === 'Identifier' ? nameOf(one) : undefined
+    if (name !== undefined) return releaseName(name, frame)
+    invoke(one, [], frame, frame)
+  }
+  const escape = (name: string, frame: Frame, member?: string): void => {
+    for (let at = frame; at.parent !== undefined; at = at.parent) {
+      if (name === 'arguments' && !at.declared.has(name) && at.argv !== undefined) {
+        for (const entry of at.argv) release(entry.value, entry.frame)
+        return
+      }
+      for (const entry of at.passed.get(name) ?? []) {
+        const hit = member === undefined ? undefined : membersOf(entry, member)
+        if (hit === undefined || hit.unknown) release(entry.value, entry.frame)
+        for (const target of hit?.entries ?? []) release(target.value, target.frame)
+      }
+      if (at.declared.has(name)) return
+    }
+  }
+  const assign = (
+    name: string | undefined,
+    member: string | undefined,
+    value: unknown,
+    frame: Frame,
+  ) => {
+    if (name === undefined) return
+    let at = frame
+    while (at.parent !== undefined && !at.declared.has(name)) at = at.parent
+    if (at.parent === undefined && running) return
+    const key = member === undefined ? name : `${name}.${member}`
+    at.assigned.set(key, [...(at.assigned.get(key) ?? []), { value, frame }])
+  }
+  const touch = (callee: unknown, frame: Frame): void => {
+    const one = unwrapped(callee)
+    if (!isNode(one)) return
+    if (one.type === 'SequenceExpression' && Array.isArray(one.expressions)) {
+      walk(one.expressions.slice(0, -1), frame)
+      return touch(one.expressions.at(-1), frame)
+    }
+    const owner =
+      one.type === 'MemberExpression' && one.computed !== true ? unwrapped(one.object) : one
+    const name = isNode(owner) && owner.type === 'Identifier' ? nameOf(owner) : undefined
+    if (name === undefined) return walk(one, frame)
+    read(name, frame)
   }
   const walk = (value: unknown, frame: Frame): void => {
     if (Array.isArray(value)) {
@@ -634,15 +1023,44 @@ function uses(root: unknown, scope: Scope, running = false): string[] {
     if (FUNCTIONS.has(value.type) || value.type === 'MethodDefinition') return
     if (value.type === 'PropertyDefinition' && value.static !== true) return
     if (value.type === 'Property' && value.computed !== true) return walk(value.value, frame)
-    if (value.type === 'MemberExpression' && value.computed !== true)
-      return walk(value.object, frame)
-    const name = value.type === 'Identifier' ? nameOf(value) : undefined
-    if (name !== undefined && values.has(name) && !shadowed(name, frame)) found.add(name)
+    if (value.type === 'VariableDeclarator') return walk(value.init, frame)
+    if (value.type === 'MemberExpression' && value.computed !== true) {
+      const owner = unwrapped(value.object)
+      const name = isNode(owner) && owner.type === 'Identifier' ? nameOf(owner) : undefined
+      if (name === undefined) return walk(value.object, frame)
+      read(name, frame)
+      return escape(name, frame, nameOf(value.property))
+    }
+    if (value.type === 'Identifier') {
+      const name = nameOf(value)
+      if (name === undefined) return
+      read(name, frame)
+      return escape(name, frame)
+    }
+    if (
+      value.type === 'AssignmentExpression' &&
+      BINDING.has(String(value.operator)) &&
+      isNode(value.left)
+    ) {
+      const { left } = value
+      const owner = unwrapped(left.object)
+      walk(value.right, frame)
+      if (left.type === 'Identifier') return assign(nameOf(left), undefined, value.right, frame)
+      if (left.type !== 'MemberExpression' || left.computed === true || !isNode(owner))
+        return walk(left, frame)
+      if (owner.type !== 'Identifier') return walk(left, frame)
+      return assign(nameOf(owner), nameOf(left.property), value.right, frame)
+    }
     if (value.type === 'CallExpression' || value.type === 'NewExpression') {
-      const args: unknown[] = Array.isArray(value.arguments) ? value.arguments : []
-      walk(value.callee, frame)
-      if (loader(value, frame)) return walk(args, frame)
-      call(value.callee, frame)
+      const args = argsOf(value)
+      touch(value.callee, frame)
+      for (const arg of args) {
+        const one = unwrapped(arg)
+        const name = isNode(one) && one.type === 'Identifier' ? nameOf(one) : undefined
+        if (name === undefined) walk(arg, frame)
+        else read(name, frame)
+      }
+      if (loader(value, frame)) return
       const callee = calleeOf(value.callee)
       const member = isNode(callee) && callee.type === 'MemberExpression'
       const named = nameOf(member ? unwrapped(callee.object) : callee)
@@ -650,39 +1068,44 @@ function uses(root: unknown, scope: Scope, running = false): string[] {
       const deferred =
         (method !== undefined && DEFERRING_METHODS.has(method)) ||
         (!member && named !== undefined && DEFERRING.has(named) && !shadowed(named, frame))
-      for (const arg of args) {
-        walk(arg, frame)
-        if (!deferred) release(arg, frame)
-      }
+      if (!deferred) invoke(value.callee, args, frame, frame)
       return
     }
     for (const [key, child] of Object.entries(value)) if (key !== 'type') walk(child, frame)
   }
-  if (running && Array.isArray(root)) for (const one of root) run(one, module)
-  else walk(root, module)
-  return [...found].sort()
+  return (root) => {
+    visited.clear()
+    const top = { key: '', found: new Set<string>(), tainted: false }
+    stack.splice(0, stack.length, top)
+    if (running && Array.isArray(root))
+      for (const bound of root.filter(isRecord)) {
+        const at = lexical(isNode(bound.scope) ? bound.scope : undefined, home)
+        invoke(bound.value, [], at, at)
+      }
+    else walk(root, home)
+    return [...top.found].sort()
+  }
 }
 
 function runnables(name: string, node: Node): [string, unknown][] {
   if (FUNCTIONS.has(node.type)) return [[name, node]]
   const object = node.type === 'ObjectExpression'
   const members = object ? node.properties : Object(node.body).body
-  const runs: [string, unknown][] = []
-  const made: unknown[] = []
+  const runs: [string, unknown][] = object ? [] : [[name, node]]
   for (const member of Array.isArray(members) ? members.filter(isNode) : []) {
     const key = nameOf(member.key)
     const value = unwrapped(member.value)
     const fn = isNode(value) && FUNCTIONS.has(value.type)
     const held = isNode(value) && object && BOUND.has(value.type)
-    if (member.kind === 'constructor') made.push(bodyOf(value))
-    else if (member.type === 'PropertyDefinition' && member.static !== true) made.push(value)
-    else if (key !== undefined && (held || (fn && (object || member.static === true))))
-      runs.push([`${name}.${key}`, value])
+    if (member.computed === true || key === undefined || member.kind === 'constructor') continue
+    if (held || (fn && (object || member.static === true))) runs.push([`${name}.${key}`, value])
   }
-  return object ? runs : [[name, made], ...runs]
+  return runs
 }
 
-const RUNNABLE = new Set([...FUNCTIONS, 'ClassDeclaration', 'ClassExpression', 'ObjectExpression'])
+const CLASSES = new Set(['ClassDeclaration', 'ClassExpression'])
+
+const RUNNABLE = new Set([...FUNCTIONS, ...CLASSES, 'ObjectExpression'])
 
 const BOUND = new Set(['Identifier', 'CallExpression'])
 
@@ -747,47 +1170,67 @@ export function earlyReads(
     bodies.set(file, known)
     return known
   }
-  const hoisted = new Map(cycle.map((file) => [file, hoistedExports(bodyIn(file))]))
-  const reads: EarlyRead[] = []
-  for (const file of cycle) {
+  const exports = new Map<string, ReadonlyMap<string, unknown>>()
+  const exportsOf = (file: string): ReadonlyMap<string, unknown> => {
+    const known = exports.get(file) ?? exportedFunctions(bodyIn(file))
+    exports.set(file, known)
+    return known
+  }
+  const modules = new Map<string, Module>()
+  const moduleOf = (file: string): Module => {
+    const known = modules.get(file)
+    if (known !== undefined) return known
     const body = bodyIn(file)
-    const values = new Set<string>()
-    const calls = new Set<string>()
-    const lazy = new Set<string>()
+    const imports = new Map<string, readonly [string, string]>()
     for (const node of body) {
       if (node.type !== 'ImportDeclaration' || !isNode(node.source)) continue
       const source = String(node.source.value)
       if (!/^\..*\.m?js$/.test(source)) continue
       const from = posix.join(posix.dirname(file), source)
       const specifiers = Array.isArray(node.specifiers) ? node.specifiers.filter(isNode) : []
-      const exported = exportedFunctions(bodyIn(from))
       for (const specifier of specifiers) {
         const local = nameOf(specifier.local)
         const imported = nameOf(specifier.imported)
-        if (local === undefined) continue
-        if (imported !== undefined && isLazily(exported.get(imported))) lazy.add(local)
-        if (!cycle.includes(from)) continue
-        const isFunction = imported !== undefined && (hoisted.get(from)?.has(imported) ?? false)
-        ;(isFunction ? calls : values).add(local)
+        if (local !== undefined) imports.set(local, [from, imported ?? ''])
       }
     }
+    const scanned = scan(body)
+    const lazy = new Set<string>()
+    for (const [local, [from, name]] of imports)
+      if (isLazily(exportsOf(from).get(name))) lazy.add(local)
+    for (const [name, list] of scanned.bindings)
+      if (list.some((bound) => isLazily(bound.value))) lazy.add(name)
+    const made = { file, body, frame: framed(scanned, undefined, file), imports, lazy }
+    modules.set(file, made)
+    return made
+  }
+  const hoisted = new Map(cycle.map((file) => [file, hoistedExports(bodyIn(file))]))
+  const reads: EarlyRead[] = []
+  for (const file of cycle) {
+    const { body, imports, frame } = moduleOf(file)
+    const values = new Set<string>()
+    const calls = new Set<string>()
+    for (const [local, [from, imported]] of imports) {
+      if (!cycle.includes(from)) continue
+      ;(hoisted.get(from)?.has(imported) === true ? calls : values).add(local)
+    }
     if (values.size === 0 && calls.size === 0) continue
-    const module = { declared: new Set<string>(), ...bindingsIn(body) }
-    for (const [name, list] of module.bindings) if (list.some(isLazily)) lazy.add(name)
-    const scope = { values, calls, lazy, module }
+    const scope = { file, values, calls, moduleOf, exportsOf }
     for (let grew = true; grew;) {
       grew = false
-      for (const [name, list] of module.bindings) {
-        if (calls.has(name) || uses(list, scope, true).length === 0) continue
+      const summarise = analyser(scope, true)
+      for (const [name, list] of frame.bindings) {
+        if (calls.has(name) || summarise(list).length === 0) continue
         calls.add(name)
         grew = true
       }
     }
     const code = codeOf(file)
+    const uses = analyser(scope)
     for (const node of body) {
       if (node.type === 'ImportDeclaration' || node.type === 'FunctionDeclaration') continue
       if (node.type === 'ExportNamedDeclaration' && !isNode(node.declaration)) continue
-      const names = uses(node, scope)
+      const names = uses(node)
       if (names.length === 0) continue
       const start = typeof node.start === 'number' ? node.start : 0
       const end = typeof node.end === 'number' ? node.end : start
