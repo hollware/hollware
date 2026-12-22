@@ -199,8 +199,11 @@ export interface NewToken {
 export function insertToken(token: NewToken): string {
   const kind = token.kind === undefined ? ['', ''] : [', kind', `, ${quote(token.kind)}`]
   const bounds =
-    token.bounds === undefined ? ['', ''] : [', bounds', `, ${quote(JSON.stringify(token.bounds))}`]
-  return `INSERT INTO tokens (id, site_id, user_id, label, hash, scopes, expires_at, created_at, updated_at${kind[0]}${bounds[0]}) VALUES (${quote(token.id)}, ${quote(token.site)}, ${quote(token.userId)}, ${quote(token.label)}, ${quote(token.hash)}, ${quote(JSON.stringify(token.scopes))}, ${token.expiresAt === null ? 'NULL' : quote(token.expiresAt)}, ${quote(token.now)}, ${quote(token.now)}${kind[1]}${bounds[1]});`
+    token.bounds === undefined
+      ? ['', '']
+      : [', bounds', `, ${quote(JSON.stringify({ ...token.bounds, scopes: token.scopes }))}`]
+  const scopes = token.bounds === undefined ? token.scopes : []
+  return `INSERT INTO tokens (id, site_id, user_id, label, hash, scopes, expires_at, created_at, updated_at${kind[0]}${bounds[0]}) VALUES (${quote(token.id)}, ${quote(token.site)}, ${quote(token.userId)}, ${quote(token.label)}, ${quote(token.hash)}, ${quote(JSON.stringify(scopes))}, ${token.expiresAt === null ? 'NULL' : quote(token.expiresAt)}, ${quote(token.now)}, ${quote(token.now)}${kind[1]}${bounds[1]});`
 }
 
 export interface InitialStructure {

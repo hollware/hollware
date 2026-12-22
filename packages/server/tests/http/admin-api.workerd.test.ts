@@ -149,6 +149,27 @@ describe("the admin's own routes", () => {
     expect([before.status, after.status]).toEqual([200, 401])
   })
 
+  it('list the scopes of a bounded token from its bounds, as its column holds none', async () => {
+    const worker = boot()
+    const owner = await adminPerson(worker, 'owner')
+    const bounded = await seedToken(env.DB, SITE_KEY, {
+      userId: owner.userId,
+      scopes: ['content:read', 'entries:write'],
+      bounds: '{"collections":["blog"],"paths":null,"changeset":null}',
+    })
+
+    const listed = await (
+      await call(worker, owner.access, '/v1/admin/tokens')
+    ).json<{ tokens: Record<string, unknown>[] }>()
+
+    expect(listed.tokens.find((token) => token['id'] === bounded.tokenId)).toMatchObject({
+      scopes: ['content:read', 'entries:write'],
+    })
+    expect(listed.tokens.find((token) => token['id'] === bounded.tokenId)).not.toHaveProperty(
+      'bounds',
+    )
+  })
+
   it('make a personal token that expires after 90 days when no days are given, one that never does when asked, a read token that never expires, and one with its days', async () => {
     const worker = boot()
     const owner = await adminToken(worker, 'owner')

@@ -47,6 +47,22 @@ export function scrub(bounds: TokenBounds, value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, scrub(bounds, one)]))
 }
 
+const unrouted = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(unrouted)
+    : typeof value !== 'object' || value === null
+      ? value
+      : Object.fromEntries(
+          Object.entries(value).map(([key, one]) => [
+            key,
+            key === 'path' && shaped(value)
+              ? null
+              : key === 'passage' && typeof one === 'object' && one !== null
+                ? { ...Object(unrouted(one)), url: null }
+                : unrouted(one),
+          ]),
+        )
+
 const located = async (
   store: ContentStore,
   site: string,
@@ -372,7 +388,11 @@ export async function admit(
     )
     if (holder === null || !placeIn(bounds, holder.entry)) refuse()
   }
-  const { ancestors: _ancestors, alternates: _alternates, ...answer } = Object(scrub(bounds, raw))
+  const {
+    ancestors: _ancestors,
+    alternates: _alternates,
+    ...answer
+  } = Object(unrouted(scrub(bounds, raw)))
   const shown = told(name, answer, context, bounds)
   if (await foreign(shown)) refuse()
   return shown

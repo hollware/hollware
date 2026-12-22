@@ -77,14 +77,14 @@ Run `*.workerd.test.ts` in `server:workerd` with local D1 and SiteStores.
   Clients validate structured content against outputSchema even on isError. Use form elicitation
   for publish warnings with capable 2026 clients. See `src/mcp/annotations.ts` for hints,
   `src/limits.ts` for caps and timeouts (10 seconds, 30 for open-world tools) and `src/rpc/AGENTS.md` for service bindings.
-- A bounded token (`tokens.bounds`: collections, paths of slugs, a ChangeSet) calls only
+- A bounded token (`tokens.bounds`: collections, paths of slugs, a ChangeSet and its scopes; `tokens.scopes` `[]` for 2.4) calls only
   `BOUNDED_OPERATIONS` of `src/boundary.ts`, over MCP or POST /v1/ops. The lazy `src/bounded.ts`
   checks every entry, parent, source and ChangeSet it names, every entry and translation group a
   store write touches, and refuses an answer or error naming an entry outside. Stored verdicts lose
   findings of `ENTRY_CONTRACTS` before the answer is checked. An error after a store read hid an entry outside is a refusal; an ancestor of its paths
-  reads as published. With paths, list_entries seals every cursor it answers and takes back only its own. describe_site answers the collections it reaches without routes, the locales, contracts and style guide alone; in those it keeps a field but drops its `x-hollware` reference to a collection outside, drops a contract whose rule names one, and keeps `contentVersions`, which name only versions of the same family. An id nothing holds, in the trash or an open ChangeSet, reveals nothing; `placesOf` judges a revision by its entry, an entry by its row and open moves. It keeps content:read, content:write, entries:write and changesets:write alone.
+  reads as published. With paths, list_entries seals every cursor it answers and takes back only its own. It reads no entry `path` or passage `url`. describe_site answers the collections it reaches without routes, the locales, contracts, style guide; in those it keeps a field but drops its `x-hollware` reference to a collection outside, drops a contract whose rule names one, and keeps `contentVersions` (same family). An id nothing holds, in the trash or an open ChangeSet, reveals nothing; `placesOf` judges a revision by its entry, an entry by its row and open moves. It keeps content:read, content:write, entries:write and changesets:write alone.
   A slug is unique in its collection and locale, so a refusal of a slug under its paths tells that an entry outside holds it.
-  The CLI cannot see a ChangeSet, so while the token's own is not open in its site (`unopened` of `src/ops/generation.ts`), every call answers one refusal naming it.
+  While its ChangeSet is not open (`unopened` of `src/ops/generation.ts`), every call answers one refusal naming it.
   See `tests/bounded.test.ts` and `tests/http/bounded-tokens.workerd.test.ts`.
 - `src/events/agents.ts` issues an hw_agt_ grant for an hour per delivery. Owners can issue lasting agent tokens
   with at most author scopes.

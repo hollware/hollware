@@ -1,8 +1,14 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+
+import { OPERATIONS } from '@hollware/core'
 import { describe, expect, it } from 'vite-plus/test'
 
 import { d1, d1Failed, fakeWrangler, type FakeWrangler } from './support/fake-wrangler.ts'
 import { run } from './support/io.ts'
 import { tempDirs, WRANGLER_JSONC } from './support/project.ts'
+import { missingScopes, scopesOfToken } from './support/server-2.4.1.ts'
 
 const temp = tempDirs()
 
@@ -21,6 +27,27 @@ function setup(
 ) {
   const cwd = temp.make(files)
   return { cwd, run: (argv: string[]) => run(argv, { cwd, wrangler: wrangler.run }) }
+}
+
+const MIGRATIONS = join(import.meta.dirname, '..', '..', 'server', 'migrations')
+
+function migrated(): DatabaseSync {
+  const db = new DatabaseSync(':memory:')
+  for (const file of readdirSync(MIGRATIONS)
+    .filter((name) => name.endsWith('.sql'))
+    .sort()) {
+    for (const statement of readFileSync(join(MIGRATIONS, file), 'utf8').split(
+      '--> statement-breakpoint',
+    )) {
+      if (statement.trim() !== '') db.exec(statement)
+    }
+  }
+  db.exec(
+    `INSERT INTO sites (id, created_at, updated_at) VALUES ('blog', '${NOW}', '${NOW}');
+     INSERT INTO users (id, name, role, created_at, updated_at) VALUES ('${OWNER_ID}', 'Owner', 'owner', '${NOW}', '${NOW}');
+     INSERT INTO members (id, site_id, user_id, role, created_at, updated_at) VALUES ('mbr_01JAB3XQ8ZK4M6N2P5R7S9T0VW', 'blog', '${OWNER_ID}', 'owner', '${NOW}', '${NOW}');`,
+  )
+  return db
 }
 
 function createAnswers() {
@@ -168,6 +195,32 @@ describe('hollware token create', () => {
     expect(wrangler.calls).toEqual([])
   })
 
+  it.each<[string[], string, string[]]>([
+    [[], 'content:read content:write', ['create_draft', 'get_entry', 'search']],
+    [['--collections', 'blog'], '', []],
+    [['--paths', 'handbook', '--scopes', 'entries:write'], '', []],
+  ])(
+    'stores a token with the flags %j so that a Worker of 2.4.1, which reads no bounds, grants it %j',
+    async (flags, granted, reaches) => {
+      const wrangler = fakeWrangler(...createAnswers())
+      const project = setup(wrangler)
+
+      const { code } = await project.run(['token', 'create', '--label', 'ci', ...flags])
+      const db = migrated()
+      db.exec(String(wrangler.calls[1]?.args[6]))
+      const scopes = scopesOfToken(db, HASH) ?? []
+      const allowed = OPERATIONS.filter(
+        (operation) => missingScopes(scopes, operation.scopes).length === 0,
+      ).map((operation) => operation.name)
+
+      expect(code).toBe(0)
+      expect(
+        scopes.filter((scope) => scope === 'content:read' || scope === 'content:write').join(' '),
+      ).toBe(granted)
+      expect(allowed.filter((name) => reaches.includes(name) || granted === '')).toEqual(reaches)
+    },
+  )
+
   it('makes a token bounded to collections, paths of slugs and a ChangeSet, and stores its bounds', async () => {
     const wrangler = fakeWrangler(...createAnswers())
     const project = setup(wrangler)
@@ -190,7 +243,7 @@ describe('hollware token create', () => {
     const check = `Hollware checks the ChangeSet ${changeset} when the token is first used: unless the site "blog" holds it open, every call is refused. Check it with "hollware changeset get ${changeset} --url <hollware url> --token-file <file>", or get_changeset over MCP.`
     expect([code, err]).toEqual([0, [check]])
     expect(wrangler.calls[1]?.args[6]).toBe(
-      `INSERT INTO tokens (id, site_id, user_id, label, hash, scopes, expires_at, created_at, updated_at, bounds) VALUES ('${TOKEN_ID}', 'blog', '${OWNER_ID}', 'ci', '${HASH}', '["content:read","content:write"]', '${IN_90_DAYS}', '${NOW}', '${NOW}', '{"collections":["guides","blog"],"paths":["handbook","docs/setup"],"changeset":"${changeset}"}');`,
+      `INSERT INTO tokens (id, site_id, user_id, label, hash, scopes, expires_at, created_at, updated_at, bounds) VALUES ('${TOKEN_ID}', 'blog', '${OWNER_ID}', 'ci', '${HASH}', '[]', '${IN_90_DAYS}', '${NOW}', '${NOW}', '{"collections":["guides","blog"],"paths":["handbook","docs/setup"],"changeset":"${changeset}","scopes":["content:read","content:write"]}');`,
     )
     expect(JSON.parse(out[0] ?? '')).toMatchObject({
       bounds: { collections: ['guides', 'blog'], paths: ['handbook', 'docs/setup'], changeset },
@@ -523,12 +576,13 @@ describe('hollware token list', () => {
         {
           id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VX',
           label: 'ci',
-          scopes: '["content:read"]',
+          scopes: '[]',
           expires_at: '2026-10-01T00:00:00.000Z',
           revoked_at: null,
           last_used_at: null,
           created_at: '2026-09-01T00:00:00.000Z',
-          bounds: '{"collections":["guides"],"paths":["handbook","docs/setup"],"changeset":null}',
+          bounds:
+            '{"collections":["guides"],"paths":["handbook","docs/setup"],"changeset":null,"scopes":["content:read"]}',
           user_name: 'gateway',
           user_kind: 'agent',
           hash: 'e'.repeat(64),
@@ -542,6 +596,17 @@ describe('hollware token list', () => {
           last_used_at: null,
           created_at: '2026-08-01T00:00:00.000Z',
           hash: 'd'.repeat(64),
+        },
+        {
+          id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VZ',
+          label: 'before 2.5.1',
+          scopes: '["content:read","content:write"]',
+          expires_at: null,
+          revoked_at: null,
+          last_used_at: null,
+          created_at: '2026-08-02T00:00:00.000Z',
+          bounds: '{"collections":["blog"],"paths":null,"changeset":null}',
+          hash: 'c'.repeat(64),
         },
       ]),
     )
@@ -570,6 +635,7 @@ describe('hollware token list', () => {
         'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  hollware init  Sergio         active   2027-01-10T12:00:00.000Z  2026-10-12T11:00:00.000Z  content:read content:write content:publish schema:admin  none',
         'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VX  ci             agent gateway  expired  2026-10-01T00:00:00.000Z  never                     content:read                                             collections guides; paths handbook,docs/setup',
         'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VY  old laptop     owner          revoked  2027-01-10T12:00:00.000Z  never                     content:read content:write                               none',
+        'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VZ  before 2.5.1   owner          refused  never                     never                                                                              collections blog',
       ].join('\n'),
     ])
     expect(out.join('\n')).not.toMatch(/[def]{64}/)
@@ -706,7 +772,7 @@ describe('hollware token list', () => {
           expires_at: null,
           revoked_at: null,
           last_used_at: null,
-          bounds: '{"paths":["evil\\u001B[1m"]}',
+          bounds: '{"paths":["evil\\u001B[1m"],"scopes":["content:read\\u001B[31m"]}',
         },
       ]),
     )
@@ -716,7 +782,7 @@ describe('hollware token list', () => {
 
     expect(out[0]).not.toContain('\u001B')
     expect(out[0]?.split('\n')[1]).toBe(
-      'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  evil?[2Jlabel  owner  active  never    never      not json ?[31m  paths evil?[1m',
+      'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  evil?[2Jlabel  owner  active  never    never      content:read?[31m  paths evil?[1m',
     )
   })
 

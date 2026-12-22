@@ -237,6 +237,13 @@ describe('a token bounded to collections and paths', () => {
       slug: `setup-${tag}`,
       related: true,
     })
+    const routed = await call(
+      'get_entry',
+      { collection: 'guides', locale: 'en', slug: `setup-${tag}` },
+      owner,
+    )
+    const passages = await call('search', { query: 'plan', passages: true })
+    const listed = await call('list_entries', { collection: 'guides' })
 
     expect(each(field(described.body, 'site', 'collections'), 'name')).toEqual(['guides'])
     expect(
@@ -290,6 +297,13 @@ describe('a token bounded to collections and paths', () => {
       false,
     ])
     expect(related).toEqual({ status: 403, body: outside })
+    expect([
+      field(routed.body, 'entry', 'path'),
+      field(setup.body, 'entry', 'path'),
+      each(field(found.body, 'results'), 'entry', 'path'),
+      each(field(passages.body, 'results'), 'passage', 'url'),
+      each(field(listed.body, 'entries'), 'path'),
+    ]).toEqual([`/guides/handbook-${tag}/setup-${tag}/`, null, [null], [null], [null, null]])
   })
 
   it('creates, edits and moves entries within its bounds and nowhere else', async () => {

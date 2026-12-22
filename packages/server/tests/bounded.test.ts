@@ -344,6 +344,42 @@ describe('the answers a bounded token reads', () => {
     )
   })
 
+  it('answer no public path or URL of an entry in what search, list_entries and get_entry read', async () => {
+    const routed = { ...entry('guides', 'handbook/a'), path: '/guides/handbook/a/' }
+    const hidden = { ...entry('guides', 'handbook/a'), path: null }
+    const read = (name: string, answer: object) =>
+      admit(name, { collection: 'guides' }, context, BOUNDS, async () => structuredClone(answer))
+
+    const found = await read('search', {
+      outcome: 'ok',
+      results: [
+        {
+          entry: routed,
+          passage: { heading: 'A', text: 'Plan.', url: 'https://example.com/guides/handbook/a/' },
+        },
+      ],
+    })
+    const listed = await read('list_entries', { outcome: 'ok', entries: [routed] })
+    const got = await read('get_entry', {
+      outcome: 'found',
+      entry: { ...routed, verdict: { ok: true, errors: [], warnings: [] }, lastPublication: null },
+      references: { see: [routed] },
+      blocks: [{ id: 'blk_a', path: [0, 1] }],
+    })
+
+    expect(found).toEqual({
+      outcome: 'ok',
+      results: [{ entry: hidden, passage: { heading: 'A', text: 'Plan.', url: null } }],
+    })
+    expect(listed).toEqual({ outcome: 'ok', entries: [hidden], nextCursor: null })
+    expect(got).toEqual({
+      outcome: 'found',
+      entry: { ...hidden, verdict: { ok: true, errors: [], warnings: [] }, lastPublication: null },
+      references: { see: [hidden] },
+      blocks: [{ id: 'blk_a', path: [0, 1] }],
+    })
+  })
+
   it('hand list_entries only the cursors they sealed and seal every cursor they answer', async () => {
     const asked: unknown[] = []
     const list = (input: object, given: OperationContext = context) =>

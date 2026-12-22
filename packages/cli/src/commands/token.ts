@@ -364,7 +364,7 @@ async function listTokenRows(argv: readonly string[], io: Io): Promise<number> {
         statusOf(row, now),
         text(row.expires_at, 'never'),
         text(row.last_used_at, 'never'),
-        scopesOf(row.scopes),
+        scopesOf(typeof row.bounds === 'string' ? boundScopes(row.bounds) : row.scopes),
         ...(anyBounds ? [storedBounds(row.bounds)] : []),
       ]),
     ),
@@ -446,8 +446,9 @@ function text(value: unknown, otherwise = ''): string {
   return typeof value === 'string' ? printable(value) : otherwise
 }
 
-function statusOf(row: Row, now: Date): 'revoked' | 'expired' | 'active' {
+function statusOf(row: Row, now: Date): 'revoked' | 'refused' | 'expired' | 'active' {
   if (typeof row.revoked_at === 'string') return 'revoked'
+  if (typeof row.bounds === 'string' && boundScopes(row.bounds) === undefined) return 'refused'
   if (typeof row.expires_at === 'string' && Date.parse(row.expires_at) <= now.getTime()) {
     return 'expired'
   }
@@ -466,6 +467,15 @@ function scopesOf(value: unknown): string {
     }
   } catch {}
   return printable(value)
+}
+
+function boundScopes(value: string): unknown {
+  try {
+    const scopes: unknown = Reflect.get(Object(JSON.parse(value)), 'scopes')
+    return Array.isArray(scopes) ? JSON.stringify(scopes) : undefined
+  } catch {
+    return undefined
+  }
 }
 
 function boundsOf(bounds: {

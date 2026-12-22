@@ -51,9 +51,9 @@ export async function seedOwnerToken(
       site,
       userId,
       await hashPersonalToken(token),
-      JSON.stringify(scopes),
+      JSON.stringify(bounds === null ? scopes : []),
       now,
-      bounds,
+      bounds === null ? null : JSON.stringify({ ...JSON.parse(bounds), scopes }),
     ),
   ])
   return token
