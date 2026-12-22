@@ -1083,9 +1083,47 @@ describe('the consumer of the events Queue', () => {
     await db.prepare('UPDATE sites SET deleted_at = ?1 WHERE id = ?2').bind(NOW, site).run()
     const trashed = await consumed(worker, [{ id, site }], {}, async () => undefined)
     expect([held, trashed]).toEqual([
-      { sent: [], verdicts: [`ack ${id}`], again: [{ body: { id, site }, delaySeconds: 60 }] },
+      {
+        sent: [],
+        verdicts: [`ack ${id}`],
+        again: [{ body: { id, site, deferredAt: NOW }, delaySeconds: 60 }],
+      },
       { sent: [], verdicts: [`ack ${id}`], again: [] },
     ])
+  })
+
+  it('sends an abandoned event of a site gone from D1 again for 30 days of restores, then acks and logs it', async () => {
+    const worker = boot()
+    await worker.ready()
+    const { site, id } = await missingSite('queued')
+    const store = env.SITES.get(env.SITES.idFromName(site))
+    await store.deferEvent(site, { id, generation: 0 }, NOW, false)
+    await routed(env.DB, site)
+      .prepare("UPDATE outbox SET state='abandoned', abandoned_at=?1 WHERE id=?2")
+      .bind(NOW, id)
+      .run()
+    const within = '2026-09-13T12:00:00.001Z'
+    const beyond = '2026-09-13T12:00:00.000Z'
+    const logs = captureLogs()
+    const first = await consumed(worker, [{ id, site }], {}, async () => undefined)
+    const kept = await consumed(worker, [{ id, site, deferredAt: within }], {}, async () => {})
+    const dropped = await consumed(worker, [{ id, site, deferredAt: beyond }], {}, async () => {})
+    expect([first, kept, dropped]).toEqual([
+      {
+        sent: [],
+        verdicts: [`ack ${id}`],
+        again: [{ body: { id, site, deferredAt: NOW }, delaySeconds: 60 }],
+      },
+      {
+        sent: [],
+        verdicts: [`ack ${id}`],
+        again: [{ body: { id, site, deferredAt: within }, delaySeconds: 60 }],
+      },
+      { sent: [], verdicts: [`ack ${id}`], again: [] },
+    ])
+    expect(
+      logs.entries().filter((line) => Reflect.get(Object(line), 'kind') === 'event_dropped'),
+    ).toEqual([{ kind: 'event_dropped', site, id, generation: 0, deferredAt: beyond }])
   })
 
   it('keeps the intent of a dead letter during a restore and drops an obsolete copy', async () => {
@@ -2701,7 +2739,7 @@ describe('the consumer of the events Queue', () => {
     })
   })
 
-  it('takes as a message only a site, an id, a whole generation from 0 and an abandonment of true or false', () => {
+  it('takes as a message only a site, an id, a whole generation from 0, an abandonment of true or false and the time of a first deferral', () => {
     const site = 'queue-shapes'
     const id = 'evt_01JAB3XQ8ZK4M6N2P5R7S9T0V1'
 
@@ -2714,8 +2752,11 @@ describe('the consumer of the events Queue', () => {
         { site, id, generation: 2 ** 53 },
         { site, id, abandon: 1 },
         { site },
+        { site, id, deferredAt: NOW },
+        { site, id, deferredAt: 'yesterday' },
+        { site, id, deferredAt: 0 },
       ].map(isEventMessage),
-    ).toEqual([true, true, false, false, false, false, false])
+    ).toEqual([true, true, false, false, false, false, false, true, false, false])
   })
 
   it.for([

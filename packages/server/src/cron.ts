@@ -51,6 +51,8 @@ export type Cron = Pick<HollwareWorker, 'scheduled' | 'queue'>
 
 const TRASHED_PER_RUN = 5
 
+const RESTORE_WINDOW_MS = 30 * 86_400_000
+
 export const IN_TRASH = `SELECT id FROM sites WHERE deleted_at IS NOT NULL ORDER BY id LIMIT ?2
   OFFSET (?1 * ?2) % max(1, (SELECT count(*) FROM sites WHERE deleted_at IS NOT NULL))`
 
@@ -431,13 +433,19 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
         },
         (site, event) => told(env, site, event.id, 'event.abandon'),
         dead,
-        async ({ site, id, generation = 0, abandon }) => {
-          return env.SITES.get(env.SITES.idFromName(site)).deferEvent(
+        async ({ site, id, generation = 0, abandon, deferredAt }) => {
+          const now = clock.now()
+          const held = await env.SITES.get(env.SITES.idFromName(site)).deferEvent(
             site,
             { id, generation },
-            clock.now().toISOString(),
+            now.toISOString(),
             dead || abandon === true,
           )
+          if (!held) return null
+          if (deferredAt === undefined) return now.toISOString()
+          if (now.getTime() - Date.parse(deferredAt) < RESTORE_WINDOW_MS) return deferredAt
+          writeLog({ kind: 'event_dropped', site, id, generation, deferredAt })
+          return null
         },
       )
       await sendLater(env.EVENTS, later, dead)
