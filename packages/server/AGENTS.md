@@ -77,6 +77,11 @@ Run `*.workerd.test.ts` in `server:workerd` with local D1 and SiteStores.
   Clients validate structured content against outputSchema even on isError. Use form elicitation
   for publish warnings with capable 2026 clients. See `src/mcp/annotations.ts` for hints,
   `src/limits.ts` for caps and timeouts (10 seconds, 30 for open-world tools) and `src/rpc/AGENTS.md` for service bindings.
+- A bounded token (`tokens.bounds`: collections, paths of slugs, a ChangeSet) calls only
+  `BOUNDED_OPERATIONS` of `src/boundary.ts`, over MCP or POST /v1/ops. The lazy `src/bounded.ts`
+  checks every entry, parent, source and ChangeSet it names and leaves out of answers what lies
+  outside. It keeps content:read, content:write, entries:write and changesets:write alone.
+  See `tests/bounded.test.ts` and `tests/http/bounded-tokens.workerd.test.ts`.
 - `src/events/agents.ts` issues an hw_agt_ grant for an hour per delivery. Owners can issue lasting agent tokens
   with at most author scopes.
 - Admin callbacks use D1 registrations. On upgrade, adopt the issuer's two legacy callback

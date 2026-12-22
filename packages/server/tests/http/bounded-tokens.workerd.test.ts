@@ -1,0 +1,495 @@
+import { contracts, defineCollection, defineConfig } from '@hollware/core'
+import { env } from 'cloudflare:workers'
+import { describe, expect, it, vi } from 'vitest'
+import * as z from 'zod'
+
+import { BOUNDED_OPERATIONS } from '../../src/boundary.ts'
+import { handlers } from '../../src/ops/index.ts'
+import { seedToken } from '../auth/support.ts'
+import { rpc } from '../mcp/support.ts'
+import { boot, SITE_KEY, type Booted } from './support.ts'
+
+vi.setConfig({ testTimeout: 120_000 })
+
+const CONFIG = defineConfig({
+  sites: {
+    [SITE_KEY]: {
+      locales: ['en'],
+      defaultLocale: 'en',
+      collections: {
+        guides: defineCollection({
+          schema: z.object({ title: z.string().min(1) }),
+          routes: { en: '/guides/:slug/' },
+          nesting: { maxDepth: 3 },
+          contracts: [contracts.internalLinksResolve()],
+        }),
+        blog: defineCollection({
+          schema: z.object({ title: z.string().min(1) }),
+          routes: { en: '/blog/:slug/' },
+        }),
+      },
+    },
+  },
+})
+
+const OUTSIDE = {
+  code: 'insufficient_scope',
+  message:
+    'This token reaches only entries of guides under handbook, by the operations made for it.',
+  fix: 'Name what lies within the bounds of the token, or ask an owner for a token that reaches it.',
+}
+
+interface Answer {
+  readonly status: number
+  readonly body: Record<string, unknown>
+}
+
+const field = (value: unknown, ...path: (string | number)[]): unknown =>
+  path.reduce<unknown>((at, key) => Reflect.get(Object(at), key), value)
+
+const each = (value: unknown, ...path: string[]): unknown[] =>
+  Array.isArray(value) ? value.map((one) => field(one, ...path)) : []
+
+const markdown = (title: string) => `---\ntitle: ${title}\n---\n\nBody of ${title}.\n`
+
+async function op(worker: Booted, token: string, name: string, input: unknown): Promise<Answer> {
+  const response = await worker.send(`/v1/ops/${name}`, {
+    method: 'POST',
+    token,
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+  return { status: response.status, body: await response.json<Record<string, unknown>>() }
+}
+
+async function world(bounds = '{"collections":["guides"],"paths":["handbook"]}') {
+  const worker = boot({ handlers, config: CONFIG })
+  const owner = await seedToken(env.DB, SITE_KEY)
+  const tag = crypto.randomUUID().slice(0, 8)
+  const write = (input: Record<string, unknown>, token = owner.token) =>
+    op(worker, token, 'create_draft', {
+      idempotencyKey: `create-${crypto.randomUUID()}`,
+      locale: 'en',
+      ...input,
+    })
+  const make = async (collection: string, slug: string, title: string, parent?: string) => {
+    const made = await write({
+      collection,
+      slug,
+      markdown: markdown(title),
+      ...(parent === undefined ? {} : { parent }),
+    })
+    return String(field(made.body, 'entry', 'id'))
+  }
+  const handbook = await make('guides', `handbook-${tag}`, `Handbook ${tag}`)
+  const setup = await make('guides', `setup-${tag}`, `Setup plan ${tag}`, `handbook-${tag}`)
+  const other = await make('guides', `other-${tag}`, `Other ${tag}`)
+  const secret = await make('guides', `secret-${tag}`, `Secret plan ${tag}`, `other-${tag}`)
+  const hello = await make('blog', `hello-${tag}`, `Hello plan ${tag}`)
+  const versions: Record<string, number> = {}
+  for (const id of [handbook, setup, other, secret, hello]) {
+    const published = await op(worker, owner.token, 'publish', {
+      idempotencyKey: `publish-${id}`,
+      id,
+      version: 1,
+    })
+    versions[id] = Number(field(published.body, 'entry', 'version'))
+  }
+  const scoped = bounds.replace('handbook', `handbook-${tag}`)
+  const bounded = await seedToken(env.DB, SITE_KEY, { userId: owner.userId, bounds: scoped })
+  const outside = {
+    ...OUTSIDE,
+    message: OUTSIDE.message.replace('handbook', `handbook-${tag}`),
+  }
+  return {
+    worker,
+    owner: owner.token,
+    token: bounded.token,
+    tag,
+    ids: { handbook, setup, other, secret, hello },
+    version: (id: string) => versions[id] ?? 0,
+    write,
+    outside,
+    call: (name: string, input: unknown, token = bounded.token) => op(worker, token, name, input),
+  }
+}
+
+describe('a token bounded to collections and paths', () => {
+  it('calls only the operations made for it, over /v1/ops and MCP alike', async () => {
+    const { worker, token, call, outside } = await world()
+
+    const refused = await Promise.all(
+      [
+        'publish',
+        'list_revisions',
+        'set_menu',
+        'delete_entry',
+        'list_changesets',
+        'upload_asset',
+      ].map((name) => call(name, {})),
+    )
+    const tools = await rpc(worker.endpoint(token), 'modern', 'tools/list')
+    const listed = each(field(tools.result, 'tools'), 'name')
+
+    expect(refused).toEqual(Array.from({ length: 6 }, () => ({ status: 403, body: outside })))
+    expect(listed.map(String).toSorted()).toEqual([...BOUNDED_OPERATIONS].toSorted())
+  })
+
+  it('reads no route of the read API, which answers from the whole site', async () => {
+    const { worker, token } = await world()
+
+    const answers = await Promise.all(
+      ['/v1/site', '/v1/guides', '/v1/search?q=plan'].map(async (path) => {
+        const response = await worker.send(path, { token })
+        return [response.status, field(await response.json(), 'code')]
+      }),
+    )
+
+    expect(answers).toEqual([
+      [403, 'insufficient_scope'],
+      [403, 'insufficient_scope'],
+      [403, 'insufficient_scope'],
+    ])
+  })
+
+  it('describes, lists, reads and finds only the entries within its bounds', async () => {
+    const { call, tag, ids, outside } = await world()
+
+    const described = await call('describe_site', {})
+    const pages: string[] = []
+    const cursors: string[] = []
+    let cursor: unknown
+    do {
+      const page = await call('list_entries', {
+        collection: 'guides',
+        limit: 1,
+        ...(cursor === undefined ? {} : { cursor }),
+      })
+      pages.push(...each(field(page.body, 'entries'), 'slugPath').map(String))
+      cursor = field(page.body, 'nextCursor')
+      if (typeof cursor === 'string') {
+        cursors.push(
+          String(field(JSON.parse(atob(cursor.replaceAll('-', '+').replaceAll('_', '/'))), 'i')),
+        )
+      }
+    } while (typeof cursor === 'string')
+    const blog = await call('list_entries', { collection: 'blog' })
+    const found = await call('search', { query: 'plan' })
+    const secret = await call('get_entry', {
+      collection: 'guides',
+      locale: 'en',
+      slug: `secret-${tag}`,
+    })
+    const setup = await call('get_entry', {
+      collection: 'guides',
+      locale: 'en',
+      slug: `setup-${tag}`,
+    })
+    const related = await call('get_entry', {
+      collection: 'guides',
+      locale: 'en',
+      slug: `setup-${tag}`,
+      related: true,
+    })
+
+    expect(each(field(described.body, 'site', 'collections'), 'name')).toEqual(['guides'])
+    expect(pages.toSorted()).toEqual([`handbook-${tag}`, `handbook-${tag}/setup-${tag}`])
+    expect(cursors.filter((id) => id !== ids.handbook && id !== ids.setup)).toEqual([])
+    expect(cursors.length).toBeGreaterThan(0)
+    expect(blog).toEqual({ status: 403, body: outside })
+    expect(each(field(found.body, 'results'), 'entry', 'slugPath')).toEqual([
+      `handbook-${tag}/setup-${tag}`,
+    ])
+    expect(secret).toEqual({ status: 200, body: { outcome: 'not_found' } })
+    expect([field(setup.body, 'entry', 'slugPath'), 'ancestors' in setup.body]).toEqual([
+      `handbook-${tag}/setup-${tag}`,
+      false,
+    ])
+    expect(related).toEqual({ status: 403, body: outside })
+  })
+
+  it('creates, edits and moves entries within its bounds and nowhere else', async () => {
+    const { call, write, owner, token, tag, ids, version, outside } = await world()
+    const source = field(
+      (await call('get_entry', { collection: 'guides', locale: 'en', slug: `other-${tag}` }, owner))
+        .body,
+      'entry',
+      'revision',
+    )
+
+    const inside = await write(
+      {
+        collection: 'guides',
+        slug: `intro-${tag}`,
+        parent: `handbook-${tag}`,
+        markdown: markdown('Intro'),
+      },
+      token,
+    )
+    const refused = await Promise.all([
+      call('update_draft', {
+        idempotencyKey: `edit-${tag}-source`,
+        id: ids.setup,
+        version: version(ids.setup),
+        markdown: markdown('Setup plan, translated'),
+        translatedFrom: { locale: 'en', revision: source },
+      }),
+      call('update_draft', {
+        idempotencyKey: `edit-${tag}-group`,
+        id: ids.setup,
+        version: version(ids.setup),
+        markdown: markdown('Setup plan, translated from its group'),
+        translatedFrom: { locale: 'en' },
+      }),
+      call('validate', {
+        collection: 'guides',
+        locale: 'en',
+        slug: `other-${tag}`,
+        markdown: markdown('Other'),
+        id: ids.other,
+      }),
+      write(
+        {
+          collection: 'guides',
+          slug: `leak-${tag}`,
+          parent: `other-${tag}`,
+          markdown: markdown('Leak'),
+        },
+        token,
+      ),
+      write({ collection: 'guides', slug: `loose-${tag}`, markdown: markdown('Loose') }, token),
+      write({ collection: 'blog', slug: `post-${tag}`, markdown: markdown('Post') }, token),
+      write(
+        {
+          collection: 'guides',
+          slug: `ghost-${tag}`,
+          parent: `missing-${tag}`,
+          markdown: markdown('Ghost'),
+        },
+        token,
+      ),
+      call('update_draft', {
+        idempotencyKey: `edit-${tag}-other`,
+        id: ids.other,
+        version: version(ids.other),
+        markdown: markdown('Mine now'),
+      }),
+      call('move_entry', {
+        idempotencyKey: `move-${tag}-out`,
+        id: String(field(inside.body, 'entry', 'id')),
+        version: 1,
+        parent: `other-${tag}`,
+      }),
+      call('move_entry', {
+        idempotencyKey: `move-${tag}-root`,
+        id: String(field(inside.body, 'entry', 'id')),
+        version: 1,
+        parent: null,
+      }),
+    ])
+    const edited = await call('update_draft', {
+      idempotencyKey: `edit-${tag}-setup`,
+      id: ids.setup,
+      version: version(ids.setup),
+      markdown: markdown('Setup plan, again'),
+    })
+    const renamed = await call('move_entry', {
+      idempotencyKey: `move-${tag}-rename`,
+      id: String(field(inside.body, 'entry', 'id')),
+      version: 1,
+      slug: `intro-two-${tag}`,
+    })
+
+    expect([
+      inside.status,
+      field(inside.body, 'outcome'),
+      field(inside.body, 'entry', 'slugPath'),
+    ]).toEqual([200, 'saved', `handbook-${tag}/intro-${tag}`])
+    expect(refused).toEqual(Array.from({ length: 10 }, () => ({ status: 403, body: outside })))
+    expect(field(edited.body, 'outcome')).toBe('saved')
+    expect([field(renamed.body, 'outcome'), field(renamed.body, 'entry', 'slugPath')]).toEqual([
+      'moved',
+      `handbook-${tag}/intro-two-${tag}`,
+    ])
+  })
+
+  it('edits the drafts of its own ChangeSet and asks for its review, but reaches no other ChangeSet', async () => {
+    const { call, owner, tag, ids, version, outside } = await world()
+
+    const opened = await call('create_changeset', {
+      idempotencyKey: `open-${tag}`,
+      title: 'Handbook pass',
+    })
+    const own = String(field(opened.body, 'changeset', 'id'))
+    const edited = await call('update_draft', {
+      idempotencyKey: `edit-${tag}-in-own`,
+      id: ids.setup,
+      version: version(ids.setup),
+      changeset: own,
+      markdown: markdown('Setup plan, staged'),
+    })
+    const read = await call('get_changeset', { id: own })
+    const persons = String(
+      field(
+        (
+          await call(
+            'create_changeset',
+            { idempotencyKey: `open-${tag}-person`, title: 'Person' },
+            owner,
+          )
+        ).body,
+        'changeset',
+        'id',
+      ),
+    )
+    const theirs = await Promise.all([
+      call('get_changeset', { id: persons }),
+      call('update_draft', {
+        idempotencyKey: `edit-${tag}-in-theirs`,
+        id: ids.setup,
+        version: version(ids.setup),
+        changeset: persons,
+        markdown: markdown('Setup plan, theirs'),
+      }),
+      call('request_review', { idempotencyKey: `review-${tag}-theirs`, changeset: persons }),
+      call('abandon_changeset', { idempotencyKey: `abandon-${tag}-theirs`, id: persons }),
+    ])
+    const asked = await call('request_review', { idempotencyKey: `review-${tag}`, changeset: own })
+
+    expect(field(edited.body, 'outcome')).toBe('saved')
+    expect(each(field(read.body, 'items'), 'entry', 'slugPath')).toEqual([
+      `handbook-${tag}/setup-${tag}`,
+    ])
+    expect(theirs).toEqual(Array.from({ length: 4 }, () => ({ status: 403, body: outside })))
+    expect(field(asked.body, 'outcome')).toBe('pending_review')
+  })
+
+  it.each([
+    ['a path', '{"collections":["guides"],"paths":["handbook"]}', 'other'],
+    ['a collection', '{"collections":["guides"]}', 'hello'],
+  ] as const)(
+    'reads no ChangeSet of its own once a person put an entry outside %s of it in it',
+    async (_, bounds, by) => {
+      const { call, owner, tag, ids, version } = await world(bounds)
+      const outside = {
+        ...OUTSIDE,
+        message: bounds.includes('paths')
+          ? OUTSIDE.message.replace('handbook', `handbook-${tag}`)
+          : 'This token reaches only entries of guides under any path, by the operations made for it.',
+      }
+      const own = String(
+        field(
+          (await call('create_changeset', { idempotencyKey: `open-${tag}`, title: 'Mine' })).body,
+          'changeset',
+          'id',
+        ),
+      )
+      await call(
+        'update_draft',
+        {
+          idempotencyKey: `edit-${tag}-${by}`,
+          id: ids[by],
+          version: version(ids[by]),
+          changeset: own,
+          markdown: markdown('Changed by a person'),
+        },
+        owner,
+      )
+
+      expect(await call('get_changeset', { id: own })).toEqual({ status: 403, body: outside })
+      expect(
+        await call('request_review', { idempotencyKey: `review-${tag}`, changeset: own }),
+      ).toEqual({ status: 403, body: outside })
+    },
+  )
+
+  it('checks the links it writes as if nothing outside its bounds existed', async () => {
+    const { call, tag } = await world()
+
+    const checked = await call('validate', {
+      collection: 'guides',
+      locale: 'en',
+      slug: `check-${tag}`,
+      markdown: `---\ntitle: Check\n---\n\nSee [the handbook](/guides/handbook-${tag}/) and [the other](/guides/other-${tag}/).\n`,
+    })
+
+    expect(each(field(checked.body, 'verdict', 'errors'), 'params', 'href')).toEqual([
+      `/guides/other-${tag}/`,
+    ])
+    expect(each(field(checked.body, 'verdict', 'errors'), 'code')).toEqual([
+      'internal-links-resolve.missing',
+    ])
+  })
+
+  it('asks for no review that takes an entry off the site or groups one outside its bounds', async () => {
+    const { call, tag, ids, version, outside } = await world()
+
+    const answers = await Promise.all([
+      call('request_review', {
+        idempotencyKey: `review-${tag}-off`,
+        id: ids.setup,
+        version: version(ids.setup),
+        unpublish: [{ id: ids.handbook, version: version(ids.handbook) }],
+      }),
+      call('request_review', {
+        idempotencyKey: `review-${tag}-group`,
+        id: ids.setup,
+        version: version(ids.setup),
+        group: [{ id: ids.secret, version: version(ids.secret) }],
+      }),
+    ])
+
+    expect(answers).toEqual([
+      { status: 403, body: outside },
+      { status: 403, body: outside },
+    ])
+  })
+})
+
+describe('a token bounded to a ChangeSet', () => {
+  it('writes only in that ChangeSet and opens none', async () => {
+    const first = await world()
+    const persons = String(
+      field(
+        (
+          await first.call(
+            'create_changeset',
+            { idempotencyKey: `open-${first.tag}`, title: 'Person' },
+            first.owner,
+          )
+        ).body,
+        'changeset',
+        'id',
+      ),
+    )
+    const bounded = await seedToken(env.DB, SITE_KEY, {
+      bounds: JSON.stringify({ paths: [`handbook-${first.tag}`], changeset: persons }),
+    })
+    const call = (name: string, input: unknown) => first.call(name, input, bounded.token)
+    const outside = {
+      ...OUTSIDE,
+      message: `This token reaches only entries of any collection under handbook-${first.tag} in ${persons}, by the operations made for it.`,
+    }
+
+    const answers = await Promise.all([
+      call('update_draft', {
+        idempotencyKey: `edit-${first.tag}-head`,
+        id: first.ids.setup,
+        version: first.version(first.ids.setup),
+        markdown: markdown('Setup plan, on the head'),
+      }),
+      call('create_changeset', { idempotencyKey: `open-${first.tag}-own`, title: 'Own' }),
+      call('abandon_changeset', { idempotencyKey: `abandon-${first.tag}`, id: persons }),
+    ])
+    const staged = await call('update_draft', {
+      idempotencyKey: `edit-${first.tag}-staged`,
+      id: first.ids.setup,
+      version: first.version(first.ids.setup),
+      changeset: persons,
+      markdown: markdown('Setup plan, staged'),
+    })
+
+    expect(answers).toEqual(Array.from({ length: 3 }, () => ({ status: 403, body: outside })))
+    expect(field(staged.body, 'outcome')).toBe('saved')
+  })
+})

@@ -18,6 +18,7 @@ it('opens a ChangeSet, reads it, and abandons it once', async () => {
     title: 'Summer campaign',
     status: 'open',
     createdBy: world.tenant.userId,
+    createdByToken: world.tenant.tokenId,
     createdAt: START,
     updatedAt: START,
     abandonedAt: null,

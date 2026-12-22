@@ -1335,6 +1335,8 @@ export interface StoredChangeset {
   readonly title: string
   readonly status: 'open' | 'abandoned' | 'activated'
   readonly createdBy: string
+  /** The token that opened it, or `null` for a person or an app. */
+  readonly createdByToken: string | null
   readonly createdAt: string
   readonly updatedAt: string
   readonly abandonedAt: string | null

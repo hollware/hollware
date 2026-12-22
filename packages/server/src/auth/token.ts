@@ -9,7 +9,7 @@ import {
 import type { D1Like } from '../db/d1.ts'
 import { checkAgentGrant } from './grant.ts'
 import { effectiveScopes } from './roles.ts'
-import type { Principal } from './types.ts'
+import type { Principal, TokenBounds } from './types.ts'
 
 export type TokenRejection = 'unknown' | 'expired' | 'revoked'
 
@@ -33,7 +33,7 @@ const TOUCH_INTERVAL_MS = 60 * 60 * 1000
 
 const LOOKUP = `SELECT t.id AS token_id, t.site_id AS site_id, t.user_id AS user_id,
     t.kind AS kind, t.scopes AS scopes, t.expires_at AS expires_at, t.revoked_at AS revoked_at,
-    t.last_used_at AS last_used_at, m.role AS role
+    t.last_used_at AS last_used_at, t.bounds AS bounds, m.role AS role
   FROM tokens AS t JOIN members AS m ON m.user_id = t.user_id AND m.site_id = t.site_id
   WHERE t.hash = ?1`
 
@@ -46,7 +46,33 @@ interface TokenRow {
   readonly expires_at: string | null
   readonly revoked_at: string | null
   readonly last_used_at: string | null
+  readonly bounds: string | null
   readonly role: string
+}
+
+const BOUNDED_SCOPES: readonly Scope[] = [
+  'content:read',
+  'content:write',
+  'entries:write',
+  'changesets:write',
+]
+
+const listed = (value: unknown): value is string[] | null =>
+  value === null ||
+  (Array.isArray(value) && value.length > 0 && value.every((one) => typeof one === 'string'))
+
+function parseTokenBounds(json: string): TokenBounds | null {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(json)
+  } catch {
+    return null
+  }
+  const { collections = null, paths = null, changeset = null } = Object(parsed)
+  if (!listed(collections) || !listed(paths)) return null
+  if (changeset !== null && typeof changeset !== 'string') return null
+  if (collections === null && paths === null && changeset === null) return null
+  return { collections, paths, changeset }
 }
 
 export function parseTokenScopes(json: string): Scope[] {
@@ -107,6 +133,10 @@ export async function checkPersonalToken(
   }
   if (row.revoked_at !== null) return { ok: false, reason: 'revoked' }
   if (hasExpired(row.expires_at, options.now)) return { ok: false, reason: 'expired' }
+  const bounds = row.bounds === null ? null : parseTokenBounds(row.bounds)
+  if (row.bounds !== null && (bounds === null || kind === 'read')) {
+    return { ok: false, reason: 'revoked' }
+  }
   const recent = row.last_used_at !== null && row.last_used_at >= anHourBefore(options.now)
   const scopes = effectiveScopes(row.role, parseTokenScopes(row.scopes))
   const identity = { userId: row.user_id, tokenId: row.token_id, site: row.site_id }
@@ -115,7 +145,14 @@ export async function checkPersonalToken(
     principal:
       kind === 'read'
         ? { kind: 'read', ...identity, scopes: scopes.filter((scope) => scope === 'content:read') }
-        : { kind: 'token', ...identity, scopes },
+        : bounds === null
+          ? { kind: 'token', ...identity, scopes }
+          : {
+              kind: 'token',
+              ...identity,
+              scopes: scopes.filter((scope) => BOUNDED_SCOPES.includes(scope)),
+              bounds,
+            },
     touch: recent ? null : recordTokenUse(db, { id: row.token_id, site: row.site_id }, options.now),
   }
 }

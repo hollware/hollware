@@ -10,6 +10,7 @@ const COLUMNS = {
   title: changesets.title,
   status: changesets.status,
   createdBy: changesets.actorUserId,
+  createdByToken: changesets.actorTokenId,
   createdAt: changesets.createdAt,
   updatedAt: changesets.updatedAt,
   abandonedAt: changesets.abandonedAt,

@@ -10,6 +10,8 @@ export interface SeedTokenOptions {
   readonly lastUsedAt?: string | null
   readonly secret?: string
   readonly read?: boolean
+  readonly bounds?: string
+  readonly userId?: string
 }
 
 export interface SeededToken {
@@ -30,7 +32,7 @@ export async function seedToken(
   site: string,
   options: SeedTokenOptions = {},
 ): Promise<SeededToken> {
-  const userId = newId('usr')
+  const userId = options.userId ?? newId('usr')
   const tokenId = newId('tok')
   const read = options.read === true
   const token = options.secret ?? (read ? generateReadToken() : generatePersonalToken())
@@ -40,19 +42,19 @@ export async function seedToken(
       .bind(site, CREATED),
     db
       .prepare(
-        'INSERT INTO users (id, name, role, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4)',
+        'INSERT OR IGNORE INTO users (id, name, role, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4)',
       )
       .bind(userId, 'Test user', legacyRoleOf(options.role ?? 'owner'), CREATED),
     db
       .prepare(
-        'INSERT INTO members (id, site_id, user_id, role, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5)',
+        'INSERT OR IGNORE INTO members (id, site_id, user_id, role, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5)',
       )
       .bind(newId('mbr'), site, userId, options.role ?? 'owner', CREATED),
     db
       .prepare(
         `INSERT INTO tokens (id, site_id, user_id, label, hash, scopes, expires_at, revoked_at,
-          last_used_at, created_at, updated_at, kind)
-          VALUES (?1, ?2, ?3, 'test', ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10)`,
+          last_used_at, created_at, updated_at, kind, bounds)
+          VALUES (?1, ?2, ?3, 'test', ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11)`,
       )
       .bind(
         tokenId,
@@ -70,6 +72,7 @@ export async function seedToken(
         options.lastUsedAt ?? null,
         CREATED,
         read ? 'read' : 'personal',
+        options.bounds ?? null,
       ),
   ])
   return { site, userId, tokenId, token }

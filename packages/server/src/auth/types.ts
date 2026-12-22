@@ -1,6 +1,14 @@
 import type { Scope } from '@hollware/core'
 import type { GrantRecord } from '../ports.ts'
 
+/** What a bounded token reaches: `null` leaves that bound open. */
+export interface TokenBounds {
+  readonly collections: readonly string[] | null
+  /** Paths of slugs, each with every entry under it. */
+  readonly paths: readonly string[] | null
+  readonly changeset: string | null
+}
+
 /**
  * Who calls an operation. The gateway turns each request into a principal before any handler
  * runs, and the handlers check their scopes against it at call time.
@@ -25,6 +33,8 @@ export type Principal =
         /** The grant as it was issued, which the store checks every write against. */
         readonly grant?: GrantRecord
       }
+      /** Set for a bounded token, which calls the operations of `BOUNDED_OPERATIONS` alone. */
+      readonly bounds?: TokenBounds
     }
   | {
       /** An access token of the OAuth server: a person, through a client they allowed. */

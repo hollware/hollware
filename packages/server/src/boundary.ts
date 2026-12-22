@@ -3,6 +3,7 @@ import type * as z from 'zod'
 import type { AuditLine, AuditLog, AuditSite } from './audit/log.ts'
 import { operationLine } from './audit/operations.ts'
 import type { Principal } from './auth/types.ts'
+import { admit, outside } from './bounded.ts'
 import { within } from './mcp/timeout.ts'
 import { candidateOf, changesetOf, inCandidate } from './ops/candidate.ts'
 import { generationOf } from './ops/changesets.ts'
@@ -47,12 +48,36 @@ export function authorize(
 
 const REVIEWED = new Set(['get_changeset', 'list_evidence', 'record_evidence'])
 
+export const BOUNDED_OPERATIONS: ReadonlySet<string> = new Set([
+  'abandon_changeset',
+  'create_changeset',
+  'create_draft',
+  'delete_section',
+  'describe_site',
+  'get_changeset',
+  'get_entry',
+  'insert_section',
+  'list_entries',
+  'move_entry',
+  'move_section',
+  'request_review',
+  'search',
+  'update_draft',
+  'update_fields',
+  'update_section',
+  'validate',
+])
+
+const boundsOf = (principal: Principal) =>
+  principal.kind === 'token' ? (principal.bounds ?? null) : null
+
 export function confinedTo(principal: Principal): string | null {
   const grant = principal.kind === 'token' ? principal.agent?.grant : undefined
   return grant?.kind === 'changeset_review' ? (grant.target?.changeset ?? '') : null
 }
 
 export function withinConfinement(principal: Principal, name: string, input: unknown): boolean {
+  if (boundsOf(principal) !== null && !BOUNDED_OPERATIONS.has(name)) return false
   const changeset = confinedTo(principal)
   if (changeset === null) return true
   return REVIEWED.has(name) && (input === undefined || changesetOf(name, input) === changeset)
@@ -122,13 +147,16 @@ export async function cross<Spec extends Operation>(
     await written(audit, site, refusalLine(spec, site.key))
     throw new Refusal(decision.missing)
   }
+  const bounds = boundsOf(context.principal)
   if (!withinConfinement(context.principal, spec.name, raw ?? {})) {
     await written(audit, site, refusalLine(spec, site.key))
-    throw new HollwareError(
-      'insufficient_scope',
-      `This grant reviews the ChangeSet ${confinedTo(context.principal)} only: it reads that ChangeSet and its evidence and records evidence on it, and nothing else.`,
-      'Call get_changeset, list_evidence or record_evidence with that ChangeSet.',
-    )
+    throw bounds === null
+      ? new HollwareError(
+          'insufficient_scope',
+          `This grant reviews the ChangeSet ${confinedTo(context.principal)} only: it reads that ChangeSet and its evidence and records evidence on it, and nothing else.`,
+          'Call get_changeset, list_evidence or record_evidence with that ChangeSet.',
+        )
+      : outside(bounds)
   }
   if (spec.effect !== 'read' && context.writes) {
     const allowed = await context.writes.limit(`write:${site.key}:${writerOf(context.principal)}`)
@@ -168,7 +196,12 @@ export async function cross<Spec extends Operation>(
   const work = (async () => {
     try {
       const scoped = await scopedTo(operating, spec.name, parsed.data)
-      const output = checked(spec, await invoke(crossing.handlers, spec, parsed.data, scoped))
+      const run = async (input: unknown, at: OperationContext) =>
+        checked(spec, await invoke(crossing.handlers, spec, input as typeof parsed.data, at))
+      const output =
+        bounds === null
+          ? await run(parsed.data, scoped)
+          : ((await admit(spec.name, parsed.data, scoped, bounds, run)) as z.output<Spec['output']>)
       await settle({ output })
       return output
     } catch (error) {

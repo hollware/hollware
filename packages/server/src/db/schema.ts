@@ -97,6 +97,7 @@ export const tokens = sqliteTable(
     revokedAt: text('revoked_at'),
     lastUsedAt: text('last_used_at'),
     ...timestamps(),
+    bounds: text('bounds'),
   },
   (t) => [
     unique('tokens_id_site').on(t.id, t.siteId),

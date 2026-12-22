@@ -127,6 +127,7 @@ describe('migrations/ and src/db/schema.ts', { timeout: 60_000 }, () => {
       '0072_grant_cleanups_rejoin.sql',
       '0073_admin_sign_out.sql',
       '0074_pending_admin_origins.sql',
+      '0075_token_bounds.sql',
       'meta/0000_snapshot.json',
       'meta/0001_snapshot.json',
       'meta/0002_snapshot.json',
@@ -202,6 +203,7 @@ describe('migrations/ and src/db/schema.ts', { timeout: 60_000 }, () => {
       'meta/0072_snapshot.json',
       'meta/0073_snapshot.json',
       'meta/0074_snapshot.json',
+      'meta/0075_snapshot.json',
       'meta/_journal.json',
     ])
     expect(run.stdout).toContain('No schema changes, nothing to migrate')
@@ -223,10 +225,10 @@ describe('migrations/ and src/db/schema.ts', { timeout: 60_000 }, () => {
     const run = generateOnCopy('drift', schemaFile, ['--name', 'drift'])
 
     expect(run.after.filter((file) => !run.before.includes(file))).toEqual([
-      '0075_drift.sql',
-      'meta/0075_snapshot.json',
+      '0076_drift.sql',
+      'meta/0076_snapshot.json',
     ])
-    expect(readFileSync(join(run.out, '0075_drift.sql'), 'utf8')).toBe(
+    expect(readFileSync(join(run.out, '0076_drift.sql'), 'utf8')).toBe(
       'ALTER TABLE `tokens` ADD `note` text;',
     )
   })
