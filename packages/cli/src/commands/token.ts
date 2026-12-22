@@ -344,9 +344,19 @@ async function listTokenRows(argv: readonly string[], io: Io): Promise<number> {
     return 0
   }
   const now = io.now()
+  const anyBounds = rows.some((row) => typeof row.bounds === 'string')
   io.out(
     table(
-      ['ID', 'LABEL', 'WHOSE', 'STATUS', 'EXPIRES', 'LAST USED', 'SCOPES', 'BOUNDS'],
+      [
+        'ID',
+        'LABEL',
+        'WHOSE',
+        'STATUS',
+        'EXPIRES',
+        'LAST USED',
+        'SCOPES',
+        ...(anyBounds ? ['BOUNDS'] : []),
+      ],
       rows.map((row) => [
         text(row.id),
         text(row.label),
@@ -355,7 +365,7 @@ async function listTokenRows(argv: readonly string[], io: Io): Promise<number> {
         text(row.expires_at, 'never'),
         text(row.last_used_at, 'never'),
         scopesOf(row.scopes),
-        bounded ? storedBounds(row.bounds) : '—',
+        ...(anyBounds ? [storedBounds(row.bounds)] : []),
       ]),
     ),
   )

@@ -1326,4 +1326,90 @@ describe('a bounded token and the ids of entries no view of its own holds', () =
       'No rev_01JAB3XQ8ZK4M6N2P5R7S9T0VZ.',
     ])
   })
+
+  it('judges an entry by its row and the items of open ChangeSets, never by a closed one', async () => {
+    const { call, owner, tag, ids, version, write } = await world()
+    const made = await write({
+      collection: 'guides',
+      slug: `drifter-${tag}`,
+      parent: `other-${tag}`,
+      markdown: markdown('Drifter'),
+    })
+    const drifter = String(field(made.body, 'entry', 'id'))
+    const changeset = String(
+      field(
+        (await call('create_changeset', { idempotencyKey: `move-${tag}`, title: 'Move' }, owner))
+          .body,
+        'changeset',
+        'id',
+      ),
+    )
+    const moved = await Promise.all(
+      [
+        [drifter, 1, `handbook-${tag}`],
+        [ids.setup, version(ids.setup), `other-${tag}`],
+      ].map(([id, at, parent]) =>
+        call(
+          'move_entry',
+          { idempotencyKey: `move-${tag}-${id}`, id, version: at, parent, changeset },
+          owner,
+        ),
+      ),
+    )
+    const context = {
+      site: { ...SITE, key: SITE_KEY },
+      principal: tokenPrincipal(),
+      view: 'head' as const,
+      store: storeOf(env.DB, CLOCK),
+      clock: CLOCK,
+      client: null,
+      requestId: 'req_bounded',
+    }
+    const bounds = { collections: ['guides'], paths: [`handbook-${tag}`], changeset: null }
+    const judged = () =>
+      Promise.all(
+        [drifter, ids.setup].map((id) =>
+          admit('describe_site', {}, context, bounds, async () => {
+            throw new HollwareError('invalid_input', `No ${id}.`, 'Fix it.')
+          }).then(
+            () => 'answered',
+            (error: Error) => error.message,
+          ),
+        ),
+      )
+    const items = await siteSql(SITE_KEY)
+      .prepare(
+        'SELECT base_slug_path AS base, slug_path AS path FROM changeset_items WHERE changeset_id = ?1 ORDER BY base_slug_path',
+      )
+      .bind(changeset)
+      .all<{ base: string; path: string }>()
+
+    const staged = await judged()
+    await siteSql(SITE_KEY)
+      .prepare('UPDATE entries SET slug_path = ?1, parent_id = ?2 WHERE id = ?3')
+      .bind(`handbook-${tag}/drifter-${tag}`, ids.handbook, drifter)
+      .run()
+    const movedLive = await judged()
+    await siteSql(SITE_KEY)
+      .prepare(
+        "UPDATE changesets SET status = 'activated', activated_at = ?1, release_id = ?2 WHERE id = ?3",
+      )
+      .bind('2026-10-02T00:00:00.000Z', `rel_${tag}`, changeset)
+      .run()
+    const activated = await judged()
+
+    const outside = OUTSIDE.message.replace('handbook', `handbook-${tag}`)
+    expect([moved.map((one) => field(one.body, 'outcome')), items.results]).toEqual([
+      ['moved', 'moved'],
+      [
+        { base: `handbook-${tag}/setup-${tag}`, path: `other-${tag}/setup-${tag}` },
+        { base: `other-${tag}/drifter-${tag}`, path: `handbook-${tag}/drifter-${tag}` },
+      ],
+    ])
+    expect({ staged, movedLive, activated }).toEqual({
+      staged: [outside, outside],
+      movedLive: [outside, outside],
+      activated: [`No ${drifter}.`, `No ${ids.setup}.`],
+    })
+  })
 })

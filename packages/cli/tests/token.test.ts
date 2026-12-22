@@ -642,8 +642,8 @@ describe('hollware token list', () => {
         code: 0,
         out: [
           [
-            'ID                              LABEL  WHOSE   STATUS  EXPIRES  LAST USED  SCOPES        BOUNDS',
-            'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  ci     Sergio  active  never    never      content:read  —',
+            'ID                              LABEL  WHOSE   STATUS  EXPIRES  LAST USED  SCOPES',
+            'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  ci     Sergio  active  never    never      content:read',
           ].join('\n'),
         ],
         err: [
@@ -652,6 +652,37 @@ describe('hollware token list', () => {
       })
     },
   )
+
+  it('lists the tokens of a site where none has bounds without the column of bounds', async () => {
+    const wrangler = fakeWrangler(
+      d1([{ id: 'blog' }], [{ bounded: 1 }]),
+      d1([
+        {
+          id: 'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+          label: 'ci',
+          scopes: '["content:read"]',
+          expires_at: null,
+          revoked_at: null,
+          last_used_at: null,
+          bounds: null,
+          user_name: 'Sergio',
+          user_kind: 'person',
+        },
+      ]),
+    )
+    const project = setup(wrangler)
+
+    expect(await project.run(['token', 'list'])).toEqual({
+      code: 0,
+      out: [
+        [
+          'ID                              LABEL  WHOSE   STATUS  EXPIRES  LAST USED  SCOPES',
+          'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  ci     Sergio  active  never    never      content:read',
+        ].join('\n'),
+      ],
+      err: [],
+    })
+  })
 
   it('says when the site has no tokens', async () => {
     const wrangler = fakeWrangler(d1([{ id: 'blog' }], [{ bounded: 1 }]), d1([]))
@@ -675,6 +706,7 @@ describe('hollware token list', () => {
           expires_at: null,
           revoked_at: null,
           last_used_at: null,
+          bounds: '{"paths":["evil\\u001B[1m"]}',
         },
       ]),
     )
@@ -684,7 +716,7 @@ describe('hollware token list', () => {
 
     expect(out[0]).not.toContain('\u001B')
     expect(out[0]?.split('\n')[1]).toBe(
-      'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  evil?[2Jlabel  owner  active  never    never      not json ?[31m  none',
+      'tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW  evil?[2Jlabel  owner  active  never    never      not json ?[31m  paths evil?[1m',
     )
   })
 

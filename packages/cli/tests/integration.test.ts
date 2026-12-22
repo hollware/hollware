@@ -508,9 +508,9 @@ describe('hollware on a real local D1 before the migration of token bounds', () 
 
     const { code, out, err } = await cli(['token', 'list'], at)
 
-    expect([code, out[0]?.split('\n').map((line) => line.split(/\s{2,}/).at(-1))]).toEqual([
+    expect([code, out[0]?.split('\n')[0]?.split(/\s{2,}/)]).toEqual([
       0,
-      ['BOUNDS', '—'],
+      ['ID', 'LABEL', 'WHOSE', 'STATUS', 'EXPIRES', 'LAST USED', 'SCOPES'],
     ])
     expect(err).toEqual([
       'This database has no bounds of tokens yet. Run "hollware migrate --local" to apply the migrations of this release.',
