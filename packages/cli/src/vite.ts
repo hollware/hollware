@@ -9,6 +9,7 @@ export interface HollwareChunksOptions {
 interface BundlerOptions {
   readonly input?: unknown
   readonly output?: unknown
+  readonly [option: string]: unknown
 }
 
 interface EnvironmentOptions {
@@ -75,9 +76,10 @@ const namesWorkerEntry = (input: unknown): boolean => {
 
 function outputOf(name: string, config: EnvironmentOptions): unknown {
   const rolldown = config.build?.rolldownOptions
-  if (rolldown == null && config.build?.rollupOptions?.output != null) {
+  const rollup = config.build?.rollupOptions
+  if (rolldown == null && rollup != null && Reflect.ownKeys(rollup).length > 0) {
     throw new Error(
-      `hollwareChunks() writes its groups to build.rolldownOptions, where Vite reads the output, and the environment ${name} sets its output only in build.rollupOptions: move its build options to build.rolldownOptions.`,
+      `hollwareChunks() writes its groups to build.rolldownOptions, and the environment ${name} sets its build options only in build.rollupOptions: move its build options to build.rolldownOptions.`,
     )
   }
   return rolldown?.output
@@ -118,7 +120,8 @@ const buildsWorker = (name: string, config: EnvironmentOptions): boolean =>
  * directory, as `root: import.meta.dirname` in its `vite.config.ts` makes it from any working
  * directory. It reads and writes an environment's output only in `build.rolldownOptions`, where
  * Vite reads it, ignoring `build.rollupOptions` beside it as Vite does, and refuses an environment
- * whose output is only in `build.rollupOptions`. It leaves an environment whose code splitting is
+ * that sets any build option in `build.rollupOptions` without `build.rolldownOptions`, unless both
+ * are the same object, as Vite makes them. It leaves an environment whose code splitting is
  * off as it is, and refuses one with several outputs or that already has a group named `read`,
  * `preview` or `lazy`. Each resolution of the configuration looks for the Worker afresh, so one
  * instance serves several builders.

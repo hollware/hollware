@@ -2,6 +2,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -10,7 +11,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { build } from 'vite-plus'
+import { build, createBuilder } from 'vite-plus'
 import { afterAll, describe, expect, it } from 'vite-plus/test'
 import {
   chunkPlanner,
@@ -665,7 +666,10 @@ describe('hollwareChunks of hollware/vite', () => {
   it('finds the Worker entry in rolldownOptions or rollupOptions, as a string, an array or a record, under any prefix', () => {
     const inputs = [ENTRY, ['main.ts', `\0${ENTRY}`], { index: `/@id/__x00__${ENTRY}` }]
     for (const input of inputs) {
-      for (const build of [{ rolldownOptions: { input } }, { rollupOptions: { input } }]) {
+      for (const build of [
+        { rolldownOptions: { input } },
+        { rolldownOptions: {}, rollupOptions: { input } },
+      ]) {
         const plugin = hollwareChunks()
         expect(installed(plugin, 'worker', { build }).groups).toHaveLength(3)
         plugin.configResolved({ environments: { client: {}, worker: { build } } })
@@ -743,20 +747,37 @@ describe('hollwareChunks of hollware/vite', () => {
     )
   })
 
-  it('reads and writes the output only in build.rolldownOptions, and refuses one only in build.rollupOptions', () => {
-    for (const output of [
-      { codeSplitting: { groups: [{ name: 'startup' }] } },
-      [{ format: 'es' }, { format: 'cjs' }],
-      { codeSplitting: false },
+  it('reads and writes the output only in build.rolldownOptions, and refuses any build option only in build.rollupOptions unless both are one object', () => {
+    const plugin = { name: 'user', transform: (code: string) => code }
+    for (const rollupOptions of [
+      { input: ENTRY },
+      { external: ['ext-dep'] },
+      { plugins: [plugin] },
+      { input: ENTRY, output: { codeSplitting: false } },
+      { [Symbol('option')]: true },
     ]) {
       expect(() =>
-        configure(hollwareChunks(), 'worker', {
-          build: { rollupOptions: { input: ENTRY, output } },
+        configure(hollwareChunks({ environments: ['worker'] }), 'worker', {
+          build: { rollupOptions },
         }),
       ).toThrow(
-        'hollwareChunks() writes its groups to build.rolldownOptions, where Vite reads the output, and the environment worker sets its output only in build.rollupOptions: move its build options to build.rolldownOptions.',
+        'hollwareChunks() writes its groups to build.rolldownOptions, and the environment worker sets its build options only in build.rollupOptions: move its build options to build.rolldownOptions.',
       )
     }
+    expect(() =>
+      configure(hollwareChunks(), 'worker', { build: { rollupOptions: { input: ENTRY } } }),
+    ).toThrow('the environment worker sets its build options only in build.rollupOptions')
+    expect(
+      installed(hollwareChunks({ environments: ['worker'] }), 'worker', {
+        build: { rollupOptions: {} },
+      }).groups,
+    ).toHaveLength(3)
+    const aliased = { input: ENTRY, external: ['ext-dep'], plugins: [plugin] }
+    expect(
+      installed(hollwareChunks(), 'worker', {
+        build: { rolldownOptions: aliased, rollupOptions: aliased },
+      }).groups.map((group) => group.name),
+    ).toEqual(['read', 'preview', expect.any(Function)])
     const ignored = {
       input: 'main.ts',
       output: [
@@ -778,9 +799,10 @@ describe('hollwareChunks of hollware/vite', () => {
       ['read', 'preview', expect.any(Function)],
     )
     expect(config.build?.rollupOptions).toBe(ignored)
-    expect(
-      installed(hollwareChunks(), 'worker', { build: { rollupOptions: { input: ENTRY } } }).groups,
-    ).toHaveLength(3)
+    expect(ignored).toEqual({
+      input: 'main.ts',
+      output: [{ codeSplitting: { groups: [{ name: 'lazy', test: expect.any(Function) }] } }],
+    })
   })
 
   it('starts each build of an environment with no plan, keyed from the root Vite resolved', () => {
@@ -841,6 +863,61 @@ describe('hollwareChunks of hollware/vite', () => {
       expect(await files(at('/linked'), preserveSymlinks)).toEqual(direct)
     }
     expect(direct).toEqual(['lazy-0-90881fc49f3d6b90.js', 'lazy-1-90881fc49f3d6b90.js', 'main.mjs'])
+  })
+
+  it('keeps the input, externals and plugins a Worker sets only in build.rollupOptions, which Vite makes the same object as build.rolldownOptions', async () => {
+    const project = at('/rollup-only')
+    mkdirSync(project, { recursive: true })
+    writeFileSync(join(project, 'a.ts'), 'export const a = 1\n')
+    const worker = {
+      name: 'worker-entry',
+      config: () => ({
+        builder: {},
+        environments: {
+          worker: {
+            consumer: 'server' as const,
+            build: {
+              outDir: join(project, 'dist'),
+              emptyOutDir: true,
+              rollupOptions: {
+                input: ENTRY,
+                external: ['ext-dep'],
+                output: { entryFileNames: '[name].js', chunkFileNames: '[name].js' },
+                plugins: [
+                  {
+                    name: 'touch',
+                    transform: (code: string, id: string) =>
+                      id.endsWith('a.ts') ? `${code}export const touched = 'touched'\n` : null,
+                  },
+                ],
+              },
+            },
+          },
+        },
+      }),
+      resolveId: (id: string) => (id === ENTRY ? `\0${ENTRY}` : null),
+      load: (id: string) =>
+        id === `\0${ENTRY}`
+          ? `import x from 'ext-dep'\nexport default { fetch: () => [x, import(${JSON.stringify(join(project, 'a.ts'))})] }\n`
+          : null,
+    }
+    const builder = await createBuilder({
+      root: project,
+      configFile: false,
+      logLevel: 'silent',
+      plugins: [worker, hollwareChunks({ mergeBytes: 0 })],
+    })
+    const environment = builder.environments.worker
+    if (environment === undefined) throw new Error('no worker environment')
+    expect(environment.config.build.rolldownOptions).toBe(environment.config.build.rollupOptions)
+    await builder.build(environment)
+    const files = readdirSync(join(project, 'dist')).sort()
+    expect(files).toEqual(['lazy-0-3354e4fcf2986e7c.js', 'worker-entry.js'])
+    const [lazy = '', entry = ''] = files.map((file) =>
+      readFileSync(join(project, 'dist', file), 'utf8'),
+    )
+    expect(entry).toContain('import x from "ext-dep";')
+    expect(lazy).toContain('var touched = "touched";')
   })
 
   it('plans two environments apart, each from its own build', () => {
