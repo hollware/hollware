@@ -1068,6 +1068,26 @@ describe('the consumer of the events Queue', () => {
     expect(await late()).toBe(false)
   })
 
+  it('acks an abandoned event of a site in its trash instead of sending it again every minute', async () => {
+    const worker = boot()
+    await worker.ready()
+    const { site, id } = await missingSite('queued')
+    const store = env.SITES.get(env.SITES.idFromName(site))
+    const db = routed(env.DB, site)
+    await store.deferEvent(site, { id, generation: 0 }, NOW, false)
+    await db
+      .prepare("UPDATE outbox SET state='abandoned', abandoned_at=?1 WHERE id=?2")
+      .bind(NOW, id)
+      .run()
+    const held = await consumed(worker, [{ id, site }], {}, async () => undefined)
+    await db.prepare('UPDATE sites SET deleted_at = ?1 WHERE id = ?2').bind(NOW, site).run()
+    const trashed = await consumed(worker, [{ id, site }], {}, async () => undefined)
+    expect([held, trashed]).toEqual([
+      { sent: [], verdicts: [`ack ${id}`], again: [{ body: { id, site }, delaySeconds: 60 }] },
+      { sent: [], verdicts: [`ack ${id}`], again: [] },
+    ])
+  })
+
   it('keeps the intent of a dead letter during a restore and drops an obsolete copy', async () => {
     const worker = boot()
     await worker.ready()

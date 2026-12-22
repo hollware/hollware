@@ -88,7 +88,11 @@ export class SiteStore extends DurableObject<SiteStoreEnv> {
     const row = await findEvent(db, site, event.id)
     if (row?.state === 'abandoned')
       return (
-        event.generation >= (row.dispatch ?? row.generation) && event.generation <= row.generation
+        event.generation >= (row.dispatch ?? row.generation) &&
+        event.generation <= row.generation &&
+        this.ctx.storage.sql
+          .exec('SELECT 1 FROM sites WHERE id = ?1 AND deleted_at IS NULL', site)
+          .toArray().length > 0
       )
     await pendEvent(db, site, { ...event, abandon }, now)
     return false
