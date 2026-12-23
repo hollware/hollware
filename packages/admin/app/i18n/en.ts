@@ -1293,6 +1293,7 @@ export const en = {
     blocked: 'It was not deleted: these collections and entries name it.',
     notFound: 'The ChangeSet holds no such recipe.',
     layouts: 'Layouts',
+    layoutReading: 'Reading the layout before it can be saved',
     layoutsNotRead: 'The layouts of the ChangeSet were not read',
     layoutsHelp:
       'The recipe of each collection: its default, and the frontmatter field whose value names another.',
@@ -1708,6 +1709,9 @@ export const en = {
     noApps: 'No apps connected.',
     thisAdmin: 'this admin',
     thisAdminNote: 'Sign out to end it',
+    unclassified: 'not classified yet',
+    unclassifiedNote:
+      'Hollware cannot tell yet whether this is the admin. Try again in a few minutes.',
     revoke: (name: string) => `Revoke ${name}`,
     revokeTitle: (name: string) => `Revoke ${name}?`,
     revokeBody:
@@ -1945,6 +1949,15 @@ export const en = {
     filter: 'Filter by label, person or scope',
     empty: 'No tokens yet.',
     revoked: 'revoked',
+    refused: 'refused',
+    expired: 'expired',
+    refusedNote: {
+      bounds:
+        'Hollware refuses this token: its stored bounds are incomplete. Revoke it and make a new one.',
+      role: "Hollware refuses this token: its member's role allows none of its scopes. Give the member a role that allows them, or revoke it.",
+      member:
+        'Hollware refuses this token: the person or agent it belongs to is no longer a member of the site. Revoke it.',
+    },
     revoke: 'Revoke',
     columns: {
       label: 'Label',

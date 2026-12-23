@@ -51,7 +51,12 @@ The hook runs `vp run check:commit` before each commit. Install Chromium once wi
   mask DNS rebinding errors. It resets its local D1 and seeds it with the CLI.
 - A higher budget needs a reason. `scripts/check-budgets.ts` checks source maps for lazyPackages and
   lazySources in startup, fails above startup.ms and reports write costs.
-  It also rejects write handlers in the static imports of lazy RPC reads and chunks that import each other.
+  It also rejects write handlers in the static imports of lazy RPC reads, any import cycle
+  between chunks and a lazy chunk count outside `lazyChunks` in `budgets.json`. The Vite plugin
+  `hollware()` of `hollware/vite` adds `hollwareChunks()`, which merges lazy chunks without making one, planned anew at each
+  build's `buildStart` from its module graph, which it checks by building the playground three times
+  through one `vite.config`, the third a rebuild of `vite build --watch`, each looking a module up
+  at most once; `--sizes-only` skips them.
 
 ## Layout
 
@@ -103,6 +108,8 @@ The hook runs `vp run check:commit` before each commit. Install Chromium once wi
 - A site's structure is data in D1, changed over MCP with no deploy.
 - Semver covers `api/` and only it: `/v1/admin`, the text of messages and descriptions, logs,
   the playground, the examples and hollware.com are outside it.
+- A token whose user left the site or whose member holds no known role does not authenticate:
+  401, or 403 `insufficient_role`; the admin and `token list` show it refused.
 
 ## Test bar
 

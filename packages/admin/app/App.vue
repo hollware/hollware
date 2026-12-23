@@ -17,7 +17,7 @@ import {
 import { commandGroups } from './lib/commands.ts'
 import { me, useSiteMenu, type Me } from './lib/me.ts'
 import { openEntry } from './lib/open-entry.ts'
-import { signInTrouble } from './lib/guard.ts'
+import { tellSignInTrouble } from './lib/guard.ts'
 import { filesGone } from './lib/stale.ts'
 import { releaseNotesUrl, type Release } from './lib/release.ts'
 import { admin, operation } from './lib/queries.ts'
@@ -48,17 +48,10 @@ watch(
   },
   { immediate: true },
 )
-watch(
-  signInTrouble,
-  (trouble) =>
-    trouble &&
-    toast.add({
-      title: trouble.message,
-      color: 'error',
-      duration: 0,
-      actions: [{ label: m.value.pane.tryAgain, onClick: () => window.location.reload() }],
-    }),
-  { immediate: true },
+tellSignInTrouble(
+  toast,
+  () => m.value.pane.tryAgain,
+  () => window.location.reload(),
 )
 const signed = computed(() => route.matched.length > 0 && route.meta['open'] !== true)
 

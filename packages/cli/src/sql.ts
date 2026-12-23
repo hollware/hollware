@@ -133,9 +133,60 @@ export function sitesQuery(): string {
   return 'SELECT id FROM sites ORDER BY id;'
 }
 
+export interface TokenBounds {
+  collections: readonly string[] | null
+  paths: readonly string[] | null
+  changeset: string | null
+}
+
+const COLLECTION = /^[a-z][a-z0-9-]{0,62}$/
+const PATH = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)*$/
+const CHANGESET = /^chs_[0-9A-HJKMNP-TV-Z]{26}$/
+
+function parseList(value: string, flag: string, pattern: RegExp, example: string): string[] {
+  const names = value.split(',').map((name) => name.trim().replace(/^\/+|\/+$/g, ''))
+  for (const name of names) {
+    if (!pattern.test(name)) {
+      throw new UsageError(`invalid ${flag}: ${shown(name)} is not one. Write them as ${example}.`)
+    }
+  }
+  return [...new Set(names)]
+}
+
+export function parseBounds(values: {
+  readonly collections?: string | undefined
+  readonly paths?: string | undefined
+  readonly changeset?: string | undefined
+}): TokenBounds | null {
+  const { collections, paths, changeset } = values
+  if (collections === undefined && paths === undefined && changeset === undefined) return null
+  if (changeset !== undefined && !CHANGESET.test(changeset)) {
+    throw new UsageError(
+      `invalid --changeset ${shown(changeset)}: give the id of a ChangeSet, such as chs_01JAB3XQ8ZK4M6N2P5R7S9T0VW ("hollware changeset list" shows them).`,
+    )
+  }
+  return {
+    collections:
+      collections === undefined
+        ? null
+        : parseList(collections, '--collections', COLLECTION, 'guides,blog'),
+    paths:
+      paths === undefined
+        ? null
+        : parseList(
+            paths,
+            '--paths',
+            PATH,
+            'handbook,docs/setup: the slugs of an entry, joined by /',
+          ),
+    changeset: changeset ?? null,
+  }
+}
+
 export interface NewToken {
   id: string
   kind?: 'read'
+  bounds?: TokenBounds
   site: string
   userId: string
   label: string
@@ -147,7 +198,12 @@ export interface NewToken {
 
 export function insertToken(token: NewToken): string {
   const kind = token.kind === undefined ? ['', ''] : [', kind', `, ${quote(token.kind)}`]
-  return `INSERT INTO tokens (id, site_id, user_id, label, hash, scopes, expires_at, created_at, updated_at${kind[0]}) VALUES (${quote(token.id)}, ${quote(token.site)}, ${quote(token.userId)}, ${quote(token.label)}, ${quote(token.hash)}, ${quote(JSON.stringify(token.scopes))}, ${token.expiresAt === null ? 'NULL' : quote(token.expiresAt)}, ${quote(token.now)}, ${quote(token.now)}${kind[1]});`
+  const bounds =
+    token.bounds === undefined
+      ? ['', '']
+      : [', bounds', `, ${quote(JSON.stringify({ ...token.bounds, scopes: token.scopes }))}`]
+  const scopes = token.bounds === undefined ? token.scopes : []
+  return `INSERT INTO tokens (id, site_id, user_id, label, hash, scopes, expires_at, created_at, updated_at${kind[0]}${bounds[0]}) VALUES (${quote(token.id)}, ${quote(token.site)}, ${quote(token.userId)}, ${quote(token.label)}, ${quote(token.hash)}, ${quote(JSON.stringify(scopes))}, ${token.expiresAt === null ? 'NULL' : quote(token.expiresAt)}, ${quote(token.now)}, ${quote(token.now)}${kind[1]}${bounds[1]});`
 }
 
 export interface InitialStructure {
@@ -265,12 +321,16 @@ export function revokeInvitation(id: string, site: string, now: string): string 
   return `UPDATE invitations SET revoked_at = ${quote(now)}, updated_at = ${quote(now)} WHERE id = ${quote(id)} AND site_id = ${quote(site)} AND used_at IS NULL AND revoked_at IS NULL RETURNING id;`
 }
 
-export function listTokens(site: string): string {
-  return `SELECT tokens.id AS id, tokens.label AS label, tokens.scopes AS scopes, tokens.expires_at AS expires_at, tokens.revoked_at AS revoked_at, tokens.last_used_at AS last_used_at, tokens.created_at AS created_at, users.name AS user_name, users.kind AS user_kind FROM tokens JOIN users ON users.id = tokens.user_id WHERE tokens.site_id = ${quote(site)} ORDER BY tokens.created_at, tokens.id;`
+export function tokenSitesQuery(): string {
+  return `${sitesQuery()} SELECT count(*) AS bounded FROM pragma_table_info('tokens') WHERE name = 'bounds';`
+}
+
+export function listTokens(site: string, bounded: boolean): string {
+  return `SELECT tokens.id AS id, tokens.kind AS kind, tokens.label AS label, tokens.scopes AS scopes, tokens.expires_at AS expires_at, tokens.revoked_at AS revoked_at, tokens.last_used_at AS last_used_at, tokens.created_at AS created_at, ${bounded ? 'tokens.bounds' : 'NULL'} AS bounds, users.name AS user_name, users.kind AS user_kind, members.role AS role FROM tokens JOIN users ON users.id = tokens.user_id LEFT JOIN members ON members.user_id = tokens.user_id AND members.site_id = tokens.site_id WHERE tokens.site_id = ${quote(site)} ORDER BY tokens.created_at, tokens.id;`
 }
 
 export function agentMemberQuery(site: string, userId: string): string {
-  return `SELECT users.id AS id, users.name AS name FROM members JOIN users ON users.id = members.user_id WHERE members.site_id = ${quote(site)} AND members.user_id = ${quote(userId)} AND users.kind = 'agent';`
+  return `SELECT users.id AS id, users.name AS name, members.role AS role FROM members JOIN users ON users.id = members.user_id WHERE members.site_id = ${quote(site)} AND members.user_id = ${quote(userId)} AND users.kind = 'agent';`
 }
 
 export function revokeToken(id: string, site: string | undefined, now: string): string {

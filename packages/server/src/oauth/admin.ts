@@ -1,8 +1,13 @@
-import { HollwareError } from '@hollware/core'
 import type { HollwareEnv } from '../index.ts'
 import type { OAuth } from './server.ts'
+import { Transient } from '../ports.ts'
 
 const KEY = 'hollware:admin-client:'
+
+const pending = () =>
+  new Transient('unavailable', 'Admin registration pending.', 'Retry in a minute.')
+
+export const isPending = (error: unknown) => error instanceof Transient
 
 export interface AdminClient {
   readonly clientId: string
@@ -21,7 +26,9 @@ export async function importClients(env: HollwareEnv) {
   const key = 'admin-origins'
   const origins = adminOrigins(env)
   if ((await valueOf(db, key)) === origins) return
-  await rememberClients(db, env.OAUTH_KV, origins)
+  const found = await rememberClients(db, env.OAUTH_KV, origins)
+  for (const issuer of issuersOf(env.HOLLWARE_PREVIOUS_ADMIN_ORIGINS ?? ''))
+    if (!found.has(issuer)) throw new Error(issuer)
   await db
     .prepare('INSERT OR REPLACE INTO _hollware_meta (key,value) VALUES (?1,?2)')
     .bind(key, origins)
@@ -56,8 +63,7 @@ export async function adminClient(oauth: OAuth, env: HollwareEnv): Promise<Admin
   )
     .bind(key, id)
     .first<string>('value')
-  if (clientId === null) throw new Error('The admin client was not registered')
-  return { clientId, redirectUri }
+  return { clientId: clientId ?? id, redirectUri }
 }
 
 export function adminOrigins(env: HollwareEnv) {
@@ -70,17 +76,22 @@ export async function rememberClients(
   origins: string,
   held?: () => void,
 ) {
-  const issuers = new Set(
-    origins
-      .split(/\s+/)
-      .filter((value) => /^https?:\/\//i.test(value) && URL.canParse(value))
-      .map((value) => new URL(value).origin),
-  )
-  for (const issuer of issuers) {
+  const found = new Set<string>()
+  for (const issuer of issuersOf(origins)) {
     held?.()
-    const clients = await Promise.all(
-      ['/callback', '/admin/callback'].map((path) => kv.get(KEY + issuer + path)),
+    const keys = [KEY + issuer + '/callback', KEY + issuer + '/admin/callback']
+    const clients = await Promise.all(keys.map((key) => kv.get(key))).catch(() => {
+      throw pending()
+    })
+    if (
+      !clients.some(Boolean) &&
+      !(await db
+        .prepare('SELECT 1 FROM _hollware_meta WHERE key IN (?1,?2)')
+        .bind(...keys)
+        .first())
     )
+      continue
+    found.add(issuer)
     for (const client of clients) {
       if (!client) continue
       held?.()
@@ -90,29 +101,37 @@ export async function rememberClients(
         .run()
     }
   }
+  return found
 }
 
-export async function registeredClients(
+function issuersOf(origins: string) {
+  return new Set(
+    origins
+      .split(/\s+/)
+      .filter((value) => /^https?:\/\//i.test(value) && URL.canParse(value))
+      .map((value) => new URL(value).origin),
+  )
+}
+
+export async function isAdminClient(
   db: D1Database,
   kv: KVNamespace,
   user: string,
-): Promise<Set<string>> {
-  const job = await db
-    .prepare('SELECT id,origins FROM admin_sign_outs WHERE user_id=?1 AND origins IS NOT NULL')
-    .bind(user)
-    .first<{ id: string; origins: string }>()
-  if (!job) return adminClientIds(db)
-  try {
-    await rememberClients(db, kv, job.origins)
-  } catch {
-    throw new HollwareError('unavailable', 'Admin registration pending.', 'Retry in a minute.')
-  }
-  const written = await db
-    .prepare('UPDATE admin_sign_outs SET origins=NULL WHERE id=?1 AND origins=?2')
-    .bind(job.id, job.origins)
+  client: unknown,
+): Promise<boolean> {
+  const found = await db
+    .prepare(
+      'SELECT ?3 IN (SELECT value FROM _hollware_meta WHERE key GLOB ?2)k,(SELECT origins FROM admin_sign_outs WHERE user_id=?1)o',
+    )
+    .bind(user, KEY + '*', String(client))
+    .first<{ k: number; o: string | null }>()
+  if (found?.k || !found?.o) return found?.k === 1
+  await rememberClients(db, kv, found.o)
+  await db
+    .prepare('UPDATE admin_sign_outs SET origins=NULL WHERE user_id=?1 AND origins=?2')
+    .bind(user, found.o)
     .run()
-  if (!written.meta.changes) return registeredClients(db, kv, user)
-  return adminClientIds(db)
+  return isAdminClient(db, kv, user, client)
 }
 
 export async function adminClientIds(db: D1Database) {

@@ -11,7 +11,7 @@ import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import { connect } from '../../src/db/d1.ts'
 import { deliverEvent } from '../../src/events/deliver.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
 import { createSiteRegistry } from '../../src/structure/registry.ts'
@@ -21,6 +21,8 @@ import { seal, unseal } from '../../src/structure/seal.ts'
 import { createSecretStore } from '../../src/structure/store.ts'
 import { storeOf } from '../support/store.ts'
 import { siteDb } from '../../src/site/content.ts'
+
+const handlers = allHandlers()
 
 const NOW = new Date('2026-10-16T12:00:00.000Z')
 const MASTER = 'k'.repeat(40)

@@ -204,7 +204,14 @@ function landing(to: EditionDeletion['to'], changeset: string | null = null) {
   const same = (match: SQL) =>
     sql`(select n.id from entries as n where n.site_id = o.site_id and n.collection = ${to.collection}
       and n.locale = o.locale and ${match} and ${liveAfter('n', changeset)} order by n.id limit 1)`
-  return sql`coalesce(${same(sql`n.page_key = o.page_key`)}, ${same(sql`${after('n', changeset, 'slug_path')} = ${after('o', changeset, 'slug_path')}`)})`
+  const path = after('o', changeset, 'slug_path')
+  if (changeset === null) {
+    return sql`coalesce(${same(sql`n.page_key = o.page_key`)}, ${same(sql`n.slug_path = ${path}`)})`
+  }
+  const staged = sql`(select min(m.id) from changeset_items as c cross join entries as m
+    where c.site_id = o.site_id and c.changeset_id = ${changeset} and c.slug_path = ${path} and m.site_id = c.site_id
+      and m.id = c.entry_id and m.collection = ${to.collection} and m.locale = o.locale and ${liveAfter('m', changeset)})`
+  return sql`coalesce(${same(sql`n.page_key = o.page_key`)}, (select min(v) from (select ${same(sql`n.slug_path = ${path} and ${item('n', changeset, 'c.slug_path')} is null`)} as v union all select ${staged})))`
 }
 
 type PlanRow = Omit<PlannedRedirect, 'collection' | 'entryId'> & { readonly entryId: string | null }

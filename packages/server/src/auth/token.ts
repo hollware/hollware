@@ -1,4 +1,10 @@
-import { hashPersonalToken, isAgentGrant, isPersonalToken, isReadToken } from '@hollware/core'
+import {
+  hashPersonalToken,
+  isAgentGrant,
+  isPersonalToken,
+  isReadToken,
+  boundedGrant,
+} from '@hollware/core'
 import { checkAgentGrant } from './grant.ts'
 import { effectiveScopes } from './roles.ts'
 import {
@@ -12,8 +18,8 @@ const TOUCH_INTERVAL_MS = 60 * 60 * 1000
 
 const LOOKUP = `SELECT t.id AS token_id, t.site_id AS site_id, t.user_id AS user_id,
     t.kind AS kind, t.scopes AS scopes, t.expires_at AS expires_at, t.revoked_at AS revoked_at,
-    t.last_used_at AS last_used_at, m.role AS role
-  FROM tokens AS t JOIN members AS m ON m.user_id = t.user_id AND m.site_id = t.site_id
+    t.last_used_at AS last_used_at, t.bounds AS bounds, m.role AS role
+  FROM tokens AS t LEFT JOIN members AS m ON m.user_id = t.user_id AND m.site_id = t.site_id
   WHERE t.hash = ?1`
 
 interface TokenRow {
@@ -25,7 +31,8 @@ interface TokenRow {
   readonly expires_at: string | null
   readonly revoked_at: string | null
   readonly last_used_at: string | null
-  readonly role: string
+  readonly bounds: string | null
+  readonly role: string | null
 }
 
 function anHourBefore(now: Date): string {
@@ -69,6 +76,10 @@ export async function checkPersonalToken(
   }
   if (row.revoked_at !== null) return { ok: false, reason: 'revoked' }
   if (hasExpired(row.expires_at, options.now)) return { ok: false, reason: 'expired' }
+  const bounded = boundedGrant(row.bounds, kind, row.role)
+  if (typeof bounded === 'string') {
+    return { ok: false, reason: bounded }
+  }
   const recent = row.last_used_at !== null && row.last_used_at >= anHourBefore(options.now)
   const scopes = effectiveScopes(row.role, parseTokenScopes(row.scopes))
   const identity = { userId: row.user_id, tokenId: row.token_id, site: row.site_id }
@@ -77,7 +88,9 @@ export async function checkPersonalToken(
     principal:
       kind === 'read'
         ? { kind: 'read', ...identity, scopes: scopes.filter((scope) => scope === 'content:read') }
-        : { kind: 'token', ...identity, scopes },
+        : bounded === null
+          ? { kind: 'token', ...identity, scopes }
+          : { kind: 'token', ...identity, ...bounded },
     touch: recent ? null : recordTokenUse(db, { id: row.token_id, site: row.site_id }, options.now),
   }
 }

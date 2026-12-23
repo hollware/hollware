@@ -3,7 +3,7 @@ import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import type { PreviewScope } from '../../src/index.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { compiledAtVersion } from '../../src/structure/compiling.ts'
 import { previewGrantsOf } from '../../src/preview/grants.ts'
 import { dropExpired } from '../../src/identity/store.ts'
@@ -11,6 +11,8 @@ import { connect } from '../../src/db/d1.ts'
 import { createPreviewRpc, createRpc } from '../../src/rpc/index.ts'
 import { helpSite, newHelp } from '../ops/help.ts'
 import { agent, warmUpComark } from '../ops/support.ts'
+
+const handlers = allHandlers()
 
 vi.setConfig({ testTimeout: 60_000 })
 beforeAll(warmUpComark, 120_000)

@@ -1,3 +1,4 @@
+import { json } from '../http/json.ts'
 import { hashSecret } from '../identity/secrets.ts'
 import { siteOf } from './grants.ts'
 
@@ -59,25 +60,29 @@ export async function recordRotation(kv: KVNamespace, refresh: RefreshToken, now
 }
 
 const revoked = (error_description: string) =>
-  Response.json(
-    { error: 'invalid_grant', error_description },
-    { status: 400, headers: { 'cache-control': 'no-store' } },
-  )
+  json({ error: 'invalid_grant', error_description }, 400)
 
 export function unrecordedAnswer(): Response {
-  return Response.json(
+  return json(
     {
       error: 'temporarily_unavailable',
       error_description:
         'The renewal could not be recorded, so this refresh token was kept. Try it again in a few seconds.',
     },
-    { status: 503, headers: { 'cache-control': 'no-store', 'retry-after': '5' } },
+    503,
+    { 'retry-after': '5' },
   )
 }
 
 export function reusedAnswer(): Response {
   return revoked(
     'This refresh token was already used, so its grant was revoked. Connect the app again.',
+  )
+}
+
+export function spentAnswer(): Response {
+  return revoked(
+    'Another request renewed with this refresh token at the same time. Use the refresh token it received.',
   )
 }
 

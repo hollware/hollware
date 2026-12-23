@@ -1,5 +1,33 @@
 # @hollware/react
 
+## 2.5.1
+
+Upgrading from 2.4.1, the last published release: 2.5.1 also ships everything in the 2.5.0 section of this package's CHANGELOG.md, which was never published on its own (signing out everywhere from the admin, bounded tokens, and the `hollware/vite` plugin).
+
+### Patch Changes
+
+- Updated dependencies [[`3c931c1`](https://github.com/hollware/hollware/commit/3c931c1009ea309625353f249470365f103b56be), [`3c931c1`](https://github.com/hollware/hollware/commit/3c931c1009ea309625353f249470365f103b56be), [`3c931c1`](https://github.com/hollware/hollware/commit/3c931c1009ea309625353f249470365f103b56be), [`3c931c1`](https://github.com/hollware/hollware/commit/3c931c1009ea309625353f249470365f103b56be), [`3c931c1`](https://github.com/hollware/hollware/commit/3c931c1009ea309625353f249470365f103b56be)]:
+  - @hollware/core@2.5.1
+  - @hollware/client@2.5.1
+
+## 2.5.0
+
+Not published to npm; its changes ship in 2.5.1.
+
+### Patch Changes
+
+- Updated dependencies [[`042498e`](https://github.com/hollware/hollware/commit/042498e2a0b61b26516fd0ad6cad67f809e5dcb8)]:
+  - @hollware/core@2.5.0
+  - @hollware/client@2.5.0
+
+## 2.4.1
+
+### Patch Changes
+
+- Updated dependencies [[`64e3092`](https://github.com/hollware/hollware/commit/64e3092146d42b15615d6befe8241b6ff2963d4e), [`64e3092`](https://github.com/hollware/hollware/commit/64e3092146d42b15615d6befe8241b6ff2963d4e)]:
+  - @hollware/core@2.4.1
+  - @hollware/client@2.4.1
+
 ## 2.4.0
 
 ### Patch Changes

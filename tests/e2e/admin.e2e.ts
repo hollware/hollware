@@ -1996,8 +1996,13 @@ test('a form the owner types in keeps their words when an agent changes the same
     await owner.getByRole('option', { name: 'Closed elsewhere' }).click()
     const unreadLayouts = owner.getByRole('region', { name: 'Layouts', exact: true })
     await expect(
-      unreadLayouts.getByText('The layouts of the ChangeSet were not read'),
+      unreadLayouts.getByText('The layouts of the ChangeSet were not read').first(),
     ).toBeVisible()
+    await expect(
+      unreadLayouts
+        .getByRole('group', { name: 'The layout of blog' })
+        .getByRole('button', { name: 'Save the layout' }),
+    ).toBeDisabled()
     const retried = owner.waitForRequest(
       (request) =>
         request.url().endsWith('/v1/ops/get_changeset') && request.postDataJSON().id === closed,
@@ -2025,8 +2030,10 @@ test('a form the owner types in keeps their words when an agent changes the same
     const held = await agent.call('get_changeset', { id: behind })
     expect(held.output['layouts']).toMatchObject([{ name: 'reports', stale: false }])
     let saved = false
+    let lastRead = Date.now()
     const saving = (request: Request) => {
       if (request.url().endsWith('/v1/ops/set_layout')) saved = true
+      if (request.url().endsWith('/v1/ops/get_changeset')) lastRead = Date.now()
     }
     owner.on('request', saving)
     await owner.route('**/v1/ops/get_changeset', (route) =>
@@ -2034,14 +2041,24 @@ test('a form the owner types in keeps their words when an agent changes the same
     )
     await expect(async () => {
       if (!saved) await ours.getByRole('button', { name: 'Save the layout' }).click()
-      await expect(owner.getByText('The layouts of the ChangeSet were not read')).toBeVisible({
+      await expect(
+        owner.getByText('The layouts of the ChangeSet were not read').first(),
+      ).toBeVisible({
         timeout: 2_000,
       })
     }).toPass({ timeout: 30_000 })
+    await expect(owner.locator('[inert]')).toHaveCount(0)
+    await expect.poll(() => Date.now() - lastRead).toBeGreaterThan(500)
     owner.off('request', saving)
     await expect(ours.getByRole('button', { name: 'Save the layout' })).toBeDisabled()
     await expect(ours.getByRole('textbox')).toBeDisabled()
     await owner.unroute('**/v1/ops/get_changeset')
+    const layoutsRead = owner.getByRole('region', { name: 'Layouts', exact: true })
+    await layoutsRead.getByRole('button', { name: 'Try again' }).click()
+    await expect(layoutsRead.getByText('The layouts of the ChangeSet were not read')).toHaveCount(0)
+    await expect(ours.getByRole('textbox')).toBeEnabled()
+    await ours.getByRole('textbox').fill('title')
+    await expect(ours.getByRole('button', { name: 'Save the layout' })).toBeEnabled()
     await agent.call('abandon_changeset', { id: behind })
   } finally {
     await agent.call('abandon_changeset', { id })

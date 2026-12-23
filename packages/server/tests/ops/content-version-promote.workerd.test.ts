@@ -7,7 +7,7 @@ import type { Principal } from '../../src/auth/types.ts'
 import { inCandidate } from '../../src/ops/candidate.ts'
 import { changesetPlan } from '../../src/ops/changeset-plan.ts'
 import { generationOf } from '../../src/ops/generation.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import { previewGrantsOf } from '../../src/preview/grants.ts'
 import { plannedReading, writePlan } from '../../src/ops/write-plan.ts'
@@ -23,6 +23,8 @@ import { jobStep } from '../../src/site/jobs.ts'
 import { seedSite } from '../support/sites.ts'
 import { siteSql, storeOf } from '../support/store.ts'
 import { agent, BINDING, warmUpComark } from './support.ts'
+
+const handlers = allHandlers()
 
 vi.setConfig({ testTimeout: 120_000 })
 beforeAll(warmUpComark, 120_000)
@@ -2473,6 +2475,18 @@ describe('a ChangeSet that promotes a content version', () => {
     [
       'renames a page with a child',
       async (world: World) => {
+        await nested(world)
+        const before = await world.publish('docs', 'start')
+        const kid = await world.writer().createDraft({
+          collection: 'docs',
+          locale: 'en',
+          slug: 'child',
+          markdown: page('child'),
+          parent: 'start',
+        })
+        await world.writer().publish({ id: kid.entry?.id ?? '', version: kid.entry?.version ?? 0 })
+        await world.writer().moveEntry({ id: kid.entry?.id ?? '', version: 2, slug: 'kid' })
+        await world.writer().moveEntry({ id: before, version: 2, slug: 'begin' })
         const id = (await world.writer().createChangeset({ title: 'Rename' })).changeset.id
         const intro = await world
           .writer()
@@ -2483,6 +2497,16 @@ describe('a ChangeSet that promotes a content version', () => {
           slug: 'start',
           changeset: id,
         })
+        const child = await world.writer().createDraft({
+          collection: 'docs',
+          locale: 'en',
+          slug: 'child',
+          markdown: page('child'),
+          parent: 'intro',
+        })
+        await world
+          .writer()
+          .publish({ id: child.entry?.id ?? '', version: child.entry?.version ?? 0 })
         return id
       },
     ],
@@ -2493,15 +2517,13 @@ describe('a ChangeSet that promotes a content version', () => {
     const generation = await generationOf(context, id)
     if (generation === null) throw new Error('no generation')
     const plan = await changesetPlan(context, id, generation, NOW.toISOString())
-    const before = await world.rows(
-      'SELECT collection, locale, from_path AS path, entry_id AS entry FROM redirects ORDER BY 1, 2, 3',
-    )
+    const stored =
+      'SELECT collection, locale, from_path AS path, from_slug AS slug, entry_id AS entry FROM redirects ORDER BY 1, 2, 3'
+    const before = await world.rows(stored)
 
     const activated = await goLive(world, id)
 
-    const after = await world.rows(
-      'SELECT collection, locale, from_path AS path, entry_id AS entry FROM redirects ORDER BY 1, 2, 3',
-    )
+    const after = await world.rows(stored)
     const key = (row: Record<string, unknown>) =>
       `${String(row['collection'])}/${String(row['locale'])}/${String(row['path'])}`
     const was = new Map(before.map((row) => [key(row), row['entry']]))
@@ -2518,10 +2540,26 @@ describe('a ChangeSet that promotes a content version', () => {
       .filter(([path, entry]) => was.get(path) !== entry)
       .map(([path, entry]) => `${path} ${String(entry)}`)
 
+    const kept = new Set(after.map(key))
+    const place = (row: Record<string, unknown>) =>
+      `${String(row['collection'])}/${String(row['locale'])}/`
+    const removed = before.filter((row) => !kept.has(key(row))).map(key)
+    const dropped = before
+      .filter(
+        (row) =>
+          !planned.some((line) => line.startsWith(`${key(row)} `)) &&
+          (plan?.dropped.has(`${place(row)}path:${String(row['path'])}`) === true ||
+            plan?.dropped.has(`${place(row)}slug:${String(row['slug'])}`) === true),
+      )
+      .map(key)
+
     expect(activated.outcome).toBe('activated')
     expect(assumed.length).toBeGreaterThan(0)
     expect(written.toSorted((x, y) => x.localeCompare(y))).toEqual(
       planned.toSorted((x, y) => x.localeCompare(y)),
+    )
+    expect(removed.toSorted((x, y) => x.localeCompare(y))).toEqual(
+      dropped.toSorted((x, y) => x.localeCompare(y)),
     )
   })
 

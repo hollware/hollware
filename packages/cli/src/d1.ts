@@ -23,6 +23,9 @@ export function describeDatabase(target: Target, database: string): string {
 
 export const DEFAULT_BINDING = 'DB'
 
+export const migrateCommand = (target: Target, database: string): string =>
+  `hollware migrate --${target}${database === DEFAULT_BINDING ? '' : ` --database ${database}`}`
+
 export async function resolveDatabase(
   io: Pick<Io, 'cwd' | 'mode'>,
   database: string | undefined,
@@ -98,9 +101,8 @@ function readAnswer(result: WranglerResult, database: string, target: Target): R
   if (result.code !== 0) {
     const reason = failureReason(result)
     if (reason.includes('no such table')) {
-      const flag = database === DEFAULT_BINDING ? '' : ` --database ${database}`
       throw new CliError(
-        `the database has no Hollware tables yet. Run "hollware migrate --${target}${flag}" first.`,
+        `the database has no Hollware tables yet. Run "${migrateCommand(target, database)}" first.`,
       )
     }
     throw new CliError(`wrangler could not run the SQL: ${reason}`)

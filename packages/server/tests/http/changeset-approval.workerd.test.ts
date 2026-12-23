@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { adminPerson, call } from './admin-session.ts'
 import { boot, CONFIG, type Booted } from './support.ts'
+
+const handlers = allHandlers()
 
 vi.setConfig({ testTimeout: 60_000 })
 

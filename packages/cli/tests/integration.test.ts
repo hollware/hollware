@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -219,6 +220,7 @@ describe('hollware on a real local D1', () => {
         created_at: NOW,
         updated_at: NOW,
         kind: 'personal',
+        bounds: null,
       },
     ])
     expect(tokens?.[0]?.hash).not.toBe(token)
@@ -271,6 +273,7 @@ describe('hollware on a real local D1', () => {
         created_at: NOW,
         updated_at: NOW,
         kind: 'personal',
+        bounds: null,
       })
     }
     expect(await rows('SELECT count(*) AS tokens FROM tokens;')).toEqual([[{ tokens: 3 }]])
@@ -454,4 +457,67 @@ describe('hollware on a real local D1', () => {
       ])
     },
   )
+})
+
+describe('hollware on a real local D1 before the migration of token bounds', () => {
+  let earlier: string
+
+  beforeAll(() => {
+    earlier = mkdtempSync(join(tmpdir(), 'hollware-cli-it-0074-'))
+    const server = join(earlier, 'node_modules', '@hollware', 'server')
+    const migrations = join(server, 'migrations')
+    mkdirSync(migrations, { recursive: true })
+    writeFileSync(join(server, 'package.json'), '{"name":"@hollware/server"}\n')
+    for (const name of MIGRATION_NAMES.filter((one) => one < '0075_'))
+      copyFileSync(join(MIGRATIONS, name), join(migrations, name))
+    writeFileSync(
+      join(earlier, 'cloudflare.config.ts'),
+      `import { bindings, defineConfig } from 'cf/config'
+
+export default defineConfig({
+  worker: {
+    name: 'hollware-cli-it-0074',
+    compatibilityDate: '2026-10-06',
+    compatibilityFlags: ['no_nodejs_compat', 'no_nodejs_compat_v2'],
+    env: {
+      DB: bindings.d1({ name: 'hollware-cli-it-0074', id: '00000000-0000-0000-0000-000000000074' }),
+    },
+  },
+})
+`,
+    )
+    writeFileSync(join(earlier, 'wrangler.config.ts'), 'export default { sendMetrics: false }\n')
+    symlinkSync(CF, join(earlier, 'node_modules', 'cf'))
+    mkdirSync(join(earlier, 'node_modules', '.bin'), { recursive: true })
+    const bin = join(earlier, 'node_modules', '.bin', 'wrangler')
+    writeFileSync(bin, `#!/bin/sh\nexec "${WRANGLER}" "$@"\n`)
+    chmodSync(bin, 0o755)
+  })
+
+  afterAll(() => {
+    rmSync(earlier, { recursive: true, force: true })
+  })
+
+  it('token list shows the tokens without bounds and says to migrate', SLOW, async () => {
+    const at = {
+      cwd: earlier,
+      wrangler: createProjectWranglerRunner(earlier, () => undefined, process.env),
+    }
+    expect((await cli(['migrate'], at)).code).toBe(0)
+    const made = await cli(
+      ['init', '--site', 'blog', '--owner-name', 'Owner', '--owner-email', 'owner@example.com'],
+      at,
+    )
+    expect([made.code, made.err]).toEqual([0, []])
+
+    const { code, out, err } = await cli(['token', 'list'], at)
+
+    expect([code, out[0]?.split('\n')[0]?.split(/\s{2,}/)]).toEqual([
+      0,
+      ['ID', 'LABEL', 'WHOSE', 'STATUS', 'EXPIRES', 'LAST USED', 'SCOPES'],
+    ])
+    expect(err).toEqual([
+      'This database has no bounds of tokens yet. Run "hollware migrate --local" to apply the migrations of this release.',
+    ])
+  })
 })

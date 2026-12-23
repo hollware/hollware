@@ -128,7 +128,7 @@ function readScopes(path: string, raw: unknown, problems: Problems): Scope[] | n
   const items: readonly unknown[] = raw
   let ok = true
   items.forEach((item, index) => {
-    if (typeof item !== 'string' || !isScope(item)) {
+    if (!isScope(item)) {
       problems.add(
         itemPath(path, index),
         wrongType(item, 'a scope'),

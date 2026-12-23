@@ -55,6 +55,11 @@ export interface OperationContext {
   readonly backups?: Backups | null
   /** The links that open a ChangeSet's candidate; absent or `null` without `HOLLWARE_SECRET`. */
   readonly previews?: PreviewGrants | null
+  /** Seals what an answer hands back but must not show, under `HOLLWARE_SECRET`. */
+  readonly sealer?: {
+    seal(value: string, name: string): Promise<string>
+    unseal(sealed: string, name: string): Promise<string | null>
+  }
   /**
    * Whether every change leaves its receipt in the site, under its idempotency key: set by the
    * gateway and HollwareOps; absent where an adapter is tested without a site.

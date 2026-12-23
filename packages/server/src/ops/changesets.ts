@@ -14,6 +14,7 @@ import { definitionChanges, definitionWhole, menuChanges, versionChanges } from 
 import { planPort } from './port-plan.ts'
 import { planItem } from './rebase.ts'
 import { generationOf } from './generation.ts'
+import { reviewDigest, underReviewGrant } from './review-target.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
 
 export const createChangeset: OperationHandler<'create_changeset'> = async (input, context) => ({
@@ -63,7 +64,7 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
       changeset: generation.changeset,
       hash,
       base: generation.base,
-      digest: await (await import('./review-target.ts')).reviewDigest(generation),
+      digest: await reviewDigest(generation),
       definition: await definitionWhole(generation.definition, kind, name),
     }
   }
@@ -74,9 +75,7 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
   const next = offset + input.limit
   const first = input.item === undefined && offset === 0
   const last = await context.store.lastChangesetDecision(context.site.key, input.id)
-  const approval = (await import('./review-target.ts')).underReviewGrant(context)
-    ? null
-    : approvalOf(last, generation)
+  const approval = underReviewGrant(context) ? null : approvalOf(last, generation)
   const reviewed =
     approval === null || approval.generation === generation.changeset.generation
       ? null
@@ -91,7 +90,7 @@ export const getChangeset: OperationHandler<'get_changeset'> = async (input, con
     changeset: generation.changeset,
     hash,
     base: generation.base,
-    digest: await (await import('./review-target.ts')).reviewDigest(generation),
+    digest: await reviewDigest(generation),
     review: await context.store.pendingChangesetReview(context.site.key, input.id),
     approval:
       approval === null || approved === null

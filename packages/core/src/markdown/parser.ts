@@ -270,7 +270,9 @@ export interface Parser {
 
 const FENCE = '---'
 
-function frontmatterSplitter(yaml: typeof Yaml): Parser['splitFrontmatter'] {
+function frontmatterSplitter(
+  yaml: Pick<typeof Yaml, 'loadAll' | 'JSON_SCHEMA' | 'YAMLException'>,
+): Parser['splitFrontmatter'] {
   return (markdown) => {
     if (!markdown.startsWith(FENCE)) return { content: markdown, data: {} }
     const end = markdown.indexOf(`\n${FENCE}`)
@@ -290,29 +292,19 @@ function frontmatterSplitter(yaml: typeof Yaml): Parser['splitFrontmatter'] {
 }
 
 async function createParser(own: ComarkPlugin): Promise<Parser> {
-  const [{ createMarkdownParser }, yaml, components, attributes, taskList, alert, linkify] =
-    await Promise.all([
-      import('comark/core'),
-      import('js-yaml'),
-      import('comark/plugins/components'),
-      import('comark/plugins/attributes'),
-      import('comark/plugins/task-list'),
-      import('comark/plugins/alert'),
-      import('comark/plugins/linkify'),
-    ])
+  const { createMarkdownParser } = await import('comark/core')
+  const { loadAll, JSON_SCHEMA, YAMLException } = await import('js-yaml')
+  const { default: components } = await import('comark/plugins/components')
+  const { default: attributes } = await import('comark/plugins/attributes')
+  const { default: taskList } = await import('comark/plugins/task-list')
+  const { default: alert } = await import('comark/plugins/alert')
+  const { default: linkify } = await import('comark/plugins/linkify')
   const parse = createMarkdownParser({
     headingIds: false,
-    plugins: [
-      components.default(),
-      attributes.default(),
-      taskList.default(),
-      linkify.default({ fuzzyLink: false }),
-      own,
-      alert.default(),
-    ],
+    plugins: [components(), attributes(), taskList(), linkify({ fuzzyLink: false }), own, alert()],
   })
   return {
-    splitFrontmatter: frontmatterSplitter(yaml),
+    splitFrontmatter: frontmatterSplitter({ loadAll, JSON_SCHEMA, YAMLException }),
     parseBody: (markdown) => parse(markdown),
   }
 }

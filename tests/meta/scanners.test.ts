@@ -383,6 +383,29 @@ describe('syntax-tree readers', () => {
         defaultConfigEntry('vite.config.ts', 'export default other({ build: { a: 1 } })', 'build'),
       ).toEqual({ ok: false })
     })
+
+    it('reads a call of a name with no arguments as that name, and patterns, only when asked', () => {
+      const withPatterns = (config: string) =>
+        defaultConfigEntry(
+          'vite.config.ts',
+          `export default defineConfig(${config})\n`,
+          'build',
+          true,
+        )
+      expect(withPatterns('{ build: { a: [x(), /b/] } }')).toEqual({
+        ok: true,
+        value: { a: [{ call: 'x' }, /b/] },
+      })
+      for (const config of [
+        '{ build: { a: x(1) } }',
+        '{ build: { a: x?.() } }',
+        '{ build: { a: n.x() } }',
+        '{ build: { a: x()() } }',
+      ]) {
+        expect([config, withPatterns(config)]).toEqual([config, { ok: false }])
+      }
+      expect(entry('{ build: { a: x() } }')).toEqual({ ok: false })
+    })
   })
 
   describe('calls', () => {

@@ -2,10 +2,12 @@ import { generateAgentGrant, hashPersonalToken, newId } from '@hollware/core'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vitest'
 
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { siteDb } from '../../src/site/content.ts'
 import { adminPerson, call } from './admin-session.ts'
 import { boot, NOW, SITE_KEY } from './support.ts'
+
+const handlers = allHandlers()
 
 vi.setConfig({ testTimeout: 60_000 })
 

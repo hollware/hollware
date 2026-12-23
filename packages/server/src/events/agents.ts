@@ -15,14 +15,9 @@ import type { Db } from '../db/d1.ts'
 import { agentGrants, members, users } from '../db/schema.ts'
 import type { EventPayload } from '../ops/event.ts'
 import type { DeliveryDeps } from './deliver.ts'
+import { withoutTrailingSlashes } from '../analytics/normalize.ts'
 
 const MINUTE_MS = 60_000
-
-function withoutTrailingSlashes(text: string): string {
-  let end = text.length
-  while (end > 0 && text[end - 1] === '/') end--
-  return text.slice(0, end)
-}
 
 async function isAgentMember(db: Db, site: string, userId: string): Promise<boolean> {
   const [row] = await db

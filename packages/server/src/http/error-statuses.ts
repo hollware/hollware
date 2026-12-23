@@ -1,3 +1,4 @@
+import { Transient } from '../ports.ts'
 import type { ErrorCode } from '@hollware/core'
 
 export const ERROR_STATUSES = {
@@ -8,6 +9,7 @@ export const ERROR_STATUSES = {
   unknown_content_version: 404,
   invalid_preview: 400,
   insufficient_scope: 403,
+  insufficient_role: 403,
   unauthorized: 401,
   conflict: 409,
   archived: 409,
@@ -19,3 +21,6 @@ export const ERROR_STATUSES = {
   unavailable: 503,
   internal: 500,
 } as const satisfies Record<ErrorCode, number>
+
+export const retryAfter = (error: unknown): Record<string, string> =>
+  error instanceof Transient ? { 'retry-after': '60' } : {}

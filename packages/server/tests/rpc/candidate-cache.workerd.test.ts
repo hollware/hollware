@@ -2,10 +2,12 @@ import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 
 import { createReadCache, createRpc } from '../../src/rpc/index.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import type { CandidateView } from '../../src/ports.ts'
 import { SITE, SITE_KEY, testClock } from '../http/support.ts'
 import { seedSite } from '../support/sites.ts'
+
+const handlers = allHandlers()
 
 const DRAFT = 'from-draft-to-published'
 

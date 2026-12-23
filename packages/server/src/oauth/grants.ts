@@ -1,5 +1,5 @@
 import type { GrantSummary, OAuthHelpers } from '@cloudflare/workers-oauth-provider'
-import { registeredClients, adminClientIds, rememberClients } from './admin.ts'
+import { adminClientIds, isAdminClient, isPending, rememberClients } from './admin.ts'
 
 type Grants = Pick<OAuthHelpers, 'listUserGrants' | 'revokeGrant'>
 
@@ -16,10 +16,8 @@ const CLEANUP_OPERATIONS = 200
 const CLEANUP_DRAINS = 3
 
 export function openSince(held: unknown, since: string | null): boolean {
-  if (since === null) return true
-  const at: unknown =
-    typeof held === 'object' && held !== null ? Reflect.get(held, 'signedInAt') : undefined
-  return typeof at === 'string' && at >= since
+  const at: unknown = Reflect.get(Object(held), 'signedInAt')
+  return since === null || (typeof at === 'string' && at >= since)
 }
 
 async function collect(
@@ -79,25 +77,18 @@ export function memberOf(db: D1Database, site: string, userId: string) {
     .first<{ role: string; since: string | null; adminSince: string | null }>()
 }
 
-export function sinceFor(admin: boolean, signIns: SignIns): string | null {
-  const { since, adminSince } = signIns
-  if (!admin || adminSince === null) return since
-  return since === null || adminSince > since ? adminSince : since
-}
-
-export function markedAdmin(grant: { readonly metadata?: unknown }): boolean {
-  const { metadata } = grant
+export async function closes(
+  held: unknown,
+  signIns: SignIns,
+  admin: () => boolean | Promise<boolean>,
+): Promise<boolean> {
   return (
-    typeof metadata === 'object' && metadata !== null && Reflect.get(metadata, 'admin') === true
+    !openSince(held, signIns.since) || (!openSince(held, signIns.adminSince) && (await admin()))
   )
 }
 
-export function adminGrant(
-  grant: { readonly clientId?: unknown; readonly metadata?: unknown },
-  admins: ReadonlySet<string>,
-): boolean {
-  const { clientId } = grant
-  return markedAdmin(grant) || (typeof clientId === 'string' && admins.has(clientId))
+export function markedAdmin(grant: { readonly metadata?: unknown }): boolean {
+  return Reflect.get(Object(grant.metadata), 'admin') === true
 }
 
 export async function closedGrant(
@@ -110,11 +101,14 @@ export async function closedGrant(
     `grant:${grant.userId}:${grant.grantId}`,
     'json',
   )
-  if (held === null) return false
-  const admin =
-    !openSince(held.metadata, signIns.adminSince) &&
-    (markedAdmin(held) || adminGrant(held, await registeredClients(db, kv, grant.userId)))
-  return !openSince(held.metadata, sinceFor(admin, signIns))
+  return (
+    held !== null &&
+    closes(
+      held.metadata,
+      signIns,
+      async () => markedAdmin(held) || isAdminClient(db, kv, grant.userId, held.clientId),
+    )
+  )
 }
 
 export async function dropClosed(helpers: Grants, userId: string, since: string): Promise<void> {
@@ -126,8 +120,7 @@ export async function dropClosed(helpers: Grants, userId: string, since: string)
 }
 
 export function siteOf(metadata: unknown): string | null {
-  if (typeof metadata !== 'object' || metadata === null) return null
-  const site: unknown = Reflect.get(metadata, 'site')
+  const site: unknown = Reflect.get(Object(metadata), 'site')
   return typeof site === 'string' ? site : null
 }
 
@@ -164,7 +157,9 @@ function cleaning(cleanup: Cleanup, admins: ReadonlySet<string>): (grant: Held) 
   if (closedBefore === null) {
     return ({ metadata }) => cleanup.everywhere === 1 || siteOf(metadata) === cleanup.site_id
   }
-  return (grant) => adminGrant(grant, admins) && !openSince(grant.metadata, closedBefore)
+  return (grant) =>
+    (markedAdmin(grant) || admins.has(String(grant.clientId))) &&
+    !openSince(grant.metadata, closedBefore)
 }
 
 export async function stepGrantCleanups(
@@ -304,7 +299,14 @@ async function step(
     if (spent) return
     held()
     const [origin, ...rest] = cleanup.origins.split(/\s+/)
-    await rememberClients(db, kv, origin ?? '', held)
+    await rememberClients(db, kv, origin ?? '', held).catch(async (error: unknown) => {
+      if (isPending(error))
+        await db
+          .prepare(`UPDATE admin_sign_outs SET created_at=?1 WHERE id=?2 AND ${leased(3)}`)
+          .bind(now, cleanup.id, lease)
+          .run()
+      throw error
+    })
     held()
     await db
       .prepare(`UPDATE admin_sign_outs SET origins=?1 WHERE id=?2 AND origins=?3 AND ${leased(4)}`)

@@ -26,6 +26,7 @@ import {
 } from './collections.ts'
 import { entryPath } from './event.ts'
 import type { OperationContext, OperationHandler } from './types.ts'
+import { Transient } from '../ports.ts'
 
 export const getEntry: OperationHandler<'get_entry'> = async (input, context) => {
   const collection = requireCollection(context.site, input.collection)
@@ -246,7 +247,7 @@ function anchorOf(document: EntryDocument, section: StoredSection): string | nul
 }
 
 function unsectioned(): never {
-  throw new HollwareError(
+  throw new Transient(
     'unavailable',
     'Hollware has not split this revision into its sections yet.',
     'Read the entry whole, without fields, sections or outline, or again in a few minutes.',

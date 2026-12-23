@@ -4,11 +4,13 @@ import { describe, expect, it, vi } from 'vitest'
 import * as z from 'zod'
 
 import type { D1Like } from '../../src/db/d1.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { siteDb } from '../../src/site/content.ts'
 import { seedToken } from '../auth/support.ts'
 import { adminPerson, call } from './admin-session.ts'
 import { boot, NOW, SITE_KEY, type Booted } from './support.ts'
+
+const handlers = allHandlers()
 
 vi.setConfig({ testTimeout: 120_000 })
 

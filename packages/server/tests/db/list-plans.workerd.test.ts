@@ -354,3 +354,47 @@ it('builds a list of destination paths once when promoting a version', async () 
   )
   expect(lines).toContainEqual(expect.stringMatching(/^LIST SUBQUERY /))
 })
+
+it('finds the page that answers each page of a deleted version by the index of its path, in a ChangeSet too', async () => {
+  const { db, prepared } = recordStatements(content)
+  await sqlStore(db).redirectPlan(site, {
+    changeset: 'pending',
+    promotions: [],
+    deletions: [{ from: 'docs', to: { collection: 'blog' } }],
+    kept: [],
+    dropped: [],
+  })
+  const statement = prepared.find((query) => query.includes('from entries as o')) ?? ''
+  const lines = await plan(
+    statement,
+    Array.from(statement.matchAll(/\?/g), () => site),
+  )
+  expect(lines.filter((line) => line.startsWith('SEARCH n '))).toEqual([
+    'SEARCH n USING INDEX entries_page_key (site_id=? AND page_key=? AND locale=? AND collection=?)',
+    'SEARCH n USING INDEX entries_slug_path (site_id=? AND collection=? AND locale=? AND slug_path=?)',
+  ])
+})
+
+it('finds the places of an id from the index of each, scanning only the id and its entry', async () => {
+  const { db, prepared } = recordStatements(content)
+  await sqlStore(db).placesOf(site, 'blog_en_5_x')
+  const statement = prepared[0] ?? ''
+  const lines = await plan(
+    statement,
+    Array.from(statement.matchAll(/\?/g), () => site),
+  )
+  const entry = 'SEARCH e USING INDEX entries_id_site (id=? AND site_id=?)'
+  const open = 'SEARCH c USING COVERING INDEX changesets_list (site_id=? AND status=?)'
+  const item =
+    'SEARCH i USING INDEX changeset_items_entry (site_id=? AND changeset_id=? AND entry_id=?)'
+  expect(lines.filter((line) => /^(SEARCH|SCAN) /.test(line))).toEqual([
+    'SCAN CONSTANT ROW',
+    'SEARCH revisions USING INDEX revisions_id_site (id=? AND site_id=?)',
+    'SCAN ids',
+    entry,
+    'SCAN ids',
+    entry,
+    open,
+    item,
+  ])
+})

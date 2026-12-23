@@ -80,6 +80,13 @@ describe('the canonical Markdown', () => {
     expect(written).toBe('````a ``` b ` c````\n')
   })
 
+  it('ends a file with frontmatter and no body at its closing fence', async () => {
+    for (const file of ['---\ntitle: T\n---\n', '---\ntitle: T\n---\n\n\n', '---\ntitle: T\n---']) {
+      expect(await canonicalMarkdown(file), file).toBe('---\ntitle: T\n---\n')
+      expect((await formatMarkdown(file, BLOG_OPTIONS)).markdown, file).toBe('---\ntitle: T\n---\n')
+    }
+  })
+
   it('leaves a file whose frontmatter does not parse as it is', async () => {
     const broken = '---\ntitle: [an unclosed list\n---\n\nBody\n'
     expect(await canonicalMarkdown(broken)).toBe(broken)

@@ -6,6 +6,7 @@ import { computed, ref, watch } from 'vue'
 import DataTable from '../components/DataTable.vue'
 import Page from '../components/Page.vue'
 import { formatDateTime, useMessages } from '../i18n/index.ts'
+import { appRows, publishesAlone, revocable, type AccountApp, type AppRow } from '../lib/account.ts'
 import { describe } from '../lib/api.ts'
 import { sortable } from '../lib/columns.ts'
 import { me } from '../lib/me.ts'
@@ -14,15 +15,6 @@ import { admin } from '../lib/queries.ts'
 import { api, auth } from '../lib/session.ts'
 
 type Passkey = { id: string; label: string; createdAt: string; lastUsedAt: string | null }
-type App = {
-  id: string
-  grantId: string
-  name: string
-  scopes: string[]
-  site: string | null
-  createdAt: string
-  admin: boolean
-}
 type Identity = {
   id: string
   provider: string
@@ -32,7 +24,7 @@ type Identity = {
 }
 interface Account {
   passkeys: Passkey[]
-  apps: Omit<App, 'id'>[]
+  apps: AccountApp[]
   identities: Identity[]
   passkeysEnabled: boolean
 }
@@ -56,7 +48,7 @@ const identityColumns = computed<DataColumn<Identity>[]>(() => [
   { accessorKey: 'email', header: sortable(m.value.account.columns.email) },
   { accessorKey: 'createdAt', header: sortable(m.value.account.columns.since) },
 ])
-const appColumns = computed<DataColumn<App>[]>(() => [
+const appColumns = computed<DataColumn<AppRow>[]>(() => [
   { accessorKey: 'name', header: sortable(m.value.account.columns.app) },
   { accessorKey: 'scopes', header: m.value.account.columns.scopes },
   { accessorKey: 'site', header: sortable(m.value.account.columns.site) },
@@ -64,14 +56,7 @@ const appColumns = computed<DataColumn<App>[]>(() => [
   { id: 'actions', header: '' },
 ])
 
-const apps = computed<App[]>(() => {
-  const all = data.value?.apps ?? []
-  const admin = all.find((app) => app.admin)
-  return [
-    ...(admin === undefined ? [] : [{ ...admin, id: 'admin' }]),
-    ...all.filter((app) => !app.admin).map((app) => ({ ...app, id: app.grantId })),
-  ]
-})
+const apps = computed(() => appRows(data.value?.apps ?? []))
 const lastPasskey = computed(
   () => !canRemoveLast(data.value?.passkeys.length ?? 0, data.value?.identities.length ?? 0),
 )
@@ -173,7 +158,7 @@ async function removePasskey() {
   }
 }
 
-const revoking = ref<App | null>(null)
+const revoking = ref<AppRow | null>(null)
 const revokeOpen = computed({
   get: () => revoking.value !== null,
   set: (value: boolean) => {
@@ -319,17 +304,24 @@ async function endAll() {
             <template #name-cell="{ row }">
               <span class="font-medium">{{ row.original.name }}</span>
               <UBadge
-                v-if="row.original.admin"
+                v-if="row.original.kind === 'admin'"
                 :label="m.account.thisAdmin"
                 color="neutral"
                 variant="subtle"
+                class="ms-2"
+              />
+              <UBadge
+                v-else-if="row.original.kind === 'unclassified'"
+                :label="m.account.unclassified"
+                color="neutral"
+                variant="outline"
                 class="ms-2"
               />
             </template>
             <template #scopes-cell="{ row }">
               <span class="font-mono text-xs">{{ row.original.scopes.join(' ') }}</span>
               <UBadge
-                v-if="!row.original.admin && row.original.scopes.includes('content:publish')"
+                v-if="publishesAlone(row.original)"
                 :label="m.tokens.publishesAlone"
                 color="warning"
                 variant="subtle"
@@ -345,18 +337,23 @@ async function endAll() {
             }}</template>
             <template #actions-cell="{ row }">
               <div class="text-right">
-                <span v-if="row.original.admin" class="text-xs text-muted">{{
+                <span v-if="row.original.kind === 'admin'" class="text-xs text-muted">{{
                   m.account.thisAdminNote
                 }}</span>
-                <UButton
-                  v-else
-                  :label="m.tokens.revoke"
-                  :aria-label="m.account.revoke(row.original.name)"
-                  color="error"
-                  variant="ghost"
-                  size="sm"
-                  @click="revoking = row.original"
-                />
+                <template v-else>
+                  <span v-if="!revocable(row.original)" class="me-2 text-xs text-muted">{{
+                    m.account.unclassifiedNote
+                  }}</span>
+                  <UButton
+                    :label="m.tokens.revoke"
+                    :aria-label="m.account.revoke(row.original.name)"
+                    :disabled="!revocable(row.original)"
+                    color="error"
+                    variant="ghost"
+                    size="sm"
+                    @click="revoking = row.original"
+                  />
+                </template>
               </div>
             </template>
           </DataTable>

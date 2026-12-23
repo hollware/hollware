@@ -1,6 +1,15 @@
-import { parseSync, Visitor } from 'vite-plus'
+import { createBuilder, loadConfigFromFile, parseSync, Visitor } from 'vite-plus'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -29,6 +38,7 @@ export interface Budgets {
   readonly startup: StartupCeiling
   readonly lazyPackages: { readonly packages: readonly string[]; readonly reason: string }
   readonly lazySources: { readonly files: readonly string[]; readonly reason: string }
+  readonly lazyChunks: { readonly min: number; readonly max: number; readonly reason: string }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -93,6 +103,22 @@ export function parseBudgets(text: string): Budgets {
       'budgets.json: "startup" must be { "ms": <a positive number>, "reason": "<why>" }',
     )
   }
+  const chunks = json.lazyChunks
+  if (
+    !isRecord(chunks) ||
+    !Number.isInteger(chunks.min) ||
+    !Number.isInteger(chunks.max) ||
+    typeof chunks.min !== 'number' ||
+    typeof chunks.max !== 'number' ||
+    chunks.min < 0 ||
+    chunks.max < chunks.min ||
+    typeof chunks.reason !== 'string' ||
+    chunks.reason.trim() === ''
+  ) {
+    throw new Error(
+      'budgets.json: "lazyChunks" must be { "min": <an integer from 0>, "max": <an integer from min>, "reason": "<why>" }',
+    )
+  }
   const main = readCeiling(json.main, 'main')
   const total = readCeiling(json.total, 'total')
   return {
@@ -103,6 +129,7 @@ export function parseBudgets(text: string): Budgets {
     startup: { ms: startup.ms, reason: startup.reason },
     lazyPackages: { packages: lazy.packages, reason: lazy.reason },
     lazySources: { files: sources.files, reason: sources.reason },
+    lazyChunks: { min: chunks.min, max: chunks.max, reason: chunks.reason },
   }
 }
 
@@ -120,6 +147,7 @@ export interface ModuleSize {
 export interface Measurement {
   readonly main: string
   readonly modules: readonly ModuleSize[]
+  readonly cycles: readonly (readonly string[])[]
   readonly startupGzipBytes: number
   readonly totalGzipBytes: number
 }
@@ -290,6 +318,7 @@ export function measureBuild(directory: string, requireReaders = false): Measure
     selected.reduce((total, module) => total + module.gzipBytes, 0)
   return {
     main,
+    cycles: chunkCycles(modules),
     modules: modules.map((m) => ({
       ...m,
       read: published.has(m.file) ? 'published' : previews.has(m.file) ? 'preview' : undefined,
@@ -332,6 +361,10 @@ export interface Violation {
     | 'warm-write-ceiling'
     | 'startup-ceiling'
     | 'chunk-cycle'
+    | 'lazy-chunk-count'
+    | 'rebuild-lookups'
+    | 'rebuild-cycle'
+    | 'rebuild-chunks'
   readonly message: string
 }
 
@@ -440,10 +473,18 @@ export function checkBudgets(measurement: Measurement, budgets: Budgets): Violat
         message: `An RPC read loads ${heavy} through ${m.file}.`,
       })
   }
-  for (const cycle of chunkCycles(measurement.modules)) {
+  for (const cycle of measurement.cycles) {
     violations.push({
       rule: 'chunk-cycle',
-      message: `The chunks ${cycle.join(', ')} import each other, so one of them runs before a chunk it reads from has set its exports, and the Worker answers 500 or throws. Build the Worker with hollware() of hollware/vite, which merges lazy chunks only where no two import each other, and break any import cycle of the sources.`,
+      message: `The chunks ${cycle.join(', ')} import each other: whichever an isolate loads first is evaluated before the others have set what it reads, and the Worker answers 500 or a handler is undefined. Group the lazy chunks with hollwareChunks() of hollware/vite, which merges none into a cycle.`,
+    })
+  }
+  const lazyCount = measurement.modules.filter((module) => !module.startup).length
+  const { min, max } = budgets.lazyChunks
+  if (lazyCount < min || lazyCount > max) {
+    violations.push({
+      rule: 'lazy-chunk-count',
+      message: `The Worker has ${lazyCount} lazy chunks, outside the ${min} to ${max} of lazyChunks in budgets.json. ${budgets.lazyChunks.reason}`,
     })
   }
   const withMaps = measurement.modules.some((module) => module.packages.length > 0)
@@ -688,6 +729,262 @@ async function measureWrites(root: string, config: string): Promise<WriteCost> {
   }
 }
 
+export interface Rebuild {
+  readonly label: string
+  readonly asked: readonly (readonly string[])[]
+  readonly modules: number
+  readonly measurement: Measurement
+}
+
+const lazyCount = (measurement: Measurement): number =>
+  measurement.modules.filter((module) => !module.startup).length
+
+export function checkRebuild(builds: readonly Rebuild[]): Violation[] {
+  const violations: Violation[] = []
+  for (const build of builds) {
+    const asked = build.asked.flat()
+    const times = new Map<string, number>()
+    for (const id of asked) times.set(id, (times.get(id) ?? 0) + 1)
+    const most = Math.max(0, ...times.values())
+    if (asked.length === 0 || most > 1 || asked.length > build.modules) {
+      violations.push({
+        rule: 'rebuild-lookups',
+        message: `The ${build.label} of the playground through one vite.config asked rolldown ${asked.length} times about ${times.size} of its ${build.modules} modules, about one module ${most} times, through ${build.asked.length} context objects, through hollwareChunks() of hollware/vite, which looks up each module of a build once, when it plans the graph of the first module named, and answers the rest of the build from that plan: more makes a build quadratic in its modules, and none means the build never named a lazy module.`,
+      })
+    }
+    for (const cycle of build.measurement.cycles) {
+      violations.push({
+        rule: 'rebuild-cycle',
+        message: `The ${build.label} of the playground through one vite.config has the chunks ${cycle.join(', ')}, which import each other: hollwareChunks() of hollware/vite planned it with the graph of an earlier build.`,
+      })
+    }
+  }
+  const counts = builds.map((build) => lazyCount(build.measurement))
+  if (new Set(counts).size > 1) {
+    violations.push({
+      rule: 'rebuild-chunks',
+      message: `Builds of the playground through one vite.config made ${counts.join(', ')} lazy chunks of one graph: hollwareChunks() of hollware/vite carried a plan from one build into the next.`,
+    })
+  }
+  return violations
+}
+
+function isNamedGroup(value: unknown): value is Record<string, unknown> & { name: Function } {
+  return isRecord(value) && typeof value.name === 'function'
+}
+
+interface Watcher {
+  close(): Promise<void>
+}
+
+function isWatcher(value: unknown): value is Watcher {
+  return isRecord(value) && typeof value.close === 'function'
+}
+
+interface Lookups {
+  readonly contexts: Map<object, string[]>
+  modules: number
+}
+
+interface Waiter {
+  readonly done: (lookups: Lookups) => void
+  readonly fail: (error: unknown) => void
+}
+
+interface ModuleIds {
+  getModuleIds(): Iterable<string>
+}
+
+const WATCH_TIMEOUT_MS = 300_000
+const TRIGGER_INTERVAL_MS = 1_000
+
+export async function whenWritten<T>(
+  writing: Promise<T>,
+  start: () => Promise<unknown>,
+  failed: (error: unknown) => void,
+): Promise<T> {
+  const starting = start()
+  starting.catch(failed)
+  const [written] = await Promise.all([writing, starting])
+  return written
+}
+
+function workerOf<T extends { readonly config: { readonly consumer: string } }>(
+  environments: Readonly<Record<string, T>>,
+): T {
+  const worker = Object.values(environments).find(
+    (environment) => environment.config.consumer === 'server',
+  )
+  if (worker === undefined) throw new Error('the playground builds no Worker environment')
+  return worker
+}
+
+function lazyGroupOf(output: unknown): Record<string, unknown> & { name: Function } {
+  const splitting = isRecord(output) ? output.codeSplitting : undefined
+  const groups = isRecord(splitting) && Array.isArray(splitting.groups) ? splitting.groups : []
+  const lazy: unknown = groups.find(isNamedGroup)
+  if (!isNamedGroup(lazy))
+    throw new Error('the Worker of the playground names no codeSplitting group with a function')
+  return lazy
+}
+
+async function rebuildPlayground(root: string, outDir: string): Promise<Rebuild[]> {
+  const playground = join(root, 'apps/playground')
+  const loaded = await loadConfigFromFile(
+    { command: 'build', mode: 'production' },
+    join(playground, 'vite.config.ts'),
+    playground,
+    'silent',
+  )
+  if (loaded === null) throw new Error(`${playground}/vite.config.ts did not load`)
+  const wrappedGroups = new WeakSet<object>()
+  const wrapped = new WeakSet<object>()
+  let current: Lookups = { contexts: new Map(), modules: 0 }
+  const lookupsOf = (graph: object): string[] => {
+    const known = current.contexts.get(graph)
+    if (known !== undefined) return known
+    const fresh: string[] = []
+    current.contexts.set(graph, fresh)
+    return fresh
+  }
+  const instrument = (lazy: Record<string, unknown> & { name: Function }) => {
+    if (wrappedGroups.has(lazy)) return
+    wrappedGroups.add(lazy)
+    const name = lazy.name
+    lazy.name = (id: unknown, graph: unknown): unknown => {
+      if (isRecord(graph)) {
+        lookupsOf(graph)
+        if (!wrapped.has(graph)) {
+          wrapped.add(graph)
+          const lookup: unknown = graph.getModuleInfo
+          graph.getModuleInfo = (module: string): unknown => {
+            lookupsOf(graph).push(module)
+            return typeof lookup === 'function' ? Reflect.apply(lookup, graph, [module]) : null
+          }
+        }
+      }
+      return Reflect.apply(name, lazy, [id, graph])
+    }
+  }
+  mkdirSync(outDir, { recursive: true })
+  const trigger = join(realpathSync(outDir), 'trigger.txt')
+  writeFileSync(trigger, '0')
+  let waiter: Waiter | undefined
+  let starts = 0
+  let watching = false
+  const boundaries = {
+    name: 'check-budgets-builds',
+    applyToEnvironment: (environment: { config: { consumer: string } }) =>
+      environment.config.consumer === 'server',
+    buildStart(this: { addWatchFile: (path: string) => void }) {
+      if (watching) this.addWatchFile(trigger)
+      starts += 1
+      current = { contexts: new Map(), modules: 0 }
+    },
+    buildEnd(this: ModuleIds, error?: Error) {
+      current.modules = [...this.getModuleIds()].length
+      if (error !== undefined) waiter?.fail(error)
+    },
+    renderError(error: Error) {
+      waiter?.fail(error)
+    },
+    writeBundle() {
+      waiter?.done(current)
+    },
+  }
+  const configOf = (directory: string, watch: boolean) => ({
+    ...loaded.config,
+    root: playground,
+    configFile: false as const,
+    logLevel: 'silent' as const,
+    plugins: [...(loaded.config.plugins ?? []), boundaries],
+    build: {
+      ...loaded.config.build,
+      outDir: directory,
+      manifest: true,
+      sourcemap: 'hidden' as const,
+      ...(watch ? { watch: {} } : {}),
+    },
+  })
+  const measured = (label: string, lookups: Lookups): Rebuild => ({
+    label,
+    asked: [...lookups.contexts.values()],
+    modules: lookups.modules,
+    measurement: measureBuild(bundleOf(playground)),
+  })
+  const builds: Rebuild[] = []
+  const app = join(outDir, 'app')
+  const once = await createBuilder(configOf(app, false), null)
+  instrument(lazyGroupOf(workerOf(once.environments).config.build.rolldownOptions?.output))
+  await once.buildApp()
+  builds.push(measured('build', current))
+  const watched = join(outDir, 'watch')
+  watching = true
+  const builder = await createBuilder(configOf(watched, true), null)
+  const worker = workerOf(builder.environments)
+  instrument(lazyGroupOf(worker.config.build.rolldownOptions?.output))
+  const written = async (label: string, what: string, start: () => Promise<unknown>) => {
+    const writing = new Promise<Rebuild>((done, fail) => {
+      const timer = setTimeout(() => {
+        waiter = undefined
+        fail(
+          new Error(
+            `the watched build of the playground did not write ${what} in ${WATCH_TIMEOUT_MS} ms`,
+          ),
+        )
+      }, WATCH_TIMEOUT_MS)
+      waiter = {
+        done: (lookups) => {
+          clearTimeout(timer)
+          waiter = undefined
+          try {
+            done(measured(label, lookups))
+          } catch (error) {
+            fail(error instanceof Error ? error : new Error(String(error)))
+          }
+        },
+        fail: (error) => {
+          clearTimeout(timer)
+          waiter = undefined
+          fail(error instanceof Error ? error : new Error(String(error)))
+        },
+      }
+    })
+    return await whenWritten(writing, start, (error) => waiter?.fail(error))
+  }
+  let watcher: Watcher | undefined
+  try {
+    const first = await written('watched build', 'its first build', async () => {
+      const started: unknown = await builder.build(worker)
+      if (!isWatcher(started)) throw new Error('vite build with build.watch returned no watcher')
+      watcher = started
+    })
+    builds.push(first)
+    const rebuilt = await written('rebuild', `a rebuild after ${trigger} changed`, async () => {
+      const before = starts
+      for (let change = 1; starts === before && waiter !== undefined; change += 1) {
+        writeFileSync(trigger, String(change))
+        await new Promise((done) => setTimeout(done, TRIGGER_INTERVAL_MS))
+      }
+    })
+    builds.push(rebuilt)
+  } finally {
+    await watcher?.close()
+  }
+  return builds
+}
+
+async function withoutMetrics<T>(run: () => Promise<T>): Promise<T> {
+  const before = process.env.WRANGLER_SEND_METRICS
+  process.env.WRANGLER_SEND_METRICS = 'false'
+  try {
+    return await run()
+  } finally {
+    if (before === undefined) delete process.env.WRANGLER_SEND_METRICS
+    else process.env.WRANGLER_SEND_METRICS = before
+  }
+}
+
 function buildPlayground(root: string, env: NodeJS.ProcessEnv): string {
   const playground = join(root, 'apps/playground')
   const result = spawnSync(
@@ -732,8 +1029,32 @@ function report(measurement: Measurement, budgets: Budgets): string {
   ].join('\n')
 }
 
+export const USAGE = [
+  'Usage: node scripts/check-budgets.ts [--sizes-only]',
+  '',
+  "Builds the playground's Worker and the admin and checks them against budgets.json, then builds the playground three times through one vite.config, the third a rebuild of vite build --watch.",
+  '',
+  '  --sizes-only  check the sizes and the chunks of one build: no startup time, no write cost and no rebuilds',
+  '  --help        print this',
+].join('\n')
+
+export function parseArguments(argv: readonly string[]): { sizesOnly: boolean } | 'help' | null {
+  if (argv.includes('--help')) return 'help'
+  if (argv.some((argument) => argument !== '--sizes-only')) return null
+  return { sizesOnly: argv.includes('--sizes-only') }
+}
+
 export async function main(root: string, argv: readonly string[]): Promise<number> {
-  const sizesOnly = argv.includes('--sizes-only')
+  const parsed = parseArguments(argv)
+  if (parsed === 'help') {
+    console.log(USAGE)
+    return 0
+  }
+  if (parsed === null) {
+    console.error(USAGE)
+    return 2
+  }
+  const { sizesOnly } = parsed
   const budgets = parseBudgets(readFileSync(join(root, 'budgets.json'), 'utf8'))
   const env = { ...process.env, WRANGLER_SEND_METRICS: 'false' }
   const outDir = mkdtempSync(join(tmpdir(), 'check-budgets-'))
@@ -743,8 +1064,11 @@ export async function main(root: string, argv: readonly string[]): Promise<numbe
     const config = writeHarnessConfig(playground)
     const startup = sizesOnly ? null : measureStartup(root, config, outDir, env)
     const admin = measureAdmin(buildAdmin(root, join(outDir, 'admin'), env))
+    const rebuilt = sizesOnly
+      ? []
+      : await withoutMetrics(() => rebuildPlayground(root, join(outDir, 'rebuilds')))
     const ofWorker = checkRun(measurement, startup, budgets)
-    const violations = [...ofWorker, ...checkAdmin(admin, budgets)]
+    const violations = [...ofWorker, ...checkRebuild(rebuilt), ...checkAdmin(admin, budgets)]
     console.log(report(measurement, budgets))
     console.log(
       `  admin: ${kib(admin.entryGzipBytes)} before its first screen (ceiling ${budgets.adminEntry.gzipKiB} KiB), ${kib(admin.totalGzipBytes)} in all (ceiling ${budgets.admin.gzipKiB} KiB)`,
@@ -753,6 +1077,11 @@ export async function main(root: string, argv: readonly string[]): Promise<numbe
       const lazy = measurement.modules.filter((module) => !module.startup).length
       console.log(
         `  ${budgets.lazyPackages.packages.join(' and ')} and ${budgets.lazySources.files.length} sources of Hollware sit in ${lazy} lazy chunks, none in the startup modules`,
+      )
+    }
+    for (const build of rebuilt) {
+      console.log(
+        `  ${build.label} through one vite.config: ${new Set(build.asked.flat()).size} of ${build.modules} modules looked up ${build.asked.flat().length} times through ${build.asked.length} context objects, ${lazyCount(build.measurement)} lazy chunks`,
       )
     }
     if (startup !== null) {

@@ -1,5 +1,25 @@
 # create-hollware
 
+## 2.5.1
+
+Upgrading from 2.4.1, the last published release: 2.5.1 also ships everything in the 2.5.0 section of this package's CHANGELOG.md, which was never published on its own (signing out everywhere from the admin, bounded tokens, and the `hollware/vite` plugin).
+
+No changes in this release.
+
+## 2.5.0
+
+Not published to npm; its changes ship in 2.5.1.
+
+No changes in this release.
+
+## 2.4.1
+
+### Patch Changes
+
+- [#302](https://github.com/hollware/hollware/pull/302) [`64e3092`](https://github.com/hollware/hollware/commit/64e3092146d42b15615d6befe8241b6ff2963d4e) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Keep RPC reads separate from write handlers and merge small lazy chunks to reduce the Worker upload. Existing projects can copy the starter's `build` configuration into Vite.
+
+  Group preview code separately and keep menu and block queries with public reads.
+
 ## 2.4.0
 
 ### Patch Changes

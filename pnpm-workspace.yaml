@@ -98,6 +98,7 @@ overrides:
   '@mapbox/node-pre-gyp>tar': 8.1.8
   archiver>readdir-glob: 4.0.0
   css-what@<8.1.0: 8.1.0
+  domutils@<4.1.0: 4.1.2
   fontless>devframe: '-'
   fontless>esbuild: 0.28.2
   semver@>=6.0.0 <6.3.2: 6.3.2

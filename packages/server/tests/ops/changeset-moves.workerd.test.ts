@@ -1,6 +1,8 @@
 import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
+import { changesetPlan } from '../../src/ops/changeset-plan.ts'
+import { generationOf } from '../../src/ops/generation.ts'
 import type { ContentStore } from '../../src/ports.ts'
 import { newHelp } from './help.ts'
 import { agent, blogFrontmatter, warmUpComark } from './support.ts'
@@ -94,6 +96,37 @@ describe('move_entry in a ChangeSet', () => {
     expect(
       (await world.writer.listRedirects({ changeset, collection: 'notes' })).redirects,
     ).toEqual([])
+  })
+
+  it('plans no move of a collection the site no longer has, and the redirect of one it has', async () => {
+    const world = await newHelp('changeset-move-gone')
+    const pagos = await world.page('pagos')
+    await world.publishAll('pagos')
+    const changeset = await opened(world)
+    const published = await outside(world, 'pagos')
+    await world.writer.moveEntry({
+      id: pagos.id,
+      version: published.entry?.version ?? 0,
+      slug: 'cobros',
+      changeset,
+    })
+    const context = world.context()
+    const generation = await generationOf(context, changeset)
+    if (generation === null) throw new Error('no generation')
+    const without = {
+      ...context,
+      site: {
+        ...context.site,
+        collections: new Map([...context.site.collections].filter(([name]) => name !== 'help')),
+      },
+    }
+    const planned = async (at: typeof context) => [
+      ...((
+        await changesetPlan(at, changeset, generation, '2026-12-21T00:00:00.000Z')
+      )?.redirects.keys() ?? []),
+    ]
+
+    expect([await planned(context), await planned(without)]).toEqual([['help/es/pagos'], []])
   })
 
   it('plans no redirect for an entry never published, or one moved back to where the site has it', async () => {

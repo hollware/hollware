@@ -3,9 +3,9 @@
 - Only the entry point in `src/index.ts` touches process. Inject streams, clock, randomness,
   working directory, temporary files and Wrangler through `Io`. Trust Node and system CAs for TLS-inspecting proxies.
   Load commands lazily so help and version avoid the MCP client.
-- `src/vite.ts` is `hollware/vite`, the plugin a project's `vite.config.ts` builds its Worker with. It
-  resolves the shims from the Vite root, as Vite does, and owns the Worker's chunks: `lazyChunks`
-  merges two lazy chunks only when neither reaches the other through a third (`tests/vite.test.ts`).
+- `src/vite.ts` is `hollware/vite`: `hollware()`, the plugin a project's `vite.config.ts` builds its
+  Worker with, resolves the shims from the Vite root, as Vite does, sets the startup chunk and adds
+  `hollwareChunks()`, which merges two lazy chunks only when neither reaches the other through a third.
 - Never load hollware.config.ts. Use the nearest project Wrangler binary, with inherited
   credentials, never a global Wrangler or npx. Otherwise call Hollware over MCP.
   See `tests/wrangler.test.ts`, `tests/token.test.ts`, `tests/init.test.ts`,
@@ -13,6 +13,14 @@
 - Bad arguments raise UsageError. Other actionable failures raise CliError. Print one message
   with the command on stderr and return 1. Let bugs escape except in import and export,
   which use withoutToken while holding credentials.
+
+- `hollwareChunks()` groups by default only the Cloudflare plugin's
+  Worker, found by its entry in `rolldownOptions` or `rollupOptions` once every plugin configured it
+  (refuse none or several, `environments` names them) afresh at each `config`, its output read and
+  written only in `rolldownOptions`, where Vite reads it (ignore `rollupOptions` beside it; refuse
+  any option only there unless it is the same object, as Vite 8 makes it), one plan per environment, reset at each `buildStart`, never keyed by
+  rolldown's context objects, and module keys from the root Vite resolved, never a realpath of it.
+  See `tests/vite.test.ts`.
 
 ## Database and deployment
 
@@ -28,7 +36,13 @@
   temporary directory with cleanup in finally. Print tokens once, store only SHA-256
   and never select the hash in listings. Init grants every scope. Token creation defaults
   to content read and write. Personal tokens default to 90 days, maximum 365 or explicit
-  no expiry. Read tokens without a duration never expire.
+  no expiry. Read tokens without a duration never expire. Bounds (`--collections`, `--paths`,
+  `--changeset`) refuse `--read` and any scope beyond reading and writing entries and ChangeSets.
+  With `--member`, refuse bounds whose scopes the agent's role allows none of. `token list` shows
+  a token in the Worker's order: revoked, expired, then `refused (bounds|role|member)` by
+  `boundedGrant` of core, with the scopes it stores that the Worker grants, without those they imply.
+  A bounded token stores its scopes in `bounds` and `[]` in `scopes`: a Worker of 2.4 answers it the protocol of MCP with no tool and a 403 to every tool call and protected route of `/v1` (the index and OpenAPI routes are public); its oauth provider advertises `requiredScopes` and enforces none (`tests/token.test.ts`, gates from the tags or probed: `tests/conventions/pinned-release.test.ts`).
+  D1 holds no ChangeSet, so `--changeset` warns that Hollware checks it on first use.
 - Fail on unfamiliar migration list output. Before pending remote upgrades require an export in .wrangler/hollware-backups or a Time Travel bookmark if full-text tables prevent export. Skip backup for a fresh database (0000_init.sql pending). Exports lock D1. See `tests/migrate.test.ts`.
 - Additive migrations run before upgrades while the previous Worker still serves.
   On first deploy migrate afterwards. Rebuild Vite projects with their

@@ -60,11 +60,13 @@ import {
 } from '@hollware/core'
 import * as z from 'zod'
 import type { Principal } from '../../src/auth/types.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
 import type { Clock, ContentStore, Members, RunDeclaration, View } from '../../src/ports.ts'
 import { seedOwner, siteKey } from '../db/support.ts'
+
+const handlers = allHandlers()
 
 export const NO_ENTRY = 'ent_01JAB3XQ8ZK4M6N2P5R7S9T0VW'
 
@@ -529,6 +531,7 @@ export const UNTOUCHED: ContentStore = {
   decideChangesetReview: () => touched('decideChangesetReview'),
   findEntryIn: () => touched('findEntryIn'),
   findEntryByIdIn: () => touched('findEntryByIdIn'),
+  placesOf: () => touched('placesOf'),
   changesetItems: () => touched('changesetItems'),
   changesetDefinition: () => touched('changesetDefinition'),
   definitionCeiling: () => touched('definitionCeiling'),

@@ -1,9 +1,11 @@
+import { json } from '../http/json.ts'
 import type { Scope } from '@hollware/core'
 import type { TokenRejection } from './token-check.ts'
 
 export type AuthErrorCode =
   | 'unauthorized'
   | 'insufficient_scope'
+  | 'insufficient_role'
   | 'forbidden_host'
   | 'forbidden_origin'
   | 'misconfigured'
@@ -21,12 +23,18 @@ export function authErrorResponse(
   body: AuthErrorBody,
   challenge?: string,
 ): Response {
-  const headers = new Headers({ 'cache-control': 'no-store' })
-  if (challenge !== undefined) headers.set('www-authenticate', challenge)
-  return Response.json(body, { status, headers })
+  return json(body, status, challenge === undefined ? {} : { 'www-authenticate': challenge })
+}
+
+export const ROLE_REFUSAL = {
+  message: "The member's role allows none of this token's scopes.",
+  fix: 'Give the member a role that allows them, or revoke the token.',
 }
 
 export function unauthorized(reason?: TokenRejection): Response {
+  if (reason === 'role') {
+    return authErrorResponse(403, { code: 'insufficient_role', ...ROLE_REFUSAL })
+  }
   if (reason === undefined) {
     return authErrorResponse(
       401,

@@ -132,6 +132,7 @@ export const STORE: ContentStore = {
   decideChangesetReview: unused,
   findEntryIn: unused,
   findEntryByIdIn: unused,
+  placesOf: unused,
   changesetItems: unused,
   changesetDefinition: unused,
   recordEvidence: unused,

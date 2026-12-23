@@ -14,7 +14,16 @@ import { runAll, countOutcomes } from '../lib/bulk.ts'
 import { useBulkReport } from '../lib/bulk-report.ts'
 import { admin } from '../lib/queries.ts'
 import { api } from '../lib/session.ts'
-import { chooseScope, grantedBy, scopeGroups, scopesFor, tokenRequest } from '../lib/tokens.ts'
+import {
+  chooseScope,
+  grantedBy,
+  refusalOf,
+  scopeGroups,
+  scopesFor,
+  tokenRequest,
+  tokenState,
+  type TokenRefusal,
+} from '../lib/tokens.ts'
 import type { AgentMember } from '../lib/agents.ts'
 import { PERSONAL_TOKEN_TTL_DAYS } from '@hollware/core'
 
@@ -27,6 +36,8 @@ type Token = {
   userKind: 'person' | 'agent' | null
   expiresAt: string | null
   revokedAt: string | null
+  refused: boolean
+  refusal: TokenRefusal | null
   lastUsedAt: string | null
   createdAt: string
 }
@@ -120,6 +131,7 @@ const revokeOpen = computed({
   },
 })
 const live = (token: Token) => token.revokedAt === null
+const stateOf = (token: Token) => tokenState(token, new Date())
 
 async function revokeMany() {
   const chosenTokens = revoking.value
@@ -249,6 +261,9 @@ const day = (value: string | null) => (value === null ? '—' : formatDate(value
           </template>
           <template #label-cell="{ row }">
             <span class="font-medium">{{ row.original.label }}</span>
+            <p v-if="stateOf(row.original) === 'refused'" class="text-xs text-warning" role="note">
+              {{ m.tokens.refusedNote[refusalOf(row.original)] }}
+            </p>
           </template>
           <template #user-cell="{ row }">
             <span>{{ row.original.user ?? '—' }}</span>
@@ -277,13 +292,27 @@ const day = (value: string | null) => (value === null ? '—' : formatDate(value
           <template #actions-cell="{ row }">
             <div class="text-right">
               <UBadge
-                v-if="row.original.revokedAt !== null"
+                v-if="stateOf(row.original) === 'revoked'"
                 :label="m.tokens.revoked"
                 color="neutral"
                 variant="subtle"
               />
+              <UBadge
+                v-if="stateOf(row.original) === 'expired'"
+                :label="m.tokens.expired"
+                color="neutral"
+                variant="subtle"
+                class="mr-2"
+              />
+              <UBadge
+                v-if="stateOf(row.original) === 'refused'"
+                :label="m.tokens.refused"
+                color="warning"
+                variant="subtle"
+                class="mr-2"
+              />
               <UButton
-                v-else
+                v-if="stateOf(row.original) !== 'revoked'"
                 :label="m.tokens.revoke"
                 color="error"
                 variant="ghost"

@@ -2,10 +2,45 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createTestHarness, type TestHarness } from 'wrangler'
+import { createTestHarness as createUnheldHarness, type TestHarness } from 'wrangler'
 
 const REGISTRY_OF_THIS_TEST_PROCESS = mkdtempSync(join(tmpdir(), 'hollware-registry-'))
 process.env['WRANGLER_REGISTRY_PATH'] = REGISTRY_OF_THIS_TEST_PROCESS
+
+const unread = new FinalizationRegistry<ReadableStream>((body) => {
+  if (!body.locked) body.cancel().catch(() => undefined)
+})
+
+function held<Answer extends { readonly body: ReadableStream | null; clone(): Answer }>(
+  answer: Answer,
+): Answer {
+  if (answer.body === null) return answer
+  answer
+    .clone()
+    .body?.cancel()
+    .catch(() => undefined)
+  unread.register(answer, answer.body)
+  return answer
+}
+
+function heldFetches<Target extends Pick<TestHarness, 'fetch'>>(target: Target): Target {
+  return new Proxy(target, {
+    get: (on, key) =>
+      key === 'fetch'
+        ? async (...args: unknown[]) => held(await Reflect.apply(on.fetch, on, args))
+        : Reflect.get(on, key),
+  })
+}
+
+function createTestHarness(options: Parameters<typeof createUnheldHarness>[0]): TestHarness {
+  const server = createUnheldHarness(options)
+  return new Proxy(heldFetches(server), {
+    get: (on, key) =>
+      key === 'getWorker'
+        ? (name?: string) => heldFetches(server.getWorker(name))
+        : Reflect.get(on, key),
+  })
+}
 
 export const HOLLWARE_URL = 'http://localhost'
 

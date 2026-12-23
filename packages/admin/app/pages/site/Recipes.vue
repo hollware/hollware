@@ -11,6 +11,7 @@ import { NEW_CHANGESET } from '../../lib/menus.ts'
 import { useKept } from '../../lib/kept.ts'
 import {
   deleteRecipe,
+  layoutRead,
   readLayouts,
   readRecipe,
   recipeNodes,
@@ -20,6 +21,7 @@ import {
   validRecipeName,
   type CollectionLayout,
   type LayoutChoice,
+  type LayoutRead,
   type StoredRecipe,
 } from '../../lib/recipes.ts'
 import { api } from '../../lib/session.ts'
@@ -82,16 +84,23 @@ const alert = alertFor(draft, () => {
   void recipeQuery.refetch()
   if (layoutsQuery.error.value !== null) void layoutsQuery.refetch()
 })
+function layoutReadOf(collection: string): LayoutRead<CollectionLayout> {
+  return layoutRead<CollectionLayout>(
+    collection,
+    site.value === null ? null : (site.value.layouts ?? {}),
+    chosen.value === NEW_CHANGESET
+      ? null
+      : {
+          querying: layoutsQuery.asyncStatus.value === 'loading',
+          failed: layoutsQuery.error.value !== null,
+          held: layoutsQuery.data.value,
+        },
+  )
+}
+
 function layoutOf(collection: string): CollectionLayout | null | undefined {
-  if (site.value === null) return undefined
-  const live =
-    Object.entries(site.value.layouts ?? {}).find(([name]) => name === collection)?.[1] ?? null
-  if (chosen.value === NEW_CHANGESET) return live
-  const held =
-    layoutsQuery.asyncStatus.value !== 'loading' && layoutsQuery.error.value === null
-      ? layoutsQuery.data.value
-      : undefined
-  return held === undefined ? undefined : Object.hasOwn(held, collection) ? held[collection] : live
+  const read = layoutReadOf(collection)
+  return read.state === 'held' ? read.layout : undefined
 }
 
 function write<Read>(
@@ -158,7 +167,9 @@ function writeLayout(
   layout: Draft<CollectionLayout | null>,
   choice: LayoutChoice,
 ) {
-  if (layoutOf(collection) === undefined) return
+  const read = layoutReadOf(collection)
+  if (read.state === 'unread') void layoutsQuery.refetch()
+  if (read.state !== 'held') return
   return write(
     layout,
     () => arrived(siteQuery, ...(chosen.value === NEW_CHANGESET ? [] : [layoutsQuery])),
@@ -242,6 +253,7 @@ function writeLayout(
           :key="collection"
           :collection="collection"
           :layout="layoutOf(collection)"
+          :state="layoutReadOf(collection).state"
           :at="chosen"
           :recipes="names"
           :busy="busy || layoutsQuery.asyncStatus.value === 'loading'"

@@ -78,8 +78,8 @@ export function describedSchemaOf(schema: JsonObject): DescribedSchema {
       version: 1,
       vendor: 'hollware-json-schema',
       validate: async (value) => {
-        const loaded = await import('@cfworker/json-schema')
-        validator ??= new loaded.Validator(schema, '2020-12', false)
+        const { Validator } = await import('@cfworker/json-schema')
+        validator ??= new Validator(schema, '2020-12', false)
         const result = validator.validate(value)
         return result.valid ? { value } : { issues: issuesOf(schema, result.errors) }
       },

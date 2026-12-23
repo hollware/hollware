@@ -1,5 +1,10 @@
 import { isDeepStrictEqual } from 'node:util'
-import { defaultConfigSource, defaultConfigValue } from '../support/ast.ts'
+import {
+  defaultConfigCalls,
+  defaultConfigSource,
+  defaultConfigValue,
+  importBindings,
+} from '../support/ast.ts'
 import { parseJsonc } from '../support/jsonc.ts'
 import { arrayAt, isRecord, recordAt } from '../support/values.ts'
 import type { TextFile, Violation } from './types.ts'
@@ -14,7 +19,8 @@ const READ_GROUP = {
 const PREVIEW_GROUP = { name: 'preview', test: '/candidate' }
 const MERGE_BYTES = 98_304
 const CHUNK_NAMES = '[hash].js'
-const PLUGIN_IMPORT = /^import \{ hollware \} from 'hollware\/vite'$/m
+const PLUGIN = 'hollware'
+const PROJECT_ROOT = 'import.meta.dirname'
 
 const SHIMS = {
   '@modelcontextprotocol/server/_shims': '@hollware/server/mcp-shims',
@@ -34,7 +40,13 @@ export interface WorkerPlugin {
 const compact = (source: string | undefined): string | undefined => source?.replace(/\s+/g, '')
 
 const usesPlugin = (config: TextFile): boolean =>
-  PLUGIN_IMPORT.test(config.text) &&
+  importBindings(config.path, config.text).some(
+    ({ specifier, imported, local }) =>
+      specifier === 'hollware/vite' && imported === PLUGIN && local === PLUGIN,
+  ) &&
+  (defaultConfigCalls(config.path, config.text, 'plugins') ?? []).filter(
+    (call) => call === `${PLUGIN}()`,
+  ).length === 1 &&
   /^\[(?:.*,)?hollware\(\)(?:,.*)?,?\]$/.test(
     compact(defaultConfigSource(config.path, config.text, 'plugins')) ?? '',
   ) &&
@@ -69,7 +81,14 @@ export function checkWorkerBuild(input: {
         rule: 'worker-build/plugin',
         file: config.path,
         message:
-          "Build the Worker with `import { hollware } from 'hollware/vite'` and `hollware()` in `plugins`, and give the config no `build` and no `resolve` of its own: budgets.json measures the playground, a project deploys what the starter builds, and the plugin gives both the chunks and the shims Hollware measured.",
+          "Build the Worker with `import { hollware } from 'hollware/vite'` and `hollware()` once in `plugins`, with no options, and give the config no `build` and no `resolve` of its own: budgets.json measures the playground, a project deploys what the starter builds, and the plugin gives both the chunks and the shims Hollware measured.",
+      })
+    }
+    if (compact(defaultConfigSource(config.path, config.text, 'root')) !== PROJECT_ROOT) {
+      violations.push({
+        rule: 'worker-build/project-root',
+        file: config.path,
+        message: `Give the Worker \`root: ${PROJECT_ROOT}\`: hollware() names the lazy chunks by the path of each module from the Vite root, which is otherwise the directory Vite runs in, so a build run from another directory, as with \`vp build -c <project>/vite.config.ts\`, would name them otherwise.`,
       })
     }
   }
@@ -93,7 +112,7 @@ export function checkWorkerBuild(input: {
       rule: 'worker-build/merged-lazy-chunks',
       file: PLUGIN_SOURCE,
       message:
-        'Keep the read group after startup, including indexed queries, isolate candidate previews, and merge the remaining lazy chunks up to 96 KiB with lazyChunks of packages/cli/src/vite/chunks.ts alone: it merges two chunks only when neither reaches the other through a third, so no chunk imports one that imports it back and reads a constant before it is set.',
+        'Keep the read group after startup, including indexed queries, isolate candidate previews, and merge the remaining lazy chunks up to 96 KiB with hollwareChunks() of packages/cli/src/vite.ts alone: it merges two chunks only when neither reaches the other through a third, so no chunk imports one that imports it back and reads a constant before it is set.',
     })
   }
   if (build?.minify !== true || output?.chunkFileNames !== CHUNK_NAMES) {

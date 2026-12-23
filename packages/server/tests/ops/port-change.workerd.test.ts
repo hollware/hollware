@@ -4,7 +4,8 @@ import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import type { Principal } from '../../src/auth/types.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { cross } from '../../src/boundary.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
 import { siteDb } from '../../src/site/content.ts'
@@ -15,6 +16,8 @@ import { jobStep } from '../../src/site/jobs.ts'
 import { seedSite } from '../support/sites.ts'
 import { siteSql, storeOf } from '../support/store.ts'
 import { agent, warmUpComark } from './support.ts'
+
+const handlers = allHandlers()
 
 vi.setConfig({ testTimeout: 120_000 })
 beforeAll(warmUpComark, 120_000)
@@ -478,5 +481,80 @@ describe('port_change to an archived version', () => {
       answer.missing,
       answer.archived,
     ]).toEqual(['ported', [shown.guide.one], [], ['3.x']])
+  })
+})
+
+describe('port_change and resolve_item for a token bounded to a path', () => {
+  it('ports and settles in its own ChangeSet within its bounds, and touches no source or page outside them', async () => {
+    const shown = await setUp()
+    const { principal } = shown.context()
+    if (principal.kind !== 'token') throw new Error('the writer is a token')
+    const bounds = { collections: ['docs'], paths: ['guide'], changeset: null }
+    const bounded = shown.context({ ...principal, bounds })
+    const run = (name: string, input: Record<string, unknown>) => {
+      const spec = OPERATIONS.find((operation) => operation.name === name)
+      if (spec === undefined) throw new Error(`no ${name}`)
+      return cross(
+        { handlers, audit: null },
+        spec,
+        { idempotencyKey: `${name}-${crypto.randomUUID()}`, ...input },
+        bounded,
+      ).then(
+        (answer) => Object(answer),
+        (error: unknown) => codeOf(error),
+      )
+    }
+    const moved = async (collection: string, slug: string) => {
+      const entry = await shown.entryOf(collection, 'guide')
+      const answer = await shown.writer().moveEntry({ id: entry.id, version: entry.version, slug })
+      if (answer.outcome !== 'moved') throw new Error(JSON.stringify(answer))
+    }
+    const first = await opened(shown, 'Bounded port')
+    const second = await opened(shown, 'Bounded port again')
+    const third = await opened(shown, 'Bounded port from outside')
+    const fourth = await opened(shown, 'Bounded port to outside')
+
+    const ported = await run('port_change', {
+      revision: shown.fix,
+      to: ['1.x', '3.x'],
+      changeset: first,
+    })
+    const resolved = await run('resolve_item', {
+      id: first,
+      item: shown.guide.three,
+      generation: (await shown.writer().getChangeset({ id: first })).changeset?.generation,
+      resolutions: [{ kind: 'section', id: shown.usage, take: 'theirs' }],
+    })
+    const waiting = await run('port_change', {
+      revision: shown.fix,
+      to: ['3.x'],
+      changeset: second,
+    })
+    await moved('docs@2', 'guide-two')
+    const again = (await shown.writer().getChangeset({ id: second })).changeset?.generation
+    const sourced = await Promise.all([
+      run('resolve_item', {
+        id: second,
+        item: shown.guide.three,
+        generation: again,
+        resolutions: [{ kind: 'section', id: shown.usage, take: 'theirs' }],
+      }),
+      run('port_change', { revision: shown.fix, to: ['3.x'], changeset: third }),
+    ])
+    await moved('docs@3', 'guide-three')
+    const target = await run('port_change', {
+      revision: (await shown.entryOf('docs', 'guide')).head,
+      to: ['3.x'],
+      changeset: fourth,
+    })
+
+    expect([ported.outcome, resolved.outcome, waiting.outcome]).toEqual([
+      'ported',
+      'resolved',
+      'ported',
+    ])
+    expect(sourced).toEqual(['insufficient_scope', 'insufficient_scope'])
+    expect(target).toBe('insufficient_scope')
+    expect((await shown.writer().getChangeset({ id: fourth })).items).toEqual([])
   })
 })

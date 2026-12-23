@@ -316,6 +316,17 @@ export {
   type OutcomeOf,
 } from './operations/index.ts'
 export {
+  BOUNDED_SCOPES,
+  boundedGrant,
+  effectiveScopes,
+  isRole,
+  ROLE_SCOPES,
+  ROLES,
+  type BoundedGrant,
+  type BoundedRefusal,
+  type Role,
+} from './roles.ts'
+export {
   AGENT_DEFAULT_SCOPES,
   AGENT_SCOPE_CEILING,
   CHANGESET_REVIEW_SCOPES,
@@ -338,8 +349,10 @@ export {
   isPersonalToken,
   isPreviewTicket,
   isReadToken,
+  parseTokenBounds,
   PERSONAL_TOKEN_TTL_DAYS,
   PREVIEW_TICKET_PREFIX,
+  type StoredTokenBounds,
 } from './tokens.ts'
 export {
   EVENT_ID_HEADER,

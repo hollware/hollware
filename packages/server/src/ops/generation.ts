@@ -8,6 +8,7 @@ import type {
 } from '../ports.ts'
 import { hashedChanges } from './promotion.ts'
 import type { Pinned } from './types.ts'
+import { Transient } from '../ports.ts'
 
 function generationItem(view: ChangesetEntryView): GenerationItem {
   const { entry } = view
@@ -33,6 +34,20 @@ export function movedSinceChecked(id: string): HollwareError {
     `The ChangeSet ${id} changed between the check of this grant and its read.`,
     'Read it again: the grant is checked against the ChangeSet as it is then.',
   )
+}
+
+export async function unopened(
+  store: ContentStore,
+  site: string,
+  id: string | null,
+): Promise<HollwareError | null> {
+  return id === null || (await store.findChangeset(site, id))?.status === 'open'
+    ? null
+    : new HollwareError(
+        'insufficient_scope',
+        `This token is bounded to the ChangeSet ${id}, which this site does not hold open: it is not here, or it was abandoned or activated. The token reaches nothing.`,
+        'Open a ChangeSet, then create a new token bounded to it: hollware token create … --changeset <id>.',
+      )
 }
 
 export async function generationOf(
@@ -69,7 +84,7 @@ export async function generationOf(
     }
     return { changeset, items, definition, hash, base }
   }
-  throw new HollwareError(
+  throw new Transient(
     'unavailable',
     `The ChangeSet ${id} changed while it was read, ${READS} times.`,
     'Read it again in a moment.',

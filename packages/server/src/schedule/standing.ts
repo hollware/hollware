@@ -1,16 +1,8 @@
-import type { Scope } from '@hollware/core'
+import { isScope, type Scope } from '@hollware/core'
 import { effectiveScopes, ROLE_SCOPES, ROLES } from '../auth/roles.ts'
 import { hasExpired, parseTokenScopes } from '../auth/token-check.ts'
-import { registeredClients } from '../oauth/admin.ts'
-import {
-  adminGrant,
-  markedAdmin,
-  memberOf,
-  openSince,
-  sinceFor,
-  siteOf,
-  type SignIns,
-} from '../oauth/grants.ts'
+import { isAdminClient } from '../oauth/admin.ts'
+import { markedAdmin, memberOf, openSince, siteOf, type SignIns } from '../oauth/grants.ts'
 import type { Actor } from '../ports.ts'
 
 export async function scopesNow(
@@ -58,8 +50,8 @@ async function grantScopes(
 ): Promise<Scope[]> {
   const prefix = `grant:${userId}:`
   const scopes = new Set<string>()
-  let known: Promise<ReadonlySet<string>> | undefined
-  const admins = () => (known ??= registeredClients(db, kv, userId))
+  const since = signIns.adminSince
+  let known: Promise<boolean> | undefined
   let cursor: string | null = null
   do {
     const page: KVNamespaceListResult<unknown> = await kv.list({ prefix, cursor })
@@ -71,17 +63,20 @@ async function grantScopes(
       )
       if (grant === null || grant.clientId !== clientId) continue
       if (siteOf(grant.metadata) !== site) continue
-      const since = signIns.adminSince
-      const admin = since !== null && (markedAdmin(grant) || adminGrant(grant, await admins()))
-      if (admin && askedAt < since) continue
-      if (!openSince(grant.metadata, sinceFor(admin, signIns))) continue
+      if (!openSince(grant.metadata, signIns.since)) continue
+      if (
+        since !== null &&
+        (askedAt < since || !openSince(grant.metadata, since)) &&
+        (markedAdmin(grant) || (await (known ??= isAdminClient(db, kv, userId, clientId))))
+      )
+        continue
       if (Array.isArray(grant.scope)) {
         for (const scope of grant.scope) if (typeof scope === 'string') scopes.add(scope)
       }
     }
     cursor = page.list_complete ? null : page.cursor
   } while (cursor !== null)
-  return parseTokenScopes(JSON.stringify([...scopes]))
+  return [...scopes].filter(isScope)
 }
 
 const ACTIVATING = ROLES.filter((role) => ROLE_SCOPES[role].includes('content:publish'))

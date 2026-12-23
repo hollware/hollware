@@ -5,6 +5,7 @@ import { LAZY_MERGE_BYTES } from '../../packages/cli/src/vite/groups.ts'
 import { checkWorkerBuild, type WorkerPlugin } from '../guards/worker-build.ts'
 import { describeViolations, type TextFile } from '../guards/types.ts'
 import { file } from '../support/fixtures.ts'
+import { isRecord } from '../support/values.ts'
 import { readText, REPO_ROOT } from '../support/repo.ts'
 import { wranglerViewOf } from '../support/worker-configs.ts'
 
@@ -21,12 +22,40 @@ const wrangler = (alias = ALIAS) =>
 
 const IMPORT = "import { hollware } from 'hollware/vite'\n"
 
+const ROOT = '  root: import.meta.dirname,\n'
+
 const config = (path: string, body = '  plugins: [cloudflare(), hollware()],\n', head = IMPORT) =>
-  file(path, `${head}export default defineConfig({\n${body}})\n`)
+  file(path, `${head}export default defineConfig({\n${ROOT}${body}})\n`)
 
-const environment = () => hollware().configEnvironment()
+const WORKER_ENTRY = {
+  build: { rolldownOptions: { input: { index: 'virtual:cloudflare/worker-entry' } } },
+}
 
-const alias = () => hollware().config({ root: join(REPO_ROOT, 'apps/playground') }).resolve.alias
+const environment = () => {
+  const [base, chunks] = hollware()
+  const own = base.configEnvironment()
+  chunks.config()
+  const appended: unknown = chunks.configEnvironment.handler('worker', WORKER_ENTRY)?.build
+    ?.rolldownOptions?.output
+  const splitting = isRecord(appended) ? appended.codeSplitting : undefined
+  const added: unknown = isRecord(splitting) ? splitting.groups : undefined
+  const { output } = own.build.rolldownOptions
+  return {
+    build: {
+      ...own.build,
+      rolldownOptions: {
+        output: {
+          ...output,
+          codeSplitting: {
+            groups: [...output.codeSplitting.groups, ...(Array.isArray(added) ? added : [])],
+          },
+        },
+      },
+    },
+  }
+}
+
+const alias = () => hollware()[0].config({ root: join(REPO_ROOT, 'apps/playground') }).resolve.alias
 
 const real = (): WorkerPlugin => ({
   environment: environment(),
@@ -89,13 +118,35 @@ describe('worker build', () => {
           'p/vite.config.ts',
           '  plugins: [cloudflare(), hollware()],\n  resolve: { alias: {} },\n',
         ),
-        config('p/vite.config.ts', '  plugins: [cloudflare(), hollware()],\n  ...more,\n'),
+        config('p/vite.config.ts', '  plugins: [cloudflare(), hollware(), hollware()],\n'),
+        config('p/vite.config.ts', '  plugins: [cloudflare(), false && hollware()],\n'),
+        config('p/vite.config.ts', '  plugins: [cloudflare(), vite.hollware()],\n'),
+        config('p/vite.config.ts', '  plugins: [cloudflare(), hollware?.()],\n'),
+        config('p/vite.config.ts', '  plugins: [cloudflare(), ...[hollware()]],\n'),
+        config('p/vite.config.ts', '  plugins: plugins,\n'),
+        config(
+          'p/vite.config.ts',
+          undefined,
+          "import { other as hollware } from 'hollware/vite'\n",
+        ),
+        config('p/vite.config.ts', undefined, "import type { hollware } from 'hollware/vite'\n"),
       ]) {
         expect(check({ playground: bad })).toEqual([['worker-build/plugin', 'p/vite.config.ts']])
       }
       expect(
         check({ starter: config('s/vite.config.ts', '  plugins: [cloudflare()],\n') }),
       ).toEqual([['worker-build/plugin', 's/vite.config.ts']])
+      expect(
+        check({
+          playground: config(
+            'p/vite.config.ts',
+            '  plugins: [cloudflare(), hollware()],\n  ...more,\n',
+          ),
+        }),
+      ).toEqual([
+        ['worker-build/plugin', 'p/vite.config.ts'],
+        ['worker-build/project-root', 'p/vite.config.ts'],
+      ])
     })
 
     it('reads a plugin list over several lines, and a config written as a function of the command', () => {
@@ -103,7 +154,7 @@ describe('worker build', () => {
         check({
           starter: file(
             's/vite.config.ts',
-            `${IMPORT}export default defineConfig(({ command }) => ({\n  plugins: [\n    cloudflare({ config: command === 'serve' ? () => ({}) : undefined }),\n    hollware(),\n  ],\n}))\n`,
+            `${IMPORT}export default defineConfig(({ command }) => ({\n${ROOT}  plugins: [\n    cloudflare({ config: command === 'serve' ? () => ({}) : undefined }),\n    hollware(),\n  ],\n}))\n`,
           ),
         }),
       ).toEqual([])
@@ -182,6 +233,23 @@ describe('worker build', () => {
       ]) {
         expect(check({ conformance: wrangler(alias) })).toEqual([
           ['worker-build/conformance-as-deployed', 'w/wrangler.jsonc'],
+        ])
+      }
+    })
+
+    it('reports a project whose Vite root is not its own directory', () => {
+      for (const root of [
+        '',
+        "  root: '.',\n",
+        '  root: process.cwd(),\n',
+        '  root: import.meta.dirname + "/src",\n',
+      ]) {
+        const elsewhere = (path: string) => file(path, config(path).text.replace(ROOT, root))
+        expect(check({ playground: elsewhere('p/vite.config.ts') })).toEqual([
+          ['worker-build/project-root', 'p/vite.config.ts'],
+        ])
+        expect(check({ starter: elsewhere('s/vite.config.ts') })).toEqual([
+          ['worker-build/project-root', 's/vite.config.ts'],
         ])
       }
     })

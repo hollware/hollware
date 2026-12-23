@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 
+import { boundedGrant } from '../src/roles.ts'
 import {
   generatePersonalToken,
   generatePreviewTicket,
@@ -8,6 +9,7 @@ import {
   isPersonalToken,
   isPreviewTicket,
   isReadToken,
+  parseTokenBounds,
   PERSONAL_TOKEN_PREFIX,
   PERSONAL_TOKEN_TTL_DAYS,
   PREVIEW_TICKET_PREFIX,
@@ -99,5 +101,96 @@ describe('preview tickets', () => {
         `hw_pvt_${'0'.repeat(51)}i`,
       ].map(isPreviewTicket),
     ).toEqual([true, true, false, false, false])
+  })
+})
+
+describe('the stored bounds of a token', () => {
+  it('reads the bounds and scopes Hollware checks a bounded token with', () => {
+    expect(
+      parseTokenBounds(
+        '{"collections":["blog"],"paths":["guides/setup"],"changeset":"chs_01JAB3XQ8ZK4M6N2P5R7S9T0VW","scopes":["content:read","nope"]}',
+        'personal',
+      ),
+    ).toEqual({
+      bounds: {
+        collections: ['blog'],
+        paths: ['guides/setup'],
+        changeset: 'chs_01JAB3XQ8ZK4M6N2P5R7S9T0VW',
+      },
+      scopes: ['content:read', 'nope'],
+    })
+    expect(parseTokenBounds('{"paths":["guides"],"scopes":[]}', 'personal')).toEqual({
+      bounds: { collections: null, paths: ['guides'], changeset: null },
+      scopes: [],
+    })
+  })
+
+  it.each([
+    ['bounds that are not JSON', 'blog'],
+    ['bounds that bound nothing', '{"collections":null,"scopes":["content:read"]}'],
+    ['an empty list of collections', '{"collections":[],"scopes":["content:read"]}'],
+    ['an empty list of paths', '{"paths":[],"scopes":["content:read"]}'],
+    ['a collection that is not text', '{"collections":["blog",1],"scopes":["content:read"]}'],
+    ['paths that are not a list', '{"paths":"guides","scopes":["content:read"]}'],
+    ['a ChangeSet that is not text', '{"changeset":1,"scopes":["content:read"]}'],
+    ['no scopes, as 2.5.0 stored them', '{"collections":["blog"],"paths":null,"changeset":null}'],
+    ['scopes that are not a list', '{"collections":["blog"],"scopes":"content:read"}'],
+  ])('refuses %s', (_, bounds) => {
+    expect(parseTokenBounds(bounds, 'personal')).toBe(null)
+  })
+
+  it('refuses any bounds on a read token', () => {
+    expect(parseTokenBounds('{"paths":["guides"],"scopes":["content:read"]}', 'read')).toBe(null)
+  })
+})
+
+describe('boundedGrant', () => {
+  const bounds = { collections: ['blog'], paths: null, changeset: null }
+  const stored = (scopes: string) => `{"collections":["blog"],"scopes":${scopes}}`
+
+  it('grants the bounded scopes its bounds store, with those they imply, that the role allows', () => {
+    expect(boundedGrant(stored('["content:read","content:write"]'), 'personal', 'author')).toEqual({
+      bounds,
+      scopes: ['content:read', 'content:write', 'entries:write', 'changesets:write'],
+    })
+    expect(
+      boundedGrant(stored('["content:read","content:write"]'), 'personal', 'reviewer'),
+    ).toEqual({ bounds, scopes: ['content:read'] })
+  })
+
+  it('grants none of a hand-edited row of scopes a bounded token never holds, nor a string that is no scope', () => {
+    expect(boundedGrant(stored('["content:publish","schema:admin"]'), 'personal', 'owner')).toBe(
+      'bounds',
+    )
+    expect(
+      boundedGrant(
+        stored('["publish everything","constructor",7,"entries:write"]'),
+        'personal',
+        'owner',
+      ),
+    ).toEqual({ bounds, scopes: ['entries:write'] })
+  })
+
+  it('refuses bounds that parseTokenBounds refuses or that store no bounded scope, before the member', () => {
+    expect(boundedGrant(stored('["content:read"]'), 'read', 'owner')).toBe('bounds')
+    expect(boundedGrant('{"scopes":["content:read"]}', 'personal', null)).toBe('bounds')
+    expect(boundedGrant(stored('[]'), 'personal', null)).toBe('bounds')
+  })
+
+  it('refuses a token whose user is no member for its member, and one whose member holds no known role for its role', () => {
+    expect(boundedGrant(stored('["content:read"]'), 'personal', null)).toBe('member')
+    expect(boundedGrant(stored('["content:read"]'), 'personal', 'guest')).toBe('role')
+  })
+
+  it('grants a token without bounds nothing of its own, and refuses it for its member when its user is no member and for its role when the role is no role', () => {
+    expect(boundedGrant(null, 'personal', 'reviewer')).toBe(null)
+    expect(boundedGrant(null, 'read', null)).toBe('member')
+    expect(boundedGrant(null, 'personal', 'guest')).toBe('role')
+    expect(boundedGrant(null, 'read', 'Owner')).toBe('role')
+  })
+
+  it("refuses a token whose member's role allows none of its bounded scopes", () => {
+    expect(boundedGrant(stored('["content:write"]'), 'personal', 'reviewer')).toBe('role')
+    expect(boundedGrant(stored('["entries:write"]'), 'personal', 'reviewer')).toBe('role')
   })
 })

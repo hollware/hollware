@@ -1,3 +1,4 @@
+import { json } from './json.ts'
 import { HollwareError, MAX_ASSET_BYTES, uploadAsset as uploadAssetSpec } from '@hollware/core'
 import type { ResolvedSite } from '@hollware/core'
 import type { Context, Hono } from 'hono'
@@ -10,6 +11,7 @@ import { statusOfRefusal, uploadStream } from '../ops/assets.ts'
 import type { OperationContext } from '../ops/types.ts'
 import { abortUpload, finishUpload, startUpload, uploadPart } from '../ops/uploads.ts'
 import type { OpsApiOptions } from './ops-api.ts'
+import { retryAfter } from './error-statuses.ts'
 import type { GatewayEnv } from './types.ts'
 
 export type AssetUploadOptions = Omit<OpsApiOptions, 'handlers'>
@@ -38,10 +40,6 @@ const STATUS: Readonly<Record<string, number>> = {
   uploaded: 200,
   aborted: 200,
   unavailable: 503,
-}
-
-function json(body: unknown, status = 200): Response {
-  return Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
 }
 
 const problem = (status: number, code: string, message: string, fix: string) =>
@@ -88,17 +86,25 @@ export function installAssetUpload(app: Hono<GatewayEnv>, options: AssetUploadOp
         await audited(null, { errorCode: 'insufficient_scope' })
         return insufficientScope(uploadAssetSpec.scopes, options.metadataUrl(c))
       }
-      const context: OperationContext = {
-        ...(await options.context(c, site, requestId)),
-        principal,
-        view: 'head',
-        client: CLIENT,
-        requestId,
-      }
       try {
+        const context: OperationContext = {
+          ...(await options.context(c, site, requestId)),
+          principal,
+          view: 'head',
+          client: CLIENT,
+          requestId,
+        }
         return await proceed({ site, context, audited })
       } catch (error) {
         await audited(null, { errorCode: error instanceof HollwareError ? error.code : 'internal' })
+        const body = c.req.raw.body
+        if (body !== null && !body.locked && !c.req.raw.bodyUsed) {
+          await body.cancel().catch(() => undefined)
+        }
+        if (error instanceof HollwareError && error.code === 'unavailable') {
+          const { code, message, fix } = error
+          return json({ code, message, fix }, 503, retryAfter(error))
+        }
         options.log({
           kind: 'request_error',
           requestId,

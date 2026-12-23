@@ -1,6 +1,7 @@
 import type { AnalyticsSettings } from '@hollware/core'
 import { ranked } from './normalize.ts'
-import { isRecord, messageOf, ProviderError, request } from './request.ts'
+import { isRecord } from '../records.ts'
+import { messageOf, ProviderError, request } from './request.ts'
 import { rowsFor, type Source, type SourceInput } from './source.ts'
 
 export const POSTHOG_CLOUD = ['https://us.posthog.com', 'https://eu.posthog.com'] as const

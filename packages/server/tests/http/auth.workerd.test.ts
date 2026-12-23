@@ -135,6 +135,22 @@ describe('a request to /mcp with a token that is refused', () => {
       'unknown',
       async () => (await seedToken(env.DB, OTHER_SITE_KEY, { expiresAt: LATER })).token,
     ],
+    [
+      'bounded by incomplete bounds',
+      'bounds',
+      async () => (await seedToken(env.DB, SITE_KEY, { expiresAt: LATER, bounds: '{}' })).token,
+    ],
+    [
+      'held by a user who is no longer a member',
+      'member',
+      async () => {
+        const seeded = await seedToken(env.DB, SITE_KEY, { expiresAt: LATER })
+        await env.DB.prepare('DELETE FROM members WHERE user_id = ?1 AND site_id = ?2')
+          .bind(seeded.userId, SITE_KEY)
+          .run()
+        return seeded.token
+      },
+    ],
   ] as const
 
   it.each(CASES)(
@@ -155,6 +171,69 @@ describe('a request to /mcp with a token that is refused', () => {
       expect(worker.queries.every((query) => query.via === 'primary')).toBe(true)
     },
   )
+
+  it("is refused with 403 insufficient_role over MCP and /v1/ops, keeping the provider's CORS headers, when it is bounded and its member's role allows none of its scopes", async () => {
+    const logs = captureLogs()
+    const seeded = await seedToken(env.DB, SITE_KEY, {
+      role: 'reviewer',
+      scopes: ['content:write'],
+      expiresAt: LATER,
+      bounds: '{"collections":["blog"]}',
+    })
+    const worker = boot()
+    vi.spyOn(crypto, 'randomUUID').mockReturnValueOnce(REQUEST_ID)
+
+    const mcp = await worker.send('/mcp', {
+      method: 'POST',
+      body: '{}',
+      token: seeded.token,
+      headers: { origin: 'https://hollware.test' },
+    })
+    const ops = await worker.send('/v1/ops/describe_site', {
+      method: 'POST',
+      body: '{}',
+      token: seeded.token,
+      headers: { 'content-type': 'application/json' },
+    })
+
+    const refused = {
+      status: 403,
+      headers: {
+        'cache-control': 'no-store',
+        'content-type': 'application/json',
+        pragma: 'no-cache',
+        'strict-transport-security': 'max-age=31536000',
+        'x-content-type-options': 'nosniff',
+        'x-robots-tag': 'noindex, nofollow',
+      },
+      body: {
+        code: 'insufficient_role',
+        message: "The member's role allows none of this token's scopes.",
+        fix: 'Give the member a role that allows them, or revoke the token.',
+      },
+    }
+    expect([await wire(mcp), await wire(ops)]).toEqual([
+      {
+        ...refused,
+        headers: {
+          ...refused.headers,
+          'access-control-allow-headers': 'Authorization, *',
+          'access-control-allow-methods': '*',
+          'access-control-allow-origin': 'https://hollware.test',
+          'access-control-expose-headers': 'WWW-Authenticate, Retry-After',
+          'access-control-max-age': '86400',
+          vary: 'Origin',
+        },
+      },
+      refused,
+    ])
+    expect(logs.entries()[0]).toEqual({
+      kind: 'auth_refused',
+      requestId: REQUEST_ID,
+      reason: 'role',
+    })
+    expect(worker.seen).toEqual([])
+  })
 
   it('looks the token up on the primary database, in the tokens of this site', async () => {
     const seeded = await seedToken(env.DB, SITE_KEY, { revokedAt: '2026-10-13T11:00:00.000Z' })

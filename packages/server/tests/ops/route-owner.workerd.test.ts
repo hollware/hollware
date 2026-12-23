@@ -4,7 +4,7 @@ import { env } from 'cloudflare:workers'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import type { Principal } from '../../src/auth/types.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import { resolvePath } from '../../src/ops/resolve.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
@@ -18,6 +18,8 @@ import { createStructureStore } from '../../src/structure/store.ts'
 import { seedSite } from '../support/sites.ts'
 import { storeOf } from '../support/store.ts'
 import { agent, BINDING, warmUpComark } from './support.ts'
+
+const handlers = allHandlers()
 
 vi.setConfig({ testTimeout: 120_000 })
 beforeAll(warmUpComark, 120_000)

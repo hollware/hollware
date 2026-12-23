@@ -1,10 +1,12 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it, vi } from 'vitest'
 
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { rpc } from '../mcp/support.ts'
 import { adminPerson, call } from './admin-session.ts'
 import { boot, CONFIG, type Booted } from './support.ts'
+
+const handlers = allHandlers()
 
 vi.setConfig({ testTimeout: 120_000 })
 
@@ -191,8 +193,8 @@ describe('a grant a person issues an agent to review one ChangeSet', () => {
     const gate = {
       code: 'insufficient_scope',
       message:
-        'This grant reviews one ChangeSet over MCP or /v1/ops: get_changeset, list_evidence and record_evidence, and no other route.',
-      fix: 'Call those operations with the ChangeSet the grant was issued for.',
+        'This grant or bounded token calls its operations over MCP or /v1/ops, and no other route.',
+      fix: 'Call the operations it reaches over MCP or POST /v1/ops/<name>.',
     }
     expect(routes).toEqual([
       [403, gate],

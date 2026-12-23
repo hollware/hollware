@@ -1,3 +1,4 @@
+import { HollwareError } from '@hollware/core'
 import type { Conversion } from '@hollware/core'
 import type {
   AcknowledgedWarning,
@@ -1335,6 +1336,8 @@ export interface StoredChangeset {
   readonly title: string
   readonly status: 'open' | 'abandoned' | 'activated'
   readonly createdBy: string
+  /** The token that opened it, or `null` for a person or an app. */
+  readonly createdByToken: string | null
   readonly createdAt: string
   readonly updatedAt: string
   readonly abandonedAt: string | null
@@ -1488,6 +1491,11 @@ export interface ContentStore {
   findEntry(site: string, ref: EntryRef, view: View): Promise<EntryView | null>
   /** The entry with that id, in the given view, or `null`. */
   findEntryById(site: string, id: string, view: View): Promise<EntryView | null>
+  /** Every place of the entry an entry or revision id names, in the trash and every ChangeSet too. */
+  placesOf(
+    site: string,
+    id: string,
+  ): Promise<readonly Pick<StoredEntry, 'collection' | 'slugPath'>[]>
   /**
    * A page of entries. The `head` view is ordered by the last change, the `published` view by
    * the published sort key, newest first; ties go by id. The cursor is opaque.
@@ -2719,3 +2727,5 @@ export interface Media {
   /** Fetches the URL an agent gave for an image, and answers a redirect without following it. */
   download(url: string): Promise<Response>
 }
+
+export class Transient extends HollwareError {}

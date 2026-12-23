@@ -6,7 +6,7 @@ import * as z from 'zod'
 import type { Principal } from '../../src/auth/types.ts'
 import { editorialTools } from '../../src/mcp/compact/server.ts'
 import { lean } from '../../src/mcp/compact/specs.ts'
-import { COMPACT_TOOLS } from '../../src/mcp/compact/tools.ts'
+import { compactTools } from '../../src/mcp/compact/tools.ts'
 import type { McpCall } from '../../src/mcp/index.ts'
 import { createToolTable, listedTool } from '../../src/mcp/tools.ts'
 import type {
@@ -866,7 +866,7 @@ describe('the input an editorial tool lists', () => {
       ]
     }
     const listings = new Map(editorialTools().map((tool) => [tool.name, tool.inputSchema]))
-    const inputs = COMPACT_TOOLS.map(
+    const inputs = compactTools().map(
       (tool) => [tool.name, z.toJSONSchema(tool.input, { io: 'input' })] as const,
     )
 
@@ -877,7 +877,7 @@ describe('the input an editorial tool lists', () => {
   })
 
   it('refuses in its listing the link a menu reads back with its collection, as the server refuses it', () => {
-    const apply = COMPACT_TOOLS.find((tool) => tool.name === 'apply_change')
+    const apply = compactTools().find((tool) => tool.name === 'apply_change')
     const listing = new Validator(
       Object(editorialTools().find((tool) => tool.name === 'apply_change')?.inputSchema),
       '2020-12',

@@ -1324,6 +1324,7 @@ export const es: Messages = {
     blocked: 'No se borró: estas colecciones y entradas la nombran.',
     notFound: 'El ChangeSet no tiene esa receta.',
     layouts: 'Layouts',
+    layoutReading: 'Leyendo el diseño antes de poder guardarlo',
     layoutsNotRead: 'No se leyeron los diseños del ChangeSet',
     layoutsHelp:
       'La receta de cada colección: la de por defecto y el campo del frontmatter cuyo valor nombra otra.',
@@ -1746,6 +1747,9 @@ export const es: Messages = {
     noApps: 'Sin aplicaciones conectadas.',
     thisAdmin: 'este admin',
     thisAdminNote: 'Cierra sesión para terminarla',
+    unclassified: 'sin clasificar aún',
+    unclassifiedNote:
+      'Hollware aún no puede saber si es el admin. Vuelve a intentarlo en unos minutos.',
     revoke: (name: string) => `Revocar ${name}`,
     revokeTitle: (name: string) => `¿Revocar ${name}?`,
     revokeBody:
@@ -1990,6 +1994,15 @@ export const es: Messages = {
     filter: 'Filtrar por etiqueta, persona o permiso',
     empty: 'Todavía no hay tokens.',
     revoked: 'revocado',
+    refused: 'rechazado',
+    expired: 'vencido',
+    refusedNote: {
+      bounds:
+        'Hollware rechaza este token: los límites que guarda están incompletos. Revócalo y crea uno nuevo.',
+      role: 'Hollware rechaza este token: el rol de su miembro no permite ninguno de sus permisos. Dale al miembro un rol que los permita, o revócalo.',
+      member:
+        'Hollware rechaza este token: la persona o el agente al que pertenece ya no es miembro del sitio. Revócalo.',
+    },
     revoke: 'Revocar',
     columns: {
       label: 'Etiqueta',

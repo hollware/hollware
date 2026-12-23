@@ -1,5 +1,59 @@
 # @hollware/admin
 
+## 2.5.1
+
+Upgrading from 2.4.1, the last published release: 2.5.1 also ships everything in the 2.5.0 section of this package's CHANGELOG.md, which was never published on its own (signing out everywhere from the admin, bounded tokens, and the `hollware/vite` plugin).
+
+### Patch Changes
+
+- [#306](https://github.com/hollware/hollware/pull/306) [`3c931c1`](https://github.com/hollware/hollware/commit/3c931c1009ea309625353f249470365f103b56be) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A bounded token stays bounded while a Worker of 2.4 still serves after `hollware migrate`. `hollware token create` with `--collections`, `--paths` or `--changeset` stores the token's scopes in its bounds and none in its `scopes` column, so a Worker of 2.4, which reads no bounds, grants it no operation: it answers the protocol of MCP with no tool, and refuses with 403 every tool call and every protected route of `/v1` and `/v1/admin` (the public index and OpenAPI routes still answer); Hollware reads the scopes of a bounded token from its bounds. Hollware refuses, for its bounds, a token whose stored bounds are incomplete: bounds that are not JSON or bound nothing, a list of collections or paths that is empty or not of text, a ChangeSet that is not text, no list of scopes (no published release stored them), or bounds on a read token. `parseTokenBounds` of `@hollware/core` is that one rule: the Worker checks a token with it, `hollware token list` shows such a token as `refused (bounds)`, `GET /v1/admin/tokens` answers it with `refused: true` and no scopes, and the admin's list of tokens shows it as refused, to revoke and replace with a new token. `hollware token list` and the admin's list of tokens show a bounded token's scopes from its bounds.
+
+  A bounded token reads no public path or URL: every operation it calls answers it each entry's `path` as `null` (in `entry`, `entries`, `related`, `references`, `referrers`, the items of `get_changeset`, the entries of `port_change` and each result of `search`), each passage's `url` of `search` as `null`, and the `fromPath` and `toPath` of the redirect `move_entry` answers, in a ChangeSet or not, as `null`, as `describe_site` answers it no routes. A field of the content named `path` or `passage`, in the frontmatter or the document, reads as written.
+
+  A bounded token's answer with a null element in its results, items, conflicts or referrers reads as written. The admin's first steps count an agent connected only for a personal token it does not refuse.
+
+- [#306](https://github.com/hollware/hollware/pull/306) [`3c931c1`](https://github.com/hollware/hollware/commit/3c931c1009ea309625353f249470365f103b56be) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A bounded token whose member's role allows none of its scopes, as when a member is lowered to reviewer after its token was made, is refused for that reason and no longer as revoked: MCP and `/v1/ops` answer it 403 `insufficient_role`, with the CORS headers of any other refusal and the fix to give the member a role that allows them or to revoke the token, and `ops()` of the service binding throws a `HollwareError` of the new code `insufficient_role`, with the same message and fix. `boundedGrant` of `@hollware/core` answers why it refuses a token, `bounds`, `role` or `member`, instead of `null`. `GET /v1/admin/tokens` answers that reason as `refusal` beside `refused`, the admin's list of tokens says what to do for each, and `hollware token list` shows `refused (bounds)`, `refused (role)` or `refused (member)`. `hollware token create --member` refuses bounds whose scopes the agent's role allows none of, and says which scopes it allows.
+
+- [#306](https://github.com/hollware/hollware/pull/306) [`3c931c1`](https://github.com/hollware/hollware/commit/3c931c1009ea309625353f249470365f103b56be) Thanks [@sergioazoc](https://github.com/sergioazoc)! - `hollware token list` and the admin's list of tokens show a token in the order the Worker checks it: revoked, then expired, then refused, so an expired token whose member left or whose bounds are incomplete shows as expired. `boundedGrant` of `@hollware/core` refuses for its role a token without bounds whose member holds no known role, as the Worker grants it nothing, and both lists show it as `refused (role)`. `GET /v1/admin/tokens` and `hollware token list` list the scopes a token stores, as before, limited to those the Worker grants it, without those they imply: of a token without bounds those its member's role allows, and only `content:read` for a read token; of a bounded token those of its bounds that are bounded scopes its member's role allows.
+
+## 2.5.0
+
+Not published to npm; its changes ship in 2.5.1.
+
+### Minor Changes
+
+- [#303](https://github.com/hollware/hollware/pull/303) [`042498e`](https://github.com/hollware/hollware/commit/042498e2a0b61b26516fd0ad6cad67f809e5dcb8) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Signing out everywhere ends earlier admin sessions and stops their renewals and scheduled writes. Other connected apps retain their grants. If KV is unavailable during migration, requests with older unclassified grants can fail temporarily. Retry after recovery. Hollware records admin clients in D1 and clears closed grants in bounded background batches.
+
+  If the public URL changed, set `HOLLWARE_PREVIOUS_ADMIN_ORIGINS` to the former origins separated by spaces before deploying. Keep the original OAuth KV namespace. Loading the admin configuration imports the former callback registrations into D1. D1 records the import for that origin list once each former origin has a registration; until then the admin configuration answers `X-Hollware-Admin-Migration: retry`. Signing out everywhere repeats the check for registrations that arrived late. Remove the variable after verifying both callback registrations for each former host in D1.
+
+  Run both database migrations before deploying. If KV is unavailable, Hollware retains the unresolved origins in D1 and retries before acting on unmarked grants or advancing their cleanup.
+
+### Patch Changes
+
+- [#303](https://github.com/hollware/hollware/pull/303) [`042498e`](https://github.com/hollware/hollware/commit/042498e2a0b61b26516fd0ad6cad67f809e5dcb8) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Connected apps and personal tokens keep working after a sign-out everywhere: Hollware checks whether a grant belongs to the admin only when the admin cutoff decides, reads D1 before KV, and no longer reads KV for an app connected after the cutoff. A grant of a client D1 already records as the admin is refused during a KV outage instead of answering 503. Repeated sign-outs during an import keep each former origin once. A cleanup queued behind a pending import still runs while KV is unavailable. A former origin whose admin registration only D1 holds counts as imported, so the import stops answering retry. The account page marks admin grants from what D1 records, without KV, and revokes an app connected after the cutoff without KV. An earlier app a KV outage keeps it from classifying is listed as not classified yet (`admin: null`) with its revoke disabled until KV answers again, and warned of as publishing alone when it holds `content:publish`, as any app but the admin is; it imports pending origins at most once per request and reads the admin registrations of D1 once. Only a KV failure moves a pending import behind the other cleanups; a run that runs out of time keeps its place.
+
+## 2.4.1
+
+### Patch Changes
+
+- [#302](https://github.com/hollware/hollware/pull/302) [`64e3092`](https://github.com/hollware/hollware/commit/64e3092146d42b15615d6befe8241b6ff2963d4e) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Keep a layout's save disabled, and say so beside it, while the layouts of the ChangeSet are being read or could not be read, instead of a save that did nothing.
+
+- [#302](https://github.com/hollware/hollware/pull/302) [`64e3092`](https://github.com/hollware/hollware/commit/64e3092146d42b15615d6befe8241b6ff2963d4e) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Check links against the pages readers follow in copied content versions and grouped reviews, including when the original page moves or goes offline. Keep fallback redirects when a move removes a more specific one. Show layout read errors in the admin's selected language.
+
+  Confirm warnings across the group together. Keep a request for one page separate from a larger pending review. Check the identity of the restored site before serving original files and backups.
+
+  Store daily backups under `backups/<site>@<created_at>/<date>.json` in R2. Old files remain intact outside automatic retention. Verify their site identity before copying them to the matching prefix to restore listing and downloads.
+
+  Required upgrade steps for each site with legacy backups, including sites in the trash
+
+  1. Before switching Workers, compare the site's D1 `created_at` with historical site records. Select only dates you can attribute to that creation. The legacy format does not record the creation. Leave ambiguous objects isolated for manual recovery.
+  2. In this checkout run `node scripts/adopt-backups.ts --config <config> <site> <created_at> <date>...` with a dedicated Wrangler config pointing at remote DB and remote BACKUPS (or MEDIA) bindings. Check the output against your inventory. The script verifies the D1 timestamp, site and backup dates without changing the site's trash status.
+  3. Repeat with `--apply` and verify the copies before switching Workers. It keeps existing destination keys and original files. Repeat for any backups written during the rollout. The new Worker only lists and serves scoped backups. Manage retention of the old prefix separately after verifying the migration.
+
+- [#302](https://github.com/hollware/hollware/pull/302) [`64e3092`](https://github.com/hollware/hollware/commit/64e3092146d42b15615d6befe8241b6ff2963d4e) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Keep telling the person, in a notification with a way to load the page again, why a page did not open when the sign-in cannot be renewed.
+
+- [#302](https://github.com/hollware/hollware/pull/302) [`64e3092`](https://github.com/hollware/hollware/commit/64e3092146d42b15615d6befe8241b6ff2963d4e) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Protect published links during moves and show all blocking references in ChangeSet previews. Refresh removed and recreated sites after a restore, recover queued events, and retry incomplete semantic results. Stop grant cleanup at its deadline. Keep a saved edit when an older read arrives late. Recheck layouts before editing and offer a retry when the admin cannot read the account. Honor the server's retry delay and cancel pending retries on sign-out or site changes. Load search and event handlers on demand and skip building the RPC context on cache hits. Read a named translation revision once per write.
+
 ## 2.4.0
 
 ### Patch Changes

@@ -9,13 +9,15 @@ import {
 } from '@hollware/core'
 import { describe, expect, it } from 'vite-plus/test'
 
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import { asReader } from '../../src/ops/readers.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
 import { toInternal, toPublic } from '../../src/ops/versions.ts'
 import { ENTRY, fakeHandlers } from '../mcp/support.ts'
 import { blogSite, contextFor, UNTOUCHED } from './support.ts'
+
+const handlers = allHandlers()
 
 const TITLE = { type: 'object', properties: { title: { type: 'string' } } }
 const ROUTES = { en: '/docs/:contentVersion/:slug/' }

@@ -4,6 +4,7 @@ import { analyticsSourcesOf } from '../analytics/env.ts'
 import { grantSecretsOf, membersOf } from '../auth/members.ts'
 import { backupsOf } from '../backup/run.ts'
 import { connect } from '../db/d1.ts'
+import { unsealable } from '../bounded.ts'
 import { contentStore, siteDb } from '../site/content.ts'
 import { enqueue } from '../events/run.ts'
 import type { HollwareEnv, RateLimiter } from '../index.ts'
@@ -12,7 +13,7 @@ import { mediaOfEnv } from '../media/cloudflare.ts'
 import type { Clock, Structure, WriteLimiter } from '../ports.ts'
 import { previewGrantsOf } from '../preview/grants.ts'
 import { semanticOfEnv } from '../semantic/cloudflare.ts'
-import { newWebhookSecret, seal } from '../structure/seal.ts'
+import { newWebhookSecret, seal, unseal } from '../structure/seal.ts'
 import { matchingSite, createSecretStore, createStructureStore } from '../structure/store.ts'
 import type { EnqueueFailedLog } from './types.ts'
 
@@ -66,6 +67,8 @@ export async function operationContext(
   const created = creationOf(site)
   if (created !== undefined) await matchingSite(env.DB, siteDb(env, site.key), site.key, created)
   const { clock, log } = deps
+  const master = env.HOLLWARE_SECRET
+  const place = (name: string) => ({ site: site.key, name })
   return {
     site,
     store: contentStore(env, { clock }),
@@ -88,10 +91,19 @@ export async function operationContext(
     structure: structureOf(deps, env),
     media: mediaOfEnv(env, siteDb(env, site.key)),
     backups: backupsOf(created, env),
-    previews: previewGrantsOf(env.DB, clock, env.HOLLWARE_SECRET),
+    previews: previewGrantsOf(env.DB, clock, master),
+    sealer: {
+      seal: async (value, name) => seal(sealing(master), value, place(name)),
+      unseal: async (sealed, name) => unseal(sealing(master), sealed, place(name)),
+    },
     receipts: true,
     members: membersOf(env.DB),
     grants: grantSecretsOf(env.DB),
     writes: writesOf(env.HOLLWARE_WRITE_LIMIT),
   }
+}
+
+function sealing(master: string | undefined): string {
+  if (master === undefined || master.length < 32) throw unsealable()
+  return master
 }

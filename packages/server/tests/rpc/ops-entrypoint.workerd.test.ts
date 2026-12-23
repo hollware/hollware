@@ -99,6 +99,37 @@ describe('the HollwareOps class', () => {
     expect(worker.seen.map((call) => call.tool)).toEqual(['describe_site'])
   })
 
+  it("refuses a bounded token whose member's role allows none of its scopes, by its reason, over ops and MCP", async () => {
+    const seeded = await seedToken(env.DB, SITE_KEY, {
+      role: 'reviewer',
+      scopes: ['content:write'],
+      expiresAt: LATER,
+      bounds: '{"collections":["blog"]}',
+    })
+    const worker = boot()
+    const ops = await opsOf(worker)
+
+    const refused = await failure(ops.ops('describe_site', {}, { token: seeded.token }))
+    const served = await mcpOver(worker, seeded.token).fetch(
+      new Request('https://hollware.internal/mcp', { method: 'POST', body: '{}' }),
+    )
+
+    expect(refused).toMatchObject({
+      code: 'insufficient_role',
+      message: "The member's role allows none of this token's scopes.",
+      fix: 'Give the member a role that allows them, or revoke the token.',
+    })
+    expect([served.status, await served.json()]).toEqual([
+      403,
+      {
+        code: 'insufficient_role',
+        message: "The member's role allows none of this token's scopes.",
+        fix: 'Give the member a role that allows them, or revoke the token.',
+      },
+    ])
+    expect(worker.seen).toEqual([])
+  })
+
   it('refuses a read token, and no token at all, before any operation runs', async () => {
     const read = await seedToken(env.DB, SITE_KEY, { read: true, expiresAt: LATER })
     const worker = boot()

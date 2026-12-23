@@ -32,6 +32,7 @@ export interface EventMessage {
   readonly id: string
   readonly generation?: number
   readonly abandon?: boolean
+  readonly deferredAt?: string
 }
 
 export interface EventQueue {
@@ -114,13 +115,21 @@ export interface EventDelivery {
 
 export function isEventMessage(body: unknown): body is EventMessage {
   if (typeof body !== 'object' || body === null) return false
-  const { site, id, generation = 0, abandon = false }: Partial<Record<string, unknown>> = body
+  const {
+    site,
+    id,
+    generation = 0,
+    abandon = false,
+    deferredAt,
+  }: Partial<Record<string, unknown>> = body
   return (
     typeof site === 'string' &&
     typeof id === 'string' &&
     Number.isSafeInteger(generation) &&
     Number(generation) >= 0 &&
-    typeof abandon === 'boolean'
+    typeof abandon === 'boolean' &&
+    (deferredAt === undefined ||
+      (typeof deferredAt === 'string' && Number.isFinite(Date.parse(deferredAt))))
   )
 }
 
@@ -154,7 +163,7 @@ export async function consumeEvents(
   failed: (event: EventMessage, error: unknown) => void,
   gaveUp: (site: DeliveryDeps['site'], event: EventRef) => Promise<void>,
   dead = false,
-  unlisted?: (event: EventMessage) => Promise<boolean>,
+  unlisted?: (event: EventMessage) => Promise<string | null>,
 ): Promise<EventDelivery[]> {
   const later: EventDelivery[] = []
   for (const message of messages) {
@@ -167,8 +176,13 @@ export async function consumeEvents(
     if (deps === null || !isEventMessage(body)) {
       if (isEventMessage(body) && unlisted) {
         try {
-          if (await unlisted(body)) {
-            later.push(message)
+          const deferredAt = await unlisted(body)
+          if (deferredAt !== null) {
+            later.push({
+              body: { ...body, deferredAt },
+              ack: () => message.ack(),
+              retry: () => message.retry(),
+            })
             continue
           }
         } catch (error) {

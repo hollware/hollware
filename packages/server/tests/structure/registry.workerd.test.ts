@@ -3,11 +3,13 @@ import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import type { D1Like } from '../../src/db/d1.ts'
 import { operationContext } from '../../src/http/operation-context.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { createReadCache, createRpc } from '../../src/rpc/index.ts'
 import { siteDb } from '../../src/site/content.ts'
 import type { SiteStore } from '../../src/site/object.ts'
 import { createSiteRegistry, type SiteRegistry } from '../../src/structure/registry.ts'
+
+const handlers = allHandlers()
 
 const BLOG: SiteDefinitionInput = {
   locales: ['en'],
@@ -207,6 +209,33 @@ describe('the registry of sites', () => {
 
     expect(registry.sites.get(site)?.styleGuide).toBe('Two.')
   })
+
+  it.for(['the replacement first', 'the first creation first'] as const)(
+    'serves a site made again with the same key and version once two refreshes that read each creation end, %s',
+    async (order) => {
+      const site = key('made-again-raced')
+      await write(site, withStyle('One.'), 1)
+      const registry = createSiteRegistry({ now: () => new Date(0), log: () => undefined })
+      const old = pausing(fetching, 'after')
+      const reading = registry.refresh(old.db, { force: true })
+      await old.reached
+      await remove(site)
+      await write(site, withStyle('Two.'), 1, AGAIN)
+      const again = pausing(fetching, 'after')
+      const rereading = registry.refresh(again.db, { force: true })
+      await again.reached
+
+      const [one, other] = order === 'the replacement first' ? [again, old] : [old, again]
+      const [done, left] =
+        order === 'the replacement first' ? [rereading, reading] : [reading, rereading]
+      one.open()
+      await done
+      other.open()
+      await left
+
+      expect(registry.sites.get(site)?.styleGuide).toBe('Two.')
+    },
+  )
 
   it('refuses editorial reads through a registry of a different creation', async () => {
     const site = key('editorial-recreated')

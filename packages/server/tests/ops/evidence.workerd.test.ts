@@ -10,7 +10,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { membersOf } from '../../src/auth/members.ts'
 import { cross } from '../../src/boundary.ts'
-import { handlers } from '../../src/ops/index.ts'
+import { allHandlers } from '../../src/ops/index.ts'
 import { generationOf } from '../../src/ops/generation.ts'
 import { reviewDigest } from '../../src/ops/review-target.ts'
 import type { Principal } from '../../src/auth/types.ts'
@@ -19,6 +19,8 @@ import { routed } from '../support/store.ts'
 import { newHelp } from './help.ts'
 import { agent, ALL_SCOPES, warmUpComark } from './support.ts'
 import { START } from './world.ts'
+
+const handlers = allHandlers()
 
 vi.setConfig({ testTimeout: 120_000 })
 beforeAll(warmUpComark, 120_000)

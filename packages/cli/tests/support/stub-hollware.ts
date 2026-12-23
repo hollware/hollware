@@ -136,7 +136,12 @@ export interface StubOptions {
   site?: { key: string; locales: string[]; collections: string[] }
   declared?: Record<
     string,
-    { components?: string[]; routes?: Record<string, string>; maxDepth?: number }
+    {
+      components?: string[]
+      routes?: Record<string, string>
+      maxDepth?: number
+      translationGroupField?: string
+    }
   >
   pageSize?: number
   redirects?: { from: string; to: string; fromPath: string | null; toPath: string | null }[]
@@ -803,7 +808,7 @@ export function startStub(options: StubOptions): Promise<StubServer> {
                     }),
                 schema: {},
                 routes: options.declared?.[name]?.routes ?? {},
-                translationGroupField: null,
+                translationGroupField: options.declared?.[name]?.translationGroupField ?? null,
                 tagsField: null,
                 sortByField: null,
                 components: (options.declared?.[name]?.components ?? []).map((component) => ({

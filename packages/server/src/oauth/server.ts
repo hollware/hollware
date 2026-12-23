@@ -19,8 +19,8 @@ import type { OAuthErrorLog } from '../http/types.ts'
 import type { HollwareEnv } from '../index.ts'
 import type { Clock } from '../ports.ts'
 import { siteDb } from '../site/content.ts'
-import { registeredClients } from './admin.ts'
-import { memberOf, openSince, sinceFor } from './grants.ts'
+import { isAdminClient } from './admin.ts'
+import { closes, memberOf } from './grants.ts'
 
 const ACCESS_TOKEN_TTL_SECONDS = 60 * 60
 const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60
@@ -158,11 +158,11 @@ function build(issuer: string, options: OAuthOptions): OAuth {
     if (!options.sites.has(site)) return refuse('other_site')
     const member = await memberOf(env.DB, site, granted.props.userId)
     if (member === null) return refuse('no_user')
-    const admin =
-      typeof granted.props.signIn === 'string' ||
-      (!openSince(granted.props, member.adminSince) &&
-        (await registeredClients(env.DB, env.OAUTH_KV, granted.props.userId)).has(granted.clientId))
-    if (!openSince(granted.props, sinceFor(admin, member))) return refuse('unknown')
+    const props = granted.props
+    const admin = async () =>
+      typeof props.signIn === 'string' ||
+      isAdminClient(env.DB, env.OAUTH_KV, props.userId, granted.clientId)
+    if (await closes(props, member, admin)) return refuse('unknown')
     const principal: RequestPrincipal = {
       kind: 'oauth',
       userId: granted.props.userId,
