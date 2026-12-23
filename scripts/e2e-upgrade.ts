@@ -32,6 +32,7 @@ const ROOT = resolve(import.meta.dirname, '..')
 const OURS = ['@hollware/core', '@hollware/server', '@hollware/admin', 'hollware']
 const STEPPING_STONE = '1.15.0'
 const SCHEMA_STONE = '2.2.2'
+const UNCONVERTED = 'has wrangler.jsonc but no cloudflare.config.ts'
 const UNMOVED =
   'Upgrade to Hollware 1.15.x, run hollware move-site for every site, and only then upgrade.'
 
@@ -78,6 +79,39 @@ async function migrated(
     fail(`migrate should apply ${added} migration(s), and printed: ${printed}`)
 }
 
+async function convertConfig(
+  hollware: string,
+  project: string,
+  env: NodeJS.ProcessEnv,
+): Promise<void> {
+  const named = /"database_id": *"[^"]+"/.test(
+    readFileSync(join(project, 'wrangler.jsonc'), 'utf8'),
+  )
+  const printed = await run(hollware, ['convert-config'], project, env)
+  process.stdout.write(printed)
+  if (!printed.startsWith('Wrote cloudflare.config.ts from wrangler.jsonc')) {
+    fail(`convert-config printed: ${printed}`)
+  }
+  if (printed.includes('The local database DB keeps its content') === named) {
+    fail(
+      named
+        ? 'convert-config renamed a local database that its database_id already names'
+        : 'convert-config did not rename the local database of the project',
+    )
+  }
+}
+
+async function refusalOfMigrate(
+  hollware: string,
+  project: string,
+  env: NodeJS.ProcessEnv,
+): Promise<string> {
+  return run(hollware, ['migrate', '--local'], project, env).then(
+    (printed) => fail(`migrate of a project with its content in D1 applied: ${printed}`),
+    (error: unknown) => (error instanceof Error ? error.message : String(error)),
+  )
+}
+
 async function refusesTheDirectUpgrade(
   project: string,
   version: string,
@@ -89,17 +123,16 @@ async function refusesTheDirectUpgrade(
     filter: (path) => !path.split(/[\\/]/).includes('node_modules'),
   })
   upgrade(direct, version)
+  takeTheTools(direct, version)
   await run('npm', ['install'], direct, env)
-  const answer = await run(
-    join(direct, 'node_modules/.bin/hollware'),
-    ['migrate', '--local'],
-    direct,
-    env,
-  ).then(
-    (printed) => fail(`migrate of a project with its content in D1 applied: ${printed}`),
-    (error: unknown) => (error instanceof Error ? error.message : String(error)),
-  )
-  if (!answer.includes(UNMOVED)) fail(`migrate refused without telling the way: ${answer}`)
+  const hollware = join(direct, 'node_modules/.bin/hollware')
+  const unconverted = await refusalOfMigrate(hollware, direct, env)
+  if (!unconverted.includes(UNCONVERTED)) {
+    fail(`migrate refused without asking for convert-config: ${unconverted}`)
+  }
+  await convertConfig(hollware, direct, env)
+  const unmoved = await refusalOfMigrate(hollware, direct, env)
+  if (!unmoved.includes(UNMOVED)) fail(`migrate refused without telling the way: ${unmoved}`)
   rmSync(direct, { recursive: true, force: true })
 }
 
@@ -181,6 +214,8 @@ function takeTheTools(project: string, version: string): void {
   }
   writeFileSync(join(project, '.gitignore'), template.get('gitignore') ?? fail('no gitignore'))
   rmSync(join(project, 'worker-configuration.d.ts'), { force: true })
+  rmSync(join(project, 'package-lock.json'), { force: true })
+  rmSync(join(project, 'node_modules'), { recursive: true, force: true })
   const starter: Manifest & { scripts: Record<string, string> } = JSON.parse(
     template.get('package.json') ?? fail('the starter has no package.json'),
   )
@@ -292,14 +327,7 @@ async function main(): Promise<void> {
     upgrade(project, version)
     takeTheTools(project, version)
     await run('npm', ['install'], project, env)
-    const converted = await run(hollware, ['convert-config'], project, env)
-    process.stdout.write(converted)
-    if (!converted.startsWith('Wrote cloudflare.config.ts from wrangler.jsonc')) {
-      fail(`convert-config printed: ${converted}`)
-    }
-    if (!converted.includes('The local database DB keeps its content')) {
-      fail('convert-config did not keep the local database of the project')
-    }
+    await convertConfig(hollware, project, env)
     await migrated(
       hollware,
       project,

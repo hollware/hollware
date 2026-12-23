@@ -15,7 +15,7 @@ A Hollware project is configured by `cloudflare.config.ts`, as `@cloudflare/vite
 To upgrade a project of Hollware 2, in its directory:
 
 1. Move `hollware`, `@hollware/core`, `@hollware/server` and `@hollware/admin` to 3.0.0 together, and take the tool versions of a project `create-hollware@3.0.0 --no-install --no-git` makes: `@cloudflare/vite-plugin` 2.2.0, and `cf` 1.2.0 as a new devDependency.
-2. Install, then run `npx hollware convert-config`. Read the `cloudflare.config.ts` it writes, and commit it with the removal of `wrangler.jsonc`.
+2. Install, then run `npx hollware convert-config`. If npm answers `ERESOLVE`, as it does over the lockfile of a project whose tools are from 0.3.0, delete `package-lock.json` and `node_modules` and install again. Read the `cloudflare.config.ts` it writes, and commit it with the removal of `wrangler.jsonc`.
 3. Take these files of the new starter: `vite.config.ts` (the development override of `cloudflare()` sets env bindings, `{ type: 'text', value }`), `vitest.config.ts` (`cloudflareTest({ config: true, … })`, the migrations of `node_modules/@hollware/server/migrations`), `tsconfig.json` (`./.cloudflare/types/index.d.ts` in `types`) and `src/env.d.ts`, which types `SITES`. Delete `worker-configuration.d.ts`.
 4. In `package.json`, set the scripts `"types": "cf workers types"` and `"check": "cf workers types && vp check"`, and remove `types:check`. Add `.cloudflare/` to `.gitignore`.
 5. Run `npx hollware migrate --local` and `npm test`, then `npx hollware deploy`, which migrates the remote database first while the old Worker still serves.
