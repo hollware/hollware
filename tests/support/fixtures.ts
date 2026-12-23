@@ -21,7 +21,7 @@ export function publishedManifest(
     'packages/cli': ['vite'],
     'packages/client': ['webhooks'],
     'packages/core': ['webhooks'],
-    'packages/server': ['mcp-shims', 'otel-shims'],
+    'packages/server': ['entity-shims', 'mcp-shims', 'otel-shims', 'unicode-shims'],
   }
   const subs = subpaths[dir] ?? []
   const manifest: Record<string, unknown> = {

@@ -38,7 +38,7 @@ const SUBPATHS: Readonly<Record<string, readonly string[]>> = {
   cli: ['vite'],
   client: ['webhooks'],
   core: ['webhooks'],
-  server: ['mcp-shims', 'otel-shims'],
+  server: ['entity-shims', 'mcp-shims', 'otel-shims', 'unicode-shims'],
 }
 
 function sourceExports(name: string): Record<string, unknown> {

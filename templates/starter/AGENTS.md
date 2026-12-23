@@ -11,7 +11,8 @@ the Worker.
 - `src/worker.ts` stays as it is: `createHollware()` is the whole Worker.
 - `vite.config.ts` keeps its `build` and its `resolve` aliases: they give the MCP SDK the
   JSON Schema validator of `@hollware/server/mcp-shims` instead of a second copy it carries, and
-  `@hollware/server/otel-shims` for the OpenTelemetry API it calls only when told to.
+  `@hollware/server/otel-shims` for the OpenTelemetry API it calls only when told to; and the
+  Markdown parser its tables packed in `@hollware/server/entity-shims` and `unicode-shims`.
 - Content is never edited in files here. Write it through the MCP tools (`create_draft`,
   `update_draft`, `validate`, `publish`) of the Hollware at `HOLLWARE_PUBLIC_URL` + `/mcp`.
 - Run `pnpm test` and `pnpm exec cf workers types && pnpm exec vp check` after a change of `cloudflare.config.ts`, and `pnpm exec hollware doctor` when something does not work. The types of the bindings are generated, not committed, in .cloudflare/types; `src/env.d.ts` types `SITES`.

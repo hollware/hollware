@@ -963,6 +963,9 @@
       "createHollware": "value",
       "name": "value"
     },
+    "./entity-shims": {
+      "characterEntities": "value"
+    },
     "./mcp-shims": {
       "DefaultJsonSchemaValidator": "value",
       "process": "value"
@@ -976,6 +979,14 @@
       "metrics": "value",
       "propagation": "value",
       "trace": "value"
+    },
+    "./unicode-shims": {
+      "Any": "value",
+      "Cc": "value",
+      "Cf": "value",
+      "P": "value",
+      "S": "value",
+      "Z": "value"
     }
   },
   "@hollware/vue": {

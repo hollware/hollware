@@ -14,6 +14,8 @@ const read = (path: string) => file(path, readText(path))
 const ALIAS = `  "alias": {
     "@modelcontextprotocol/server/_shims": "@hollware/server/mcp-shims",
     "@opentelemetry/api": "@hollware/server/otel-shims",
+    "character-entities": "@hollware/server/entity-shims",
+    "uc.micro": "@hollware/server/unicode-shims",
   },
 `
 
@@ -213,6 +215,8 @@ describe('worker build', () => {
         { ...shims, zod: '/repo/zod-mini.ts' },
         { '@modelcontextprotocol/server/_shims': shims['@modelcontextprotocol/server/_shims'] },
         { ...shims, '@opentelemetry/api': '/repo/node_modules/@opentelemetry/api/index.js' },
+        { ...shims, 'character-entities': '/repo/node_modules/character-entities/index.js' },
+        { ...shims, 'uc.micro': '/repo/node_modules/uc.micro/build/index.mjs' },
         {
           ...shims,
           '@modelcontextprotocol/server/_shims': '/repo/packages/server/src/otel-shims.ts',
@@ -230,6 +234,8 @@ describe('worker build', () => {
         ALIAS.replace('@hollware/server/mcp-shims', '@modelcontextprotocol/server/_shims'),
         ALIAS.replace('mcp-shims",', 'mcp-shims",\n    "zod": "zod/mini",'),
         ALIAS.replace('    "@opentelemetry/api": "@hollware/server/otel-shims",\n', ''),
+        ALIAS.replace('    "character-entities": "@hollware/server/entity-shims",\n', ''),
+        ALIAS.replace('    "uc.micro": "@hollware/server/unicode-shims",\n', ''),
       ]) {
         expect(check({ conformance: wrangler(alias) })).toEqual([
           ['worker-build/conformance-as-deployed', 'w/wrangler.jsonc'],

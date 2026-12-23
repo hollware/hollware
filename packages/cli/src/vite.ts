@@ -246,7 +246,8 @@ export type HollwarePlugin = [HollwareBuildPlugin, HollwareChunksPlugin]
 /**
  * The Vite plugin that builds a Hollware Worker as Hollware measures it, for the project's
  * `vite.config.ts`, after `cloudflare()`: the MCP SDK's JSON Schema validator and OpenTelemetry
- * API answered by `@hollware/server`, minified, one startup chunk named by its hash, and the chunks
+ * API, and the tables of HTML character references and Unicode categories Markdown reads, answered by `@hollware/server`,
+ * minified, one startup chunk named by its hash, and the chunks
  * of `hollwareChunks()` after it. The project keeps `root: import.meta.dirname`, from which
  * `hollwareChunks()` names the lazy chunks, and gives the config no `build` and no `resolve` of its
  * own.
@@ -264,6 +265,8 @@ export function hollware(): HollwarePlugin {
                 SHIMS['@modelcontextprotocol/server/_shims'],
               ),
               '@opentelemetry/api': fromProject.resolve(SHIMS['@opentelemetry/api']),
+              'character-entities': fromProject.resolve(SHIMS['character-entities']),
+              'uc.micro': fromProject.resolve(SHIMS['uc.micro']),
             },
           },
         }

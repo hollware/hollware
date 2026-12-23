@@ -1010,13 +1010,15 @@ describe('hollwareChunks of hollware/vite', () => {
 describe('hollware of hollware/vite', () => {
   const repo = join(fileURLToPath(new URL('.', import.meta.url)), '../../..')
 
-  it('aliases the MCP SDK shims and the OpenTelemetry API to the files of @hollware/server the project resolves', () => {
+  it('aliases the MCP SDK shims, the OpenTelemetry API and the tables of Markdown to the files of @hollware/server the project resolves', () => {
     const [base] = hollware()
     expect(base.config({ root: join(repo, 'apps/playground') })).toStrictEqual({
       resolve: {
         alias: {
           '@modelcontextprotocol/server/_shims': join(repo, 'packages/server/src/mcp-shims.ts'),
           '@opentelemetry/api': join(repo, 'packages/server/src/otel-shims.ts'),
+          'character-entities': join(repo, 'packages/server/src/entity-shims.ts'),
+          'uc.micro': join(repo, 'packages/server/src/unicode-shims.ts'),
         },
       },
     })

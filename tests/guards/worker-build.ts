@@ -25,10 +25,14 @@ const PROJECT_ROOT = 'import.meta.dirname'
 const SHIMS = {
   '@modelcontextprotocol/server/_shims': '@hollware/server/mcp-shims',
   '@opentelemetry/api': '@hollware/server/otel-shims',
+  'character-entities': '@hollware/server/entity-shims',
+  'uc.micro': '@hollware/server/unicode-shims',
 }
 const SHIM_FILES = {
   '@modelcontextprotocol/server/_shims': '/packages/server/src/mcp-shims.ts',
   '@opentelemetry/api': '/packages/server/src/otel-shims.ts',
+  'character-entities': '/packages/server/src/entity-shims.ts',
+  'uc.micro': '/packages/server/src/unicode-shims.ts',
 }
 
 export interface WorkerPlugin {
@@ -126,7 +130,7 @@ export function checkWorkerBuild(input: {
     violations.push({
       rule: 'worker-build/mcp-shims',
       file: PLUGIN_SOURCE,
-      message: `Alias \`@modelcontextprotocol/server/_shims\` to the file of \`@hollware/server/mcp-shims\` and \`@opentelemetry/api\` to the file of \`@hollware/server/otel-shims\`, as the project resolves them, and nothing else: the MCP SDK inlines its own copy of @cfworker/json-schema in its shims, and @hollware/server/mcp-shims validates with the one Hollware already loads, about 6 KiB less gzipped; its OpenTelemetry runs only with \`openTelemetry: true\`, which Hollware never sets, and @hollware/server/otel-shims answers its imports with nothing, about 2.7 KiB less.`,
+      message: `Alias \`@modelcontextprotocol/server/_shims\` to the file of \`@hollware/server/mcp-shims\` and \`@opentelemetry/api\` to the file of \`@hollware/server/otel-shims\`, \`character-entities\` to the file of \`@hollware/server/entity-shims\` and \`uc.micro\` to the file of \`@hollware/server/unicode-shims\`, as the project resolves them, and nothing else: the MCP SDK inlines its own copy of @cfworker/json-schema in its shims, and @hollware/server/mcp-shims validates with the one Hollware already loads, about 6 KiB less gzipped; its OpenTelemetry runs only with \`openTelemetry: true\`, which Hollware never sets, and @hollware/server/otel-shims answers its imports with nothing, about 2.7 KiB less; and @hollware/server/entity-shims packs the same 2,125 character references the Markdown parser reads, about 5 KiB less, as @hollware/server/unicode-shims packs its Unicode categories, about 1 KiB less.`,
     })
   }
   const wrangler = parseJsonc(conformance.text)
@@ -134,7 +138,7 @@ export function checkWorkerBuild(input: {
     violations.push({
       rule: 'worker-build/conformance-as-deployed',
       file: conformance.path,
-      message: `Give the conformance Worker \`alias: ${JSON.stringify(SHIMS)}\` in its wrangler.config.ts, and no other alias: the suite runs against the MCP SDK as a project deploys it, with the JSON Schema validator of @hollware/server/mcp-shims and no OpenTelemetry API.`,
+      message: `Give the conformance Worker \`alias: ${JSON.stringify(SHIMS)}\` in its wrangler.config.ts, and no other alias: the suite runs against the MCP SDK as a project deploys it, with the JSON Schema validator of @hollware/server/mcp-shims no OpenTelemetry API and the packed tables of Markdown.`,
     })
   }
   return violations
