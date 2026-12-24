@@ -41,7 +41,7 @@ function readSecretName(path: string, raw: unknown, problems: Problems): string 
     typeof raw === 'string' && RESERVED_SECRET.test(raw)
       ? `names ${quote(raw)}, a secret of Hollware or of Cloudflare`
       : wrongType(raw, 'the name of a Worker secret'),
-    'Name the Worker secret that holds the client secret, such as "GOOGLE_CLIENT_SECRET", and set it with wrangler secret put.',
+    'Name the Worker secret that holds the client secret, such as "GOOGLE_CLIENT_SECRET", and set it with wrangler secret put --name <your Worker>.',
   )
   return null
 }

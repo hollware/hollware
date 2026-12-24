@@ -42,7 +42,7 @@ The translator, the auditor and the reviewer of every pending review still run f
 the Worker's own cron trigger, `scheduled`) with a personal token of the site:
 
 ```sh
-wrangler secret put HOLLWARE_AGENT_TOKEN
+wrangler secret put HOLLWARE_AGENT_TOKEN --name hollware-agents
 ```
 
 Without `HOLLWARE_AGENT_TOKEN` those roles log that they skip, and only `handle` works.

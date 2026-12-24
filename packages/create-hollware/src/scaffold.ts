@@ -59,7 +59,7 @@ export const USAGE = [
   '                   by it, and they may sign in with it through a provider',
   '  --auth <kind>    Sign in through google, microsoft, github, oidc or cloudflare-access, with:',
   '  --client-id <id> The client id of the app registered with the provider (not Access); its',
-  '                   secret is the Worker secret <KIND>_CLIENT_SECRET, set with wrangler secret put',
+  '                   secret is the Worker secret <KIND>_CLIENT_SECRET, set with wrangler secret put --name',
   '  --tenant <id>    microsoft: the id or domain of your directory',
   '  --issuer <url>   oidc: the https:// issuer',
   '  --team-domain <domain>',
@@ -284,7 +284,7 @@ function secretLines(choices: Choices): string[] {
   if (secret === undefined) return []
   return [
     `Put the client secret of the provider in .dev.vars as ${secret}=…, and before deploying:`,
-    `  ${choices.pm} exec wrangler secret put ${secret}`,
+    `  ${choices.pm} exec wrangler secret put ${secret} --name ${choices.name}`,
     '',
   ]
 }

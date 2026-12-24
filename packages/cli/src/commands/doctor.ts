@@ -292,7 +292,7 @@ export function checkProviderSecrets(cwd: string, config: Json, target: Target):
       : fail(
           'provider-secrets',
           `the config names ${missing.join(', ')}, which neither .dev.vars nor vars sets, so sign-in through that provider fails`,
-          `Add ${missing.map((name) => `${name}=…`).join(', ')} to .dev.vars, and run wrangler secret put ${missing[0] ?? ''} before you deploy.`,
+          `Add ${missing.map((name) => `${name}=…`).join(', ')} to .dev.vars, and run wrangler secret put ${missing[0] ?? ''} --name ${String(config['name'])} before you deploy.`,
         ),
   ]
 }

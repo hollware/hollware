@@ -95,7 +95,7 @@ Run `*.workerd.test.ts` in `server:workerd` with local D1 and SiteStores.
   off older admin sessions immediately. Retain unresolved origins in D1 until grant checks or cleanup retry them. Cleanup adopts one pending origin per turn before scanning grants.
   Access and refresh after the cutoff need no legacy lookup for new grants. If KV cannot classify an older grant, return 503 with Retry-After without revoking it; /oauth/token answers it as OAuth `temporarily_unavailable`. Never assume an unknown client is a third-party app: the account page lists such a grant with `admin: null` and refuses its revoke with 503, and decides a grant newer than the cutoff from D1 alone.
   See `tests/http/account.workerd.test.ts`.
-- Only an admin session queues a ChangeSet activation, so sign-out everywhere cancels every activation asked before it (`tests/ops/changeset-activate.workerd.test.ts`).
+- Only an admin session queues a ChangeSet activation: a personal token, an agent and any other OAuth app are refused when they ask, so `mayActivate` takes no actor and sign-out everywhere cancels every activation asked before it, on purpose (`tests/ops/changeset-activate.workerd.test.ts`, "is refused to an agent or a token" and "is refused to another app").
 
 ## Decisions
 

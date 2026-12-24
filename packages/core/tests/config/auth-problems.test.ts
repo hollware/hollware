@@ -5,7 +5,7 @@ import { configWith, problemsOf } from './support.ts'
 const authWith = (auth: unknown) => ({ ...configWith(), auth })
 
 const SECRET_FIX =
-  'Name the Worker secret that holds the client secret, such as "GOOGLE_CLIENT_SECRET", and set it with wrangler secret put.'
+  'Name the Worker secret that holds the client secret, such as "GOOGLE_CLIENT_SECRET", and set it with wrangler secret put --name <your Worker>.'
 const TENANT_FIX = 'Use the id (a GUID) or the domain of your own Microsoft Entra directory.'
 const KIND_FIX =
   'Use kind "google", "microsoft", "github", "oidc" or "cloudflare-access", as { kind: "google", clientId: "…", clientSecret: "GOOGLE_CLIENT_SECRET" }.'

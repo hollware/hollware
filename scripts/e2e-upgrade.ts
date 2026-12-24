@@ -221,8 +221,11 @@ async function takeTheTools(project: string, env: NodeJS.ProcessEnv): Promise<vo
   if (manifest.scripts['types'] !== starter.scripts['types']) {
     fail(`convert-config left the script types at ${manifest.scripts['types']}`)
   }
-  for (const path of ['tsconfig.json', 'src/env.d.ts']) {
-    if (!existsSync(join(project, path))) fail(`convert-config left no ${path}`)
+  const types = template.get('src/env.d.ts') ?? fail('the starter has no src/env.d.ts')
+  const envTypes = join(project, 'src/env.d.ts')
+  const moved = readFileSync(join(project, 'src/worker.ts'), 'utf8').includes('SiteStore')
+  if (existsSync(envTypes) !== moved || (moved && readFileSync(envTypes, 'utf8') !== types)) {
+    fail('convert-config types SITES in src/env.d.ts only for a Worker that exports SiteStore')
   }
   for (const path of OWN_FILES) {
     writeFileSync(join(project, path), template.get(path) ?? fail(`the starter has no ${path}`))

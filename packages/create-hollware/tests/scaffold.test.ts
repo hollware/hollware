@@ -238,7 +238,7 @@ describe('create-hollware <dir>', () => {
       'ops@contoso.com',
       '--local',
     ])
-    expect(out.join('\n')).toContain('wrangler secret put MICROSOFT_CLIENT_SECRET')
+    expect(out.join('\n')).toContain('wrangler secret put MICROSOFT_CLIENT_SECRET --name blog-cms')
     expect(existsSync(join(cwd, 'blog-cms', 'src', 'worker.ts'))).toBe(true)
   })
 
