@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import {
   buildsWithVite,
+  configuresByMode,
   customDomainOf,
   deadLetterQueuesOf,
   withCustomDomain,
@@ -291,6 +292,100 @@ describe('hollware deploy', () => {
     ])
   })
 
+  const modes = (
+    staging: string,
+    prod: string,
+  ) => `import { bindings, defineConfig } from 'cf/config'
+
+export default defineConfig(({ mode }) => {
+  if (mode === 'staging') {
+    return {
+      worker: {
+        name: 'cms-staging',
+        compatibilityDate: '2026-10-06',
+        env: { HOLLWARE_PUBLIC_URL: bindings.text('${staging}'), DB: bindings.d1({ name: 'a' }) },
+      },
+    }
+  }
+  return {
+    worker: {
+      name: 'cms',
+      compatibilityDate: '2026-10-06',
+      env: { HOLLWARE_PUBLIC_URL: bindings.text('${prod}'), DB: bindings.d1({ name: 'b' }) },
+    },
+  }
+})
+`
+
+  it.each([[[]], [['--url', 'https://cms-staging.ada.workers.dev']]])(
+    'uploads nothing when it cannot write the public URL of a mode, given %j',
+    async (options) => {
+      const fake = fakeWrangler()
+      const text = modes('http://localhost:5199', 'https://cms.example.com')
+      const cwd = project({ 'cloudflare.config.ts': text })
+
+      const { code, err } = await run(['--mode', 'staging', 'deploy', ...options], {
+        cwd,
+        ...tools(fake),
+      })
+
+      expect(code).toBe(1)
+      expect(err).toEqual([
+        'hollware deploy: cloudflare.config.ts sets HOLLWARE_PUBLIC_URL 2 times (one for each mode?): write the public URL of this deployment in its mode by hand, then deploy again.',
+      ])
+      expect(fake.calls).toEqual([])
+      expect(readFileSync(join(cwd, 'cloudflare.config.ts'), 'utf8')).toBe(text)
+    },
+  )
+
+  it('leaves the domain of a mode to its owner, and names it until that mode serves it', async () => {
+    const answers = () =>
+      fakeWrangler(
+        ok(NONE_PENDING),
+        ok(NONE_PENDING),
+        BUILT,
+        ok(DEPLOYED),
+        ok(HAS_MASTER),
+        d1([{ id: 'usr_1' }]),
+      )
+    const text = modes('https://staging.example.com', 'https://cms.example.com')
+    const served = text.replace(
+      "      name: 'cms',\n",
+      "      name: 'cms',\n      domains: ['cms.example.com'],\n",
+    )
+    const deployed = async (mode: string, config: string) => {
+      const cwd = project({ 'cloudflare.config.ts': config })
+      const { code, out } = await run(['--mode', mode, 'deploy'], { cwd, ...tools(answers()) })
+      expect(readFileSync(join(cwd, 'cloudflare.config.ts'), 'utf8')).toBe(config)
+      return [code, out.filter((line) => line.includes('by mode'))]
+    }
+    const missing = (host: string) =>
+      `cloudflare.config.ts configures its worker by mode: add domains: ['${host}'] to the worker of this mode, unless something else serves ${host}.`
+
+    expect(await deployed('production', text)).toEqual([0, [missing('cms.example.com')]])
+    expect(await deployed('production', served)).toEqual([0, []])
+    expect(await deployed('staging', served)).toEqual([0, [missing('staging.example.com')]])
+    const other = served.replace(
+      "        name: 'cms-staging',\n",
+      "        name: 'cms-staging',\n        domains: ['other.example.com'],\n",
+    )
+    expect(await deployed('staging', other)).toEqual([0, [missing('staging.example.com')]])
+  })
+
+  it('writes a workers.dev URL from --url before its only deploy', async () => {
+    const fake = fakeWrangler(BUILT, ok(DEPLOYED), ok(HAS_MASTER), ok(NONE_PENDING), d1([]))
+    const deploy = setup(fake, 'http://localhost:5199')
+
+    const { code, out } = await deploy.run(['deploy', '--url', 'https://cms.ada.workers.dev'])
+
+    expect(code).toBe(0)
+    expect(fake.calls.map((call) => call.args[0])).toEqual(['vp', 'cf', 'secret', 'd1', 'd1'])
+    expect(deploy.config()).toBe(config('https://cms.ada.workers.dev'))
+    expect(out[0]).toBe(
+      'Set HOLLWARE_PUBLIC_URL to https://cms.ada.workers.dev in cloudflare.config.ts.',
+    )
+  })
+
   it('leaves domains of its own as they are, and says which domain is missing', async () => {
     const fake = fakeWrangler(
       ok(NONE_PENDING),
@@ -482,7 +577,7 @@ describe('hollware deploy', () => {
 
     expect(code).toBe(1)
     expect(err).toEqual([
-      'hollware deploy: the project has no vite.config.ts to build it with vp: cf deploys the build of @cloudflare/vite-plugin.',
+      'hollware deploy: the project has no vite.config.ts to build it with vp: from 3.0 on, hollware deploy uploads only the build of @cloudflare/vite-plugin. Add the vite.config.ts of a new project (npm create hollware).',
     ])
   })
 })
@@ -544,6 +639,18 @@ describe('the helpers of deploy', () => {
     expect(() => withCustomDomain("worker: { name: 'x' }", 'cms.example.com')).toThrow(
       "cloudflare.config.ts names no worker on a line of its own. Add domains: ['cms.example.com'] to its worker.",
     )
+  })
+
+  it('tells a config that reads its mode from one that only names a placement mode', () => {
+    expect(
+      [
+        'defineConfig(({ mode }) => ({}))',
+        'defineConfig(async ({ command, mode }: Context) => ({}))',
+        'defineConfig((context) => (context.mode === "a" ? a : b))',
+        "defineConfig({ worker: { placement: { mode: 'smart' } } })",
+        config('https://a.example'),
+      ].map(configuresByMode),
+    ).toEqual([true, true, true, false, false])
   })
 
   it('builds only a project with a Vite config', () => {

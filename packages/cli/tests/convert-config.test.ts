@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { convertToWranglerConfig, loadAndParseConfig } from '@cloudflare/config'
 import { describe, expect, it } from 'vite-plus/test'
@@ -451,6 +451,24 @@ export default defineConfig({
 `)
   })
 
+  it('imports only the helpers it calls, whatever the comments and the values name', async () => {
+    const dir = dirs.make({
+      'wrangler.jsonc': `{
+  "name": "w",
+  "compatibility_date": "2026-10-06",
+  "vars": {
+    // see exports.durableObject and triggers.queue
+    "A": "exports.worker"
+  }
+}
+`,
+    })
+    await run(['convert-config'], { cwd: dir })
+    expect(read(dir, 'cloudflare.config.ts').split('\n')[0]).toBe(
+      "import { bindings, defineConfig } from 'cf/config'",
+    )
+  })
+
   it('puts a comment it cannot place above anything at the top of the file', async () => {
     const dir = dirs.make({
       'wrangler.jsonc': `// The project of the team.
@@ -507,6 +525,27 @@ export default defineConfig({
       read(dir, '.wrangler/hollware-backups/keep.sql'),
     ]).toEqual(['rows', 'wal', 'content', 'backup'])
     expect(existsSync(join(dir, '.wrangler', 'state', 'v3'))).toBe(false)
+  })
+
+  it('keeps wrangler.jsonc until the local state is moved, so running it again finishes the move', async () => {
+    const d1 = '.wrangler/state/v3/d1/miniflare-D1DatabaseObject'
+    const old = `${d1}/e7352547963de7050bd7d94658afc4fe78b61811b7815da12d90be8e863abf4d.sqlite`
+    const dir = project({
+      'wrangler.jsonc': fixture('starter-2.4.0'),
+      [old]: 'rows',
+      [`${old}-wal`]: 'wal',
+      '.cloudflare/state': 'a file where the directory goes',
+    })
+
+    await expect(run(['convert-config'], { cwd: dir })).rejects.toThrow('EEXIST')
+    const kept = existsSync(join(dir, 'wrangler.jsonc'))
+    rmSync(join(dir, '.cloudflare', 'state'))
+    const second = await run(['convert-config'], { cwd: dir })
+
+    const now = `.cloudflare/state/v3/d1/miniflare-D1DatabaseObject/302bf599c241bc344db11e78bd323b864bb20b1749474aab0999968f90324fcb.sqlite`
+    expect([kept, second.code]).toEqual([true, 0])
+    expect([read(dir, now), read(dir, `${now}-wal`)]).toEqual(['rows', 'wal'])
+    expect(existsSync(join(dir, 'wrangler.jsonc'))).toBe(false)
   })
 
   it('keeps the name of a deployed database, and leaves a .cloudflare/state that exists already', async () => {

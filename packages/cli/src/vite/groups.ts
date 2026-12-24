@@ -7,10 +7,15 @@ export const LAZY_MERGE_BYTES = 98_304
 
 export const SHIMS = {
   '@modelcontextprotocol/server/_shims': '@hollware/server/mcp-shims',
-  '@opentelemetry/api': '@hollware/server/otel-shims',
   'character-entities': '@hollware/server/entity-shims',
   'uc.micro': '@hollware/server/unicode-shims',
 } as const
+
+export const TELEMETRY_API = '@opentelemetry/api'
+
+export const TELEMETRY_SHIM = '@hollware/server/otel-shims'
+
+export const MCP_SDK = /\/node_modules\/@modelcontextprotocol\/server\//
 
 export interface WorkerBuild {
   readonly build: {

@@ -1,10 +1,10 @@
 import { createHash, createHmac } from 'node:crypto'
 import { existsSync, mkdirSync, renameSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 
 const D1_OBJECTS = 'miniflare-D1DatabaseObject'
 
-const SQLITE_FILES = ['.sqlite', '.sqlite-wal', '.sqlite-shm']
+const SQLITE_FILES = ['.sqlite-wal', '.sqlite-shm', '.sqlite']
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -44,14 +44,11 @@ export function databaseMoves(wrangler: unknown): DatabaseMove[] {
 export function moveLocalState(cwd: string, wrangler: unknown): string[] {
   const old = join(cwd, '.wrangler', 'state', 'v3')
   const state = join(cwd, '.cloudflare', 'state')
-  if (!existsSync(old) || existsSync(state)) return []
-  const next = join(state, 'v3')
-  mkdirSync(dirname(next), { recursive: true })
-  renameSync(old, next)
+  if (!existsSync(old) || existsSync(join(state, 'v3'))) return []
   const lines = [
     'Moved the local state of .wrangler/state to .cloudflare/state, where vp dev keeps it now.',
   ]
-  const objects = join(next, 'd1', D1_OBJECTS)
+  const objects = join(old, 'd1', D1_OBJECTS)
   for (const move of databaseMoves(wrangler)) {
     const from = localObjectId(D1_OBJECTS, move.from)
     const to = localObjectId(D1_OBJECTS, move.to)
@@ -67,5 +64,7 @@ export function moveLocalState(cwd: string, wrangler: unknown): string[] {
       `The local database ${move.binding} keeps its content: Miniflare names it ${move.to} now, not ${move.from}.`,
     )
   }
+  mkdirSync(state, { recursive: true })
+  renameSync(old, join(state, 'v3'))
   return lines
 }

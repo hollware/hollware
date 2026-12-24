@@ -643,9 +643,17 @@ function config(builder: WorkerBuilder, fields: ReadonlyMap<string, Field>): Nod
   return { kind: 'object', entries, expand: true }
 }
 
-function importOf(body: string): string {
+function callsOf(node: Node): string[] {
+  if (node.kind === 'code') return []
+  if (node.kind === 'call') return [node.callee, ...node.args.flatMap(callsOf)]
+  const inner = node.kind === 'object' ? node.entries : node.items
+  return inner.flatMap((entry) => callsOf(entry.value))
+}
+
+function importOf(nodes: readonly Node[]): string {
+  const calls = nodes.flatMap(callsOf)
   const helpers = ['bindings', 'defineConfig', 'exports', 'triggers'].filter(
-    (name) => name === 'defineConfig' || body.includes(`${name}.`),
+    (name) => name === 'defineConfig' || calls.some((callee) => callee.startsWith(`${name}.`)),
   )
   return `import { ${helpers.join(', ')} } from 'cf/config'\n`
 }
@@ -714,5 +722,8 @@ export function convertWrangler(text: string, file: string): Conversion {
     fallback.main === undefined
       ? ''
       : `import * as entrypoint from ${quote(fallback.main)} with { type: 'cf-worker' }\n`
-  return { config: `${header}${importOf(body)}${entry}\n${body}`, tooling: tooling(top) }
+  return {
+    config: `${header}${importOf([base, ...modes.map((mode) => mode.node)])}${entry}\n${body}`,
+    tooling: tooling(top),
+  }
 }

@@ -87,10 +87,27 @@ export function withPublicUrl(text: string, url: string): string {
     throw new CliError(
       found === 0
         ? `${CONFIG_FILE} has no HOLLWARE_PUBLIC_URL: bindings.text('<url>') in the env of its worker. Add it, with the public URL of the Worker.`
-        : `${CONFIG_FILE} sets HOLLWARE_PUBLIC_URL ${found} times (one for each mode?): set the public URL of this deployment by hand, or deploy with --url.`,
+        : `${CONFIG_FILE} sets HOLLWARE_PUBLIC_URL ${found} times (one for each mode?): write the public URL of this deployment in its mode by hand, then deploy again.`,
     )
   }
   return text.replace(PUBLIC_URL_VALUE, (_match, key: string) => `${key}${quoted(url)}`)
+}
+
+const BY_MODE = /\(\s*\{[^{}]*\bmode\b[^{}]*\}[^()]*\)\s*=>|\.mode\b/
+
+export function configuresByMode(text: string): boolean {
+  return BY_MODE.test(text) || (text.match(PUBLIC_URL_VALUE)?.length ?? 0) > 1
+}
+
+function servesDomain(config: unknown, host: string): boolean {
+  const routes: unknown =
+    typeof config === 'object' && config !== null ? Reflect.get(config, 'routes') : undefined
+  if (!Array.isArray(routes)) return false
+  const items: readonly unknown[] = routes
+  return items.some(
+    (route) =>
+      typeof route === 'object' && route !== null && Reflect.get(route, 'pattern') === host,
+  )
 }
 
 export function deadLetterQueuesOf(config: unknown): string[] {
@@ -138,7 +155,7 @@ export function buildsWithVite(cwd: string): boolean {
 async function build(io: Io): Promise<void> {
   if (io.vp === undefined || !buildsWithVite(io.cwd)) {
     throw new CliError(
-      'the project has no vite.config.ts to build it with vp: cf deploys the build of @cloudflare/vite-plugin.',
+      'the project has no vite.config.ts to build it with vp: from 3.0 on, hollware deploy uploads only the build of @cloudflare/vite-plugin. Add the vite.config.ts of a new project (npm create hollware).',
     )
   }
   const built = await io.vp(['build', ...(io.mode === undefined ? [] : ['--mode', io.mode])])
@@ -177,12 +194,18 @@ export async function deploy(argv: readonly string[], io: Io): Promise<number> {
   const known =
     asked ?? (configured !== undefined && !isLoopback(configured) ? configured : undefined)
   const domain = known === undefined ? undefined : customDomainOf(known)
-  let written = configured
-  if (known !== undefined && domain !== undefined) {
-    const before = readFileSync(file, 'utf8')
+  const before = readFileSync(file, 'utf8')
+  if (known === undefined) {
+    withPublicUrl(before, 'https://hollware.workers.dev')
+  } else {
     const withUrl = known === configured ? before : withPublicUrl(before, known)
-    const after = withCustomDomain(withUrl, domain)
-    if (after === withUrl && !withUrl.includes(quoted(domain))) {
+    const byMode = configuresByMode(withUrl)
+    const after = domain === undefined || byMode ? withUrl : withCustomDomain(withUrl, domain)
+    if (domain !== undefined && byMode && !servesDomain(project.wrangler, domain)) {
+      io.out(
+        `${CONFIG_FILE} configures its worker by mode: add domains: [${quoted(domain)}] to the worker of this mode, unless something else serves ${domain}.`,
+      )
+    } else if (domain !== undefined && after === withUrl && !withUrl.includes(quoted(domain))) {
       io.out(
         `${CONFIG_FILE} has domains of its own and none for ${domain}: add ${quoted(domain)} to them.`,
       )
@@ -190,10 +213,11 @@ export async function deploy(argv: readonly string[], io: Io): Promise<number> {
     if (after !== before) {
       writeFileSync(file, after)
       io.out(
-        `Serving the Worker at ${domain}: set HOLLWARE_PUBLIC_URL and its domain in ${CONFIG_FILE}.`,
+        domain === undefined || byMode
+          ? `Set HOLLWARE_PUBLIC_URL to ${known} in ${CONFIG_FILE}.`
+          : `Serving the Worker at ${domain}: set HOLLWARE_PUBLIC_URL and its domain in ${CONFIG_FILE}.`,
       )
     }
-    written = known
   }
 
   const deployedBefore = configured !== undefined && !isLoopback(configured)
@@ -208,7 +232,7 @@ export async function deploy(argv: readonly string[], io: Io): Promise<number> {
       'cf deployed the Worker but printed no workers.dev URL. Run "hollware deploy --url <the public URL of the Worker>".',
     )
   }
-  if (url !== written) {
+  if (known === undefined) {
     writeFileSync(file, withPublicUrl(readFileSync(file, 'utf8'), url))
     io.out(`Set HOLLWARE_PUBLIC_URL to ${url} in ${CONFIG_FILE}. Deploying again with it ...`)
     await cfDeploy(io)

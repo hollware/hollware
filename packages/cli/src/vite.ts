@@ -3,9 +3,12 @@ import { join, resolve } from 'node:path'
 import { chunkPlanner, type ChunkPlanner, type ModuleTest } from './vite/chunks.ts'
 import {
   LAZY_MERGE_BYTES,
+  MCP_SDK,
   PREVIEW_MODULES,
   READ_MODULES,
   SHIMS,
+  TELEMETRY_API,
+  TELEMETRY_SHIM,
   workerBuild,
   type WorkerBuild,
 } from './vite/groups.ts'
@@ -235,10 +238,12 @@ export function hollwareChunks(options: HollwareChunksOptions = {}): HollwareChu
 
 export interface HollwareBuildPlugin {
   readonly name: 'hollware'
+  readonly enforce: 'pre'
   config(config: { readonly root?: string | undefined }): {
     readonly resolve: { readonly alias: Record<keyof typeof SHIMS, string> }
   }
   configEnvironment(): WorkerBuild
+  resolveId(id: string, importer?: string): string | undefined
 }
 
 export type HollwarePlugin = [HollwareBuildPlugin, HollwareChunksPlugin]
@@ -246,25 +251,27 @@ export type HollwarePlugin = [HollwareBuildPlugin, HollwareChunksPlugin]
 /**
  * The Vite plugin that builds a Hollware Worker as Hollware measures it, for the project's
  * `vite.config.ts`, after `cloudflare()`: the MCP SDK's JSON Schema validator and OpenTelemetry
- * API, and the tables of HTML character references and Unicode categories Markdown reads, answered by `@hollware/server`,
+ * API, for the SDK alone, and the tables of HTML character references and Unicode categories Markdown reads, answered by `@hollware/server`,
  * minified, one startup chunk named by its hash, and the chunks
  * of `hollwareChunks()` after it. The project keeps `root: import.meta.dirname`, from which
  * `hollwareChunks()` names the lazy chunks, and gives the config no `build` and no `resolve` of its
  * own.
  */
 export function hollware(): HollwarePlugin {
+  let telemetry: string | undefined
   return [
     {
       name: 'hollware',
+      enforce: 'pre',
       config(config) {
         const fromProject = createRequire(join(resolve(config.root ?? '.'), 'package.json'))
+        telemetry = fromProject.resolve(TELEMETRY_SHIM)
         return {
           resolve: {
             alias: {
               '@modelcontextprotocol/server/_shims': fromProject.resolve(
                 SHIMS['@modelcontextprotocol/server/_shims'],
               ),
-              '@opentelemetry/api': fromProject.resolve(SHIMS['@opentelemetry/api']),
               'character-entities': fromProject.resolve(SHIMS['character-entities']),
               'uc.micro': fromProject.resolve(SHIMS['uc.micro']),
             },
@@ -272,6 +279,11 @@ export function hollware(): HollwarePlugin {
         }
       },
       configEnvironment: workerBuild,
+      resolveId(id, importer) {
+        return id === TELEMETRY_API && MCP_SDK.test((importer ?? '').replaceAll('\\', '/'))
+          ? telemetry
+          : undefined
+      },
     },
     hollwareChunks(),
   ]

@@ -1010,18 +1010,33 @@ describe('hollwareChunks of hollware/vite', () => {
 describe('hollware of hollware/vite', () => {
   const repo = join(fileURLToPath(new URL('.', import.meta.url)), '../../..')
 
-  it('aliases the MCP SDK shims, the OpenTelemetry API and the tables of Markdown to the files of @hollware/server the project resolves', () => {
+  it('aliases the MCP SDK shims and the tables of Markdown to the files of @hollware/server the project resolves', () => {
     const [base] = hollware()
     expect(base.config({ root: join(repo, 'apps/playground') })).toStrictEqual({
       resolve: {
         alias: {
           '@modelcontextprotocol/server/_shims': join(repo, 'packages/server/src/mcp-shims.ts'),
-          '@opentelemetry/api': join(repo, 'packages/server/src/otel-shims.ts'),
           'character-entities': join(repo, 'packages/server/src/entity-shims.ts'),
           'uc.micro': join(repo, 'packages/server/src/unicode-shims.ts'),
         },
       },
     })
+  })
+
+  it('answers the OpenTelemetry API to the MCP SDK alone, before Vite resolves it', () => {
+    const [base] = hollware()
+    base.config({ root: join(repo, 'apps/playground') })
+    const sdk = '/repo/node_modules/@modelcontextprotocol/server/dist/index.mjs'
+    const shim = join(repo, 'packages/server/src/otel-shims.ts')
+    expect(base.enforce).toBe('pre')
+    expect([
+      base.resolveId('@opentelemetry/api', sdk),
+      base.resolveId('@opentelemetry/api', sdk.replaceAll('/', '\\')),
+      base.resolveId('@opentelemetry/api', '/repo/node_modules/@sentry/cloudflare/index.js'),
+      base.resolveId('@opentelemetry/api', '/repo/src/index.ts'),
+      base.resolveId('@opentelemetry/api'),
+      base.resolveId('zod', sdk),
+    ]).toEqual([shim, shim, undefined, undefined, undefined, undefined])
   })
 
   it('minifies the Worker, names its chunks by their hash with one startup chunk first, and leaves the rest to hollwareChunks()', () => {
