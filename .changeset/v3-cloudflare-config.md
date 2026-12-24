@@ -22,4 +22,6 @@ To upgrade a project of Hollware 2, in its directory:
 
 A project of 1.x goes through 1.15, where `hollware move-site` moves each site to its SiteStore, and 2.2.2 first.
 
+The move is one way: once a Worker is deployed from `cloudflare.config.ts`, Cloudflare takes no deploy that declares its Durable Objects with `migrations`. To deploy 2.x again, replace `migrations` in its `wrangler.jsonc` with `"exports": { "SiteStore": { "type": "durable-object", "storage": "sqlite" } }`.
+
 A project whose environments were `env.<name>` of `wrangler.jsonc` builds each with `vp build --mode <name>`, uploads it with `cf deploy --prebuilt`, and runs `hollware --mode <name> migrate --remote`. Guide: https://hollware.com/docs/upgrade/

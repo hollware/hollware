@@ -1,6 +1,8 @@
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vite-plus/test'
+import { parse } from 'yaml'
 
+import { TOOLS } from '../../packages/cli/src/convert/project.ts'
 import { starterTemplate, templateManifest, templateTsconfig } from '../../scripts/sync-starter.ts'
 import { readText } from '../support/repo.ts'
 
@@ -59,6 +61,19 @@ describe('the template of create-hollware', () => {
     })
     expect(() => templateManifest({ dependencies: { zod: '^4.0.0' } }, {})).toThrow(
       'zod of the starter is "^4.0.0": use workspace:* or catalog:',
+    )
+  })
+
+  it('is what convert-config brings an older project to: its tools, at the versions of the catalog', () => {
+    const { catalog } = parse(readText('pnpm-workspace.yaml'))
+    const { devDependencies } = JSON.parse(readText('templates/starter/package.json'))
+
+    expect(TOOLS).toEqual(
+      Object.fromEntries(
+        Object.keys(devDependencies)
+          .filter((name) => devDependencies[name] === 'catalog:')
+          .map((name) => [name, catalog[name]]),
+      ),
     )
   })
 

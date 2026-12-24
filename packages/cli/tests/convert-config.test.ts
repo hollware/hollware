@@ -2,7 +2,6 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync } from '
 import { join } from 'node:path'
 import { convertToWranglerConfig, loadAndParseConfig } from '@cloudflare/config'
 import { describe, expect, it } from 'vite-plus/test'
-import { starterTemplate } from '../../../scripts/sync-starter.ts'
 import { TOOLS } from '../src/convert/project.ts'
 import { run } from './support/io.ts'
 import { tempDirs } from './support/project.ts'
@@ -539,17 +538,30 @@ export default defineConfig({
 
   it('takes the tools of this starter in a project of the 2.5.1 starter', async () => {
     const dir = project(starter251())
-    const template = starterTemplate(join(import.meta.dirname, '..', '..', '..'))
     const outcome = await run(['convert-config'], { cwd: dir })
     expect(outcome.code).toBe(0)
-    expect(JSON.parse(read(dir, 'package.json'))).toEqual(
-      JSON.parse((template.get('package.json') ?? '').replaceAll('HOLLWARE_VERSION', '2.5.1')),
-    )
-    expect(JSON.parse(read(dir, 'tsconfig.json'))).toEqual(
-      JSON.parse(template.get('tsconfig.json') ?? ''),
-    )
-    expect(read(dir, '.gitignore')).toBe(template.get('gitignore'))
-    expect(read(dir, 'src/env.d.ts')).toBe(template.get('src/env.d.ts'))
+    expect(JSON.parse(read(dir, 'package.json'))).toMatchObject({
+      scripts: {
+        dev: 'vp dev',
+        build: 'vp build',
+        test: 'vp test',
+        check: 'cf workers types && vp check',
+        types: 'cf workers types',
+        deploy: 'hollware deploy',
+        doctor: 'hollware doctor',
+      },
+      dependencies: { '@hollware/core': '2.5.1', '@hollware/server': '2.5.1' },
+      devDependencies: { ...TOOLS, '@hollware/admin': '2.5.1', hollware: '2.5.1' },
+    })
+    expect(read(dir, 'package.json')).not.toContain('types:check')
+    expect(JSON.parse(read(dir, 'tsconfig.json'))).toMatchObject({
+      compilerOptions: {
+        types: ['./.cloudflare/types/index.d.ts', '@cloudflare/vitest-plugin/types'],
+      },
+      include: ['.cloudflare/types/index.d.ts', 'src', 'test'],
+    })
+    expect(read(dir, '.gitignore')).toBe(read(STARTER, 'gitignore'))
+    expect(read(dir, 'src/env.d.ts')).toBe(read(STARTER, 'src/env.d.ts'))
     const steps = (outcome.out[0] ?? '').split('\n').filter((line) => line.startsWith('  - '))
     expect(steps.map((line) => line.split(':')[0])).toEqual([
       '  - vite.config.ts',
