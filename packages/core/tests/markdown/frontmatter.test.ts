@@ -71,6 +71,16 @@ describe('frontmatter that parses', () => {
     ])
   })
 
+  it('is no frontmatter when the dashes at the top are never closed, and the file is all body', async () => {
+    const { frontmatter, document } = await accepted('---\ntitle: a\n\nBody.')
+    expect(frontmatter).toStrictEqual({})
+    expect(document.nodes).toStrictEqual([
+      ['hr', {}],
+      ['p', {}, 'title: a'],
+      ['p', {}, 'Body.'],
+    ])
+  })
+
   it('may use an anchor for a scalar, which is a copy of the text and shares nothing', async () => {
     const { frontmatter } = await accepted('---\na: &x hello\nb: *x\n---\nBody.')
     expect(frontmatter).toStrictEqual({ a: 'hello', b: 'hello' })
@@ -101,6 +111,21 @@ describe('frontmatter YAML does not parse', () => {
     expect(violations[0]?.message).toBe(
       'The frontmatter is not valid YAML: unexpected end of the stream within a flow collection (line 3, column 16).',
     )
+  })
+
+  it('refuses a second YAML document after the end marker of the first', async () => {
+    expect(await refused('---\na: 1\n...\nb: 2\n---\nBody.')).toStrictEqual([
+      {
+        contract: 'frontmatter-syntax',
+        severity: 'error',
+        path: '/frontmatter',
+        message:
+          'The frontmatter is not valid YAML: expected a single document in the stream, but found more.',
+        fix: `Fix the YAML between the two --- lines at the top of the file. ${YAML_FIX}`,
+        code: 'frontmatter-syntax.yaml',
+        params: { reason: 'expected a single document in the stream, but found more', line: '' },
+      },
+    ])
   })
 
   it('refuses the broken-frontmatter fixture, at the line YAML gives up on', async () => {
@@ -272,6 +297,17 @@ describe('the lines of the body', () => {
     const lines = []
     for (const markdown of files) lines.push((await accepted(markdown)).extracted.headings[0]?.line)
     expect(lines).toStrictEqual([5, 5, 5, 6])
+  })
+
+  it('start after the first line that starts with three dashes, which closes the frontmatter as Comark 0.9 read it, so a stored file reads the same', async () => {
+    const { document, extracted } = await accepted('---\na: 1\n----\n# Hi\n--- x\nb')
+    expect(document.frontmatter).toStrictEqual({ a: 1 })
+    expect(document.nodes).toStrictEqual([
+      ['ul', {}, ['li', {}]],
+      ['h1', { id: 'hi' }, 'Hi'],
+      ['p', {}, '--- x\nb'],
+    ])
+    expect(extracted.headings[0]?.line).toBe(4)
   })
 
   it('count a body that follows a second block of dashes as the body it is', async () => {

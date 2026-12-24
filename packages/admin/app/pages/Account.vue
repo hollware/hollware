@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { TableColumn } from '@nuxt/ui'
+import type { DataColumn } from '../lib/data-table.ts'
 import { useToast } from '@nuxt/ui/composables'
 import { useQuery } from '@pinia/colada'
 import { computed, ref, watch } from 'vue'
@@ -37,18 +37,18 @@ const failure = computed(() =>
   accountQuery.error.value === null ? null : describe(accountQuery.error.value),
 )
 
-const passkeyColumns = computed<TableColumn<Passkey>[]>(() => [
+const passkeyColumns = computed<DataColumn<Passkey>[]>(() => [
   { accessorKey: 'label', header: sortable(m.value.account.columns.label) },
   { accessorKey: 'createdAt', header: sortable(m.value.account.columns.created) },
   { accessorKey: 'lastUsedAt', header: sortable(m.value.account.columns.lastUsed) },
   { id: 'actions', header: '' },
 ])
-const identityColumns = computed<TableColumn<Identity>[]>(() => [
+const identityColumns = computed<DataColumn<Identity>[]>(() => [
   { accessorKey: 'name', header: sortable(m.value.account.columns.provider) },
   { accessorKey: 'email', header: sortable(m.value.account.columns.email) },
   { accessorKey: 'createdAt', header: sortable(m.value.account.columns.since) },
 ])
-const appColumns = computed<TableColumn<AppRow>[]>(() => [
+const appColumns = computed<DataColumn<AppRow>[]>(() => [
   { accessorKey: 'name', header: sortable(m.value.account.columns.app) },
   { accessorKey: 'scopes', header: m.value.account.columns.scopes },
   { accessorKey: 'site', header: sortable(m.value.account.columns.site) },

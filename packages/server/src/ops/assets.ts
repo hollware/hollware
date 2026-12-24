@@ -23,7 +23,7 @@ import type { OperationContext, OperationHandler } from './types.ts'
 
 export const NO_BUCKET = {
   message: 'This Hollware keeps no images: its Worker has no R2 bucket bound as MEDIA.',
-  fix: 'Add { "binding": "MEDIA", "bucket_name": "<name>" } to r2_buckets in wrangler.jsonc, and run hollware deploy, which creates the bucket.',
+  fix: "Add MEDIA: bindings.r2({ name: '<name>' }) to the env of cloudflare.config.ts, and run hollware deploy, which creates the bucket.",
 }
 
 export const servedKey = (site: string, id: string) => `sites/${site}/${id}`

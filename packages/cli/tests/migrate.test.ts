@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vite-plus/test'
 import { parsePendingMigrations } from '../src/commands/migrate.ts'
 import { exportsTo, failed, fakeWrangler, ok, type FakeWrangler } from './support/fake-wrangler.ts'
 import { run } from './support/io.ts'
-import { tempDirs, WRANGLER_JSONC } from './support/project.ts'
+import { tempDirs, CLOUDFLARE_CONFIG } from './support/project.ts'
 
 const temp = tempDirs()
 
@@ -24,7 +24,7 @@ const BACKUP = '.wrangler/hollware-backups/DB-20261012T120000Z.sql'
 
 function setup(
   wrangler: FakeWrangler,
-  files: Record<string, string> = { 'wrangler.jsonc': WRANGLER_JSONC },
+  files: Record<string, string> = { 'cloudflare.config.ts': CLOUDFLARE_CONFIG },
 ) {
   const cwd = temp.make(files)
   return {

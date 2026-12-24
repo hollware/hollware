@@ -20,13 +20,23 @@ describe('build order', () => {
     it('accepts the type check and the tests before the build', () => {
       expect(
         checkBuildOrder({
-          commands: ['vp check', 'vp test', 'vp run -r build', 'vp run -r publint'],
+          commands: [
+            'vp run -r types',
+            'vp check',
+            'vp test',
+            'vp run -r build',
+            'vp run -r publint',
+          ],
         }),
       ).toEqual([])
     })
 
     it('reports a build between the type check and the tests', () => {
-      expect(checkBuildOrder({ commands: ['vp check', 'vp run -r build', 'vp test'] })).toEqual([
+      expect(
+        checkBuildOrder({
+          commands: ['vp run -r types', 'vp check', 'vp run -r build', 'vp test'],
+        }),
+      ).toEqual([
         {
           rule: 'build-order/build-first',
           file: 'vite.config.ts',
@@ -38,7 +48,7 @@ describe('build order', () => {
 
     it('counts vp pack and vp build as builds', () => {
       const messages = (first: string) =>
-        checkBuildOrder({ commands: [first, 'vp check', 'vp test'] }).map(
+        checkBuildOrder({ commands: ['vp run -r types', first, 'vp check', 'vp test'] }).map(
           (violation) => violation.message,
         )
       expect(messages('vp pack')).toEqual([
@@ -49,8 +59,21 @@ describe('build order', () => {
       expect(messages('vp run publint')).toEqual([])
     })
 
+    it('reports a check:push that type-checks before it writes the generated types, or never writes them', () => {
+      const types =
+        'check:push must run "vp run -r types" before "vp check": the types of each cloudflare.config.ts are generated, not committed, and vp check reads them'
+      expect(checkBuildOrder({ commands: ['vp check', 'vp run -r types', 'vp test'] })).toEqual([
+        { rule: 'build-order/types-first', file: 'vite.config.ts', message: types },
+      ])
+      expect(
+        checkBuildOrder({ commands: ['vp check', 'vp test'] }).map((violation) => violation.rule),
+      ).toEqual(['build-order/types-first'])
+    })
+
     it('reports a missing step and a missing task', () => {
-      expect(checkBuildOrder({ commands: ['vp check', 'vp run -r build'] })).toEqual([
+      expect(
+        checkBuildOrder({ commands: ['vp run -r types', 'vp check', 'vp run -r build'] }),
+      ).toEqual([
         {
           rule: 'build-order/missing-step',
           file: 'vite.config.ts',

@@ -59,7 +59,7 @@ export const USAGE = [
   '                   by it, and they may sign in with it through a provider',
   '  --auth <kind>    Sign in through google, microsoft, github, oidc or cloudflare-access, with:',
   '  --client-id <id> The client id of the app registered with the provider (not Access); its',
-  '                   secret is the Worker secret <KIND>_CLIENT_SECRET, set with wrangler secret put',
+  '                   secret is the Worker secret <KIND>_CLIENT_SECRET, set with wrangler secret put --name',
   '  --tenant <id>    microsoft: the id or domain of your directory',
   '  --issuer <url>   oidc: the https:// issuer',
   '  --team-domain <domain>',
@@ -247,11 +247,10 @@ export function writeProject(io: Io, target: string, choices: Choices): void {
     ['"name": "my-hollware"', `"name": ${JSON.stringify(choices.name)}`],
     [`"${VERSION_PLACEHOLDER}"`, JSON.stringify(io.version)],
   ])
-  replaceIn(join(target, 'wrangler.jsonc'), [
-    ['"name": "my-hollware"', `"name": "${choices.name}"`],
-    ['"database_name": "my-hollware"', `"database_name": "${choices.name}"`],
-    ['"bucket_name": "my-hollware-media"', `"bucket_name": "${choices.name}-media"`],
-    ['"bucket_name": "my-hollware-backups"', `"bucket_name": "${choices.name}-backups"`],
+  replaceIn(join(target, 'cloudflare.config.ts'), [
+    ["'my-hollware'", `'${choices.name}'`],
+    ["'my-hollware-media'", `'${choices.name}-media'`],
+    ["'my-hollware-backups'", `'${choices.name}-backups'`],
     ['hollware-events', `${choices.name}-events`],
   ])
   for (const file of ['README.md']) {
@@ -285,7 +284,7 @@ function secretLines(choices: Choices): string[] {
   if (secret === undefined) return []
   return [
     `Put the client secret of the provider in .dev.vars as ${secret}=…, and before deploying:`,
-    `  ${choices.pm} exec wrangler secret put ${secret}`,
+    `  ${choices.pm} exec wrangler secret put ${secret} --name ${choices.name}`,
     '',
   ]
 }
@@ -427,6 +426,7 @@ export async function create(argv: readonly string[], io: Io): Promise<number> {
       '',
       ...secretLines(choices),
       'The admin is at http://localhost:5199/admin/. To deploy, log in to Cloudflare and run:',
+      `  ${choices.pm} exec cf auth login`,
       `  ${choices.pm} exec wrangler login`,
       `  ${choices.pm} run deploy`,
       'The README says the rest.',

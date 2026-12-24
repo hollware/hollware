@@ -193,9 +193,23 @@ describe('hollware import writes to the version of the export', () => {
 
     expect(code).toBe(1)
     expect(err).toEqual([
-      'hollware import: the collection docs has versions, 1.x (stable), 2.x (latest): name one with --content-version <key>, and its collection alone with --collection. Nothing was written.',
+      'hollware import: the collection docs has versions, 1.x (stable), 2.x (latest): name one with --content-version <key>, and use a directory with that collection alone. Nothing was written.',
     ])
     expect(stub.calls.map((call) => call.tool)).toEqual(['describe_site'])
+  })
+
+  it('accepts the retry it suggests for a directory with several collections', async () => {
+    const stub = await site({
+      site: { key: 'acme', locales: ['en'], collections: ['blog', 'docs'] },
+    })
+    const dir = temp.make({ 'docs/en/install.md': EDITED, 'blog/en/intro.md': NEW })
+    const args = ['--content-version', '1.x']
+    const { err } = await importOf(dir, stub.url, args)
+    expect(err).toEqual([
+      'hollware import: --content-version names a version of one collection: use a directory containing only docs. Nothing was written.',
+    ])
+    const one = temp.make({ 'docs/en/install.md': EDITED })
+    expect((await importOf(one, stub.url, args)).code).toBe(0)
   })
 
   it('refuses an alias: a write goes to a version', async () => {

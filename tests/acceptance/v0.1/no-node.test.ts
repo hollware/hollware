@@ -8,11 +8,14 @@ const REPOSITORY = join(import.meta.dirname, '..', '..', '..')
 
 const BUILT = {
   'hollware-playground': [
-    join(REPOSITORY, 'apps/playground/dist/hollware_playground/wrangler.json'),
+    join(REPOSITORY, 'apps/playground/.cloudflare/output/v1/workers/default/worker.config.json'),
     ['no_nodejs_compat', 'no_nodejs_compat_v2', 'global_fetch_strictly_public'],
   ],
   'hollware-worker-site': [
-    join(REPOSITORY, 'examples/worker-site/dist/hollware_worker_site/wrangler.json'),
+    join(
+      REPOSITORY,
+      'examples/worker-site/.cloudflare/output/v1/workers/default/worker.config.json',
+    ),
     ['no_nodejs_compat', 'no_nodejs_compat_v2'],
   ],
 } as const
@@ -33,8 +36,8 @@ describe('AC-0.1-15: no Node.js', () => {
     (_name, [path, expected]) => {
       const config: unknown = JSON.parse(readFileSync(path, 'utf8'))
       const flags =
-        typeof config === 'object' && config !== null && 'compatibility_flags' in config
-          ? config.compatibility_flags
+        typeof config === 'object' && config !== null && 'compatibilityFlags' in config
+          ? config.compatibilityFlags
           : undefined
 
       expect(flags).toEqual(expected)

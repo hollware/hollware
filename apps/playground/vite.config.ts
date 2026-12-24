@@ -1,30 +1,11 @@
-import { fileURLToPath } from 'node:url'
 import { cloudflare } from '@cloudflare/vite-plugin'
 import { adminAssets } from '@hollware/admin'
-import { hollwareChunks } from 'hollware/vite'
+import { hollware } from 'hollware/vite'
 import { defineConfig } from 'vite-plus'
 
 export default defineConfig({
   root: import.meta.dirname,
-  plugins: [cloudflare(), hollwareChunks()],
+  plugins: [cloudflare(), hollware()],
   publicDir: adminAssets(),
-  resolve: {
-    alias: {
-      '@modelcontextprotocol/server/_shims': fileURLToPath(
-        import.meta.resolve('@hollware/server/mcp-shims'),
-      ),
-    },
-  },
   server: { port: 5199, strictPort: true },
-  build: {
-    minify: true,
-    rolldownOptions: {
-      output: {
-        chunkFileNames: '[hash].js',
-        codeSplitting: {
-          groups: [{ name: 'startup', tags: ['$initial'] }],
-        },
-      },
-    },
-  },
 })

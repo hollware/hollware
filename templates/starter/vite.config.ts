@@ -1,7 +1,6 @@
-import { fileURLToPath } from 'node:url'
 import { cloudflare } from '@cloudflare/vite-plugin'
 import { adminAssets } from '@hollware/admin'
-import { hollwareChunks } from 'hollware/vite'
+import { hollware } from 'hollware/vite'
 import { defineConfig } from 'vite-plus'
 
 const LOCAL_URL = 'http://localhost:5199'
@@ -14,42 +13,28 @@ export default defineConfig(({ command }) => ({
       config:
         command === 'serve'
           ? (config) => ({
-              vars: {
-                HOLLWARE_SECRET: LOCAL_SECRET,
-                ...config.vars,
-                HOLLWARE_PUBLIC_URL: LOCAL_URL,
+              ...config,
+              worker: {
+                ...config.worker,
+                env: {
+                  HOLLWARE_SECRET: { type: 'text', value: LOCAL_SECRET },
+                  ...config.worker.env,
+                  HOLLWARE_PUBLIC_URL: { type: 'text', value: LOCAL_URL },
+                },
               },
             })
           : undefined,
     }),
-    hollwareChunks(),
+    hollware(),
   ],
   publicDir: adminAssets(),
-  resolve: {
-    alias: {
-      '@modelcontextprotocol/server/_shims': fileURLToPath(
-        import.meta.resolve('@hollware/server/mcp-shims'),
-      ),
-    },
-  },
   server: { port: 5199, strictPort: true },
-  build: {
-    minify: true,
-    rolldownOptions: {
-      output: {
-        chunkFileNames: '[hash].js',
-        codeSplitting: {
-          groups: [{ name: 'startup', tags: ['$initial'] }],
-        },
-      },
-    },
-  },
   fmt: {
     semi: false,
     singleQuote: true,
-    ignorePatterns: ['dist/**', '.wrangler/**', 'worker-configuration.d.ts'],
+    ignorePatterns: ['dist/**', '.wrangler/**', '.cloudflare/**'],
   },
   lint: {
-    ignorePatterns: ['dist/**', '.wrangler/**', 'worker-configuration.d.ts'],
+    ignorePatterns: ['dist/**', '.wrangler/**', '.cloudflare/**'],
   },
 }))

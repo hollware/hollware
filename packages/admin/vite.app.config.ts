@@ -3,6 +3,7 @@ import ui from '@nuxt/ui/vite'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vite-plus'
 import { assetHeaders } from './headers.ts'
+import { uiSources } from './ui-sources.ts'
 
 export default defineConfig({
   root: fileURLToPath(new URL('./app', import.meta.url)),
@@ -24,6 +25,7 @@ export default defineConfig({
       },
     }),
     assetHeaders(),
+    uiSources(fileURLToPath(new URL('./app/app.css', import.meta.url))),
   ],
   resolve: {
     alias: Object.fromEntries(

@@ -8,8 +8,8 @@ export interface ServerTypesInput {
 }
 
 const EXPECTED = {
-  include: ['worker-configuration.d.ts', 'src'],
-  types: ['./worker-configuration.d.ts'],
+  include: ['.cloudflare/types/index.d.ts', 'src'],
+  types: ['./.cloudflare/types/index.d.ts'],
 }
 
 export function checkServerTypes(input: ServerTypesInput): Violation[] {

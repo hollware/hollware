@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import { d1, fakeWrangler } from './support/fake-wrangler.ts'
 import { run } from './support/io.ts'
-import { tempDirs, WRANGLER_JSONC, wranglerWithPublicUrl } from './support/project.ts'
+import { tempDirs, CLOUDFLARE_CONFIG, configWithPublicUrl } from './support/project.ts'
 
 const temp = tempDirs()
 const SITES = 'SELECT id FROM sites ORDER BY id;'
 
 function project() {
   const cwd = temp.make({
-    'wrangler.jsonc': wranglerWithPublicUrl('https://cms.example.com'),
+    'cloudflare.config.ts': configWithPublicUrl('https://cms.example.com'),
   })
   const wrangler = fakeWrangler(d1([{ id: 'blog' }]), d1([]))
   return { wrangler, run: (argv: string[]) => run(argv, { cwd, wrangler: wrangler.run }) }
@@ -98,7 +98,7 @@ describe('hollware invite', () => {
 
   it('makes a setup link for the owner of the site with --owner', async () => {
     const cwd = temp.make({
-      'wrangler.jsonc': wranglerWithPublicUrl('https://cms.example.com'),
+      'cloudflare.config.ts': configWithPublicUrl('https://cms.example.com'),
     })
     const wrangler = fakeWrangler(d1([{ id: 'blog' }]), d1([{ id: 'usr_OWNER' }]), d1([]))
 
@@ -113,7 +113,7 @@ describe('hollware invite', () => {
   })
 
   it('says so when the site has no owner, and refuses --owner with --role', async () => {
-    const cwd = temp.make({ 'wrangler.jsonc': WRANGLER_JSONC })
+    const cwd = temp.make({ 'cloudflare.config.ts': CLOUDFLARE_CONFIG })
     const wrangler = fakeWrangler(d1([{ id: 'blog' }]), d1([]))
 
     const none = await run(['invite', '--owner', '--url', 'https://cms.example.com'], {
@@ -145,7 +145,7 @@ describe('hollware invite', () => {
   })
 
   it('lists the invitations that wait, and revokes one of the site at once', async () => {
-    const cwd = temp.make({ 'wrangler.jsonc': WRANGLER_JSONC })
+    const cwd = temp.make({ 'cloudflare.config.ts': CLOUDFLARE_CONFIG })
     const id = 'inv_01JAB3XQ8ZK4M6N2P5R7S9T0VW'
     const wrangler = fakeWrangler(
       d1([{ id: 'blog' }]),
@@ -174,7 +174,7 @@ describe('hollware invite', () => {
   })
 
   it('says so when no invitation waits, or when the one to revoke waits no more', async () => {
-    const cwd = temp.make({ 'wrangler.jsonc': WRANGLER_JSONC })
+    const cwd = temp.make({ 'cloudflare.config.ts': CLOUDFLARE_CONFIG })
     const wrangler = fakeWrangler(d1([{ id: 'blog' }]), d1([]), d1([{ id: 'blog' }]), d1([]))
 
     const listed = await run(['invite', 'list'], { cwd, wrangler: wrangler.run })

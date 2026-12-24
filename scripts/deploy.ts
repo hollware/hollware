@@ -54,6 +54,7 @@ export interface Plan {
 
 const VP = './node_modules/.bin/vp'
 const WRANGLER = './node_modules/.bin/wrangler'
+const CF = './node_modules/.bin/cf'
 const NUXT = './node_modules/.bin/nuxt'
 const CLI = ['node', '../../packages/cli/src/index.ts']
 
@@ -67,24 +68,26 @@ function keepStep(what: string, keep: Keep): Step {
 }
 
 function cms(env: 'staging' | 'demo'): Step[] {
-  const vars = { CLOUDFLARE_ENV: env }
   return [
-    { name: `build the CMS (${env})`, cwd: 'apps/playground', command: [VP, 'build'], env: vars },
+    {
+      name: `build the CMS (${env})`,
+      cwd: 'apps/playground',
+      command: [VP, 'build', '--mode', env],
+    },
     keepStep(`admin (${env})`, {
-      dir: 'apps/playground/dist/client',
+      dir: 'apps/playground/.cloudflare/output/v1/workers/default/assets',
       prefix: 'admin/assets',
       url: CMS_URL[env],
     }),
     {
       name: `migrate the database of the CMS (${env})`,
       cwd: 'apps/playground',
-      command: [...CLI, 'migrate', '--remote'],
-      env: vars,
+      command: [...CLI, '--mode', env, 'migrate', '--remote'],
     },
     {
       name: `deploy the CMS (${env})`,
       cwd: 'apps/playground',
-      command: [WRANGLER, 'deploy', '-c', 'dist/hollware_playground/wrangler.json'],
+      command: [CF, 'deploy', '--prebuilt'],
     },
   ]
 }
@@ -94,13 +97,12 @@ function agents(env: 'staging' | 'demo'): Step[] {
     {
       name: `build the agents (${env})`,
       cwd: 'examples/agents-worker',
-      command: [VP, 'build'],
-      env: { CLOUDFLARE_ENV: env },
+      command: [VP, 'build', '--mode', env],
     },
     {
       name: `deploy the agents (${env})`,
       cwd: 'examples/agents-worker',
-      command: [WRANGLER, 'deploy', '-c', 'dist/hollware_agents/wrangler.json'],
+      command: [CF, 'deploy', '--prebuilt'],
     },
   ]
 }
@@ -237,7 +239,12 @@ export function needsAccount(step: Step): boolean {
 }
 
 export function envOf(step: Step, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const base: NodeJS.ProcessEnv = { ...env, WRANGLER_SEND_METRICS: 'false', ...step.env }
+  const base: NodeJS.ProcessEnv = {
+    ...env,
+    WRANGLER_SEND_METRICS: 'false',
+    CF_SEND_TELEMETRY: 'false',
+    ...step.env,
+  }
   if (!needsAccount(step)) delete base['CLOUDFLARE_API_TOKEN']
   return base
 }

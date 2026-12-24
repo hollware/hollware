@@ -67,9 +67,14 @@ Where things are:
   upgrade re-runs the hostile and braces tests: the parser turns off the markdown-it rule
   `comark_block_yaml` (an alias bomb in a component's YAML props took tens of seconds) and wraps
   `comark_inline_props` by name.
-- The parser takes no default plugin of Comark (`registerDefaultPlugins: false`): never `html`,
+- The parser is built from `comark/core`, which registers no default plugin: never `html`,
   emoji, math or footnotes. Comark's `security` plugin is not used either: it runs before the walk
   of `analyze.ts`, drops attributes without a report and compares tags without regard to case.
+- `parser.ts` splits the frontmatter itself, as Comark 0.9 did: it ends at the first line that
+  starts with `---`, so a stored file reads the same (`tests/markdown/frontmatter.test.ts`).
+- A tight list item's first paragraph carries no line, so Comark unwraps it as the editor's parser
+  does; when its words start below the dash it keeps its paragraph and line
+  (`tests/markdown/format.test.ts`).
 - `src/webhooks.ts` imports nothing: `@hollware/core/webhooks` serves sites whose zod is another
   major (`packages/client/tests/webhooks-entry.test.ts`).
 - Tests that process Markdown call `warmUpComark()` from `tests/markdown/support.ts`: the first

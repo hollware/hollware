@@ -1,7 +1,9 @@
 {
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": {
-    "types": ["../worker-configuration.d.ts", "@cloudflare/vitest-plugin/types"]
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "types": ["../.cloudflare/types/index.d.ts", "@cloudflare/vitest-plugin/types"]
   },
   "include": [".", "../vite.config.ts", "../vitest.workerd.config.ts"]
 }

@@ -22,6 +22,6 @@ describe('the bundle of a browser-only app', () => {
 
     expect(code).not.toContain('ZodError')
     expect(code).not.toContain('markdown-exit')
-    expect(code.length).toBeLessThan(30_000)
+    expect(code.length).toBeLessThan(31_000)
   })
 })

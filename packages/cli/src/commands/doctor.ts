@@ -1,10 +1,14 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseFlags } from '../args.ts'
+import {
+  CONFIG_FILE,
+  hollwareMigrations,
+  installedPackage,
+  requireProjectConfig,
+} from '../cloudflare-config.ts'
 import { chooseTarget, DEFAULT_BINDING, query, type Target } from '../d1.ts'
-import { CliError } from '../errors.ts'
 import type { Io } from '../io.ts'
-import { parseJsonc } from '../jsonc.ts'
 import { ownerQuery } from '../sql.ts'
 import { failureReason } from '../wrangler.ts'
 import { parsePendingMigrations } from './migrate.ts'
@@ -12,7 +16,7 @@ import { parsePendingMigrations } from './migrate.ts'
 export const DOCTOR_USAGE = [
   'Usage: hollware doctor [--local | --remote] [--json]',
   '',
-  'Checks the project in the current directory: its wrangler.jsonc, the bindings and flags',
+  'Checks the project in the current directory: its cloudflare.config.ts, the bindings and flags',
   'Hollware needs, the built files of the admin, the migrations of the database and its owner.',
   'Each problem comes with what to do about it. Exits with code 1 when something is wrong.',
   '',
@@ -60,7 +64,7 @@ export function checkConfig(cwd: string, config: Json): Finding[] {
       : fail(
           'compatibility-flags',
           `compatibility_flags lacks ${missing.join(', ')}`,
-          `Add ${missing.map((flag) => `"${flag}"`).join(', ')} to compatibility_flags in wrangler.jsonc.`,
+          `Add ${missing.map((flag) => `'${flag}'`).join(', ')} to compatibilityFlags in ${CONFIG_FILE}.`,
         ),
   )
 
@@ -74,15 +78,12 @@ export function checkConfig(cwd: string, config: Json): Finding[] {
       : fail(
           'public-url',
           'HOLLWARE_PUBLIC_URL is missing or is no http or https URL',
-          'Set vars.HOLLWARE_PUBLIC_URL in wrangler.jsonc to the public URL of the Worker, such as https://cms.example.com.',
+          `Set HOLLWARE_PUBLIC_URL: bindings.text('<url>') in the env of ${CONFIG_FILE} to the public URL of the Worker, such as https://cms.example.com.`,
         ),
   )
 
   const db = records(config['d1_databases']).find((entry) => entry['binding'] === DEFAULT_BINDING)
-  const migrationsDir =
-    db !== undefined && typeof db['migrations_dir'] === 'string'
-      ? join(cwd, db['migrations_dir'])
-      : undefined
+  const migrationsDir = hollwareMigrations(cwd)
   const migrations =
     migrationsDir !== undefined && existsSync(migrationsDir)
       ? readdirSync(migrationsDir).filter((name) => name.endsWith('.sql'))
@@ -92,13 +93,13 @@ export function checkConfig(cwd: string, config: Json): Finding[] {
       ? fail(
           'd1-binding',
           `there is no D1 binding "${DEFAULT_BINDING}"`,
-          'Add it to d1_databases in wrangler.jsonc, as the starter has it.',
+          `Add DB: bindings.d1({ name: '<name>' }) to the env of ${CONFIG_FILE}, as the starter has it.`,
         )
       : migrations.length === 0
         ? fail(
             'd1-binding',
-            `the D1 binding "${DEFAULT_BINDING}" has no migrations in its migrations_dir`,
-            'Set migrations_dir to "node_modules/@hollware/server/migrations", and install the dependencies.',
+            `@hollware/server is not installed, so the D1 binding "${DEFAULT_BINDING}" has no migrations to apply`,
+            'Install the dependencies of the project: hollware migrate applies the migrations @hollware/server ships.',
           )
         : pass(
             'd1-binding',
@@ -113,7 +114,7 @@ export function checkConfig(cwd: string, config: Json): Finding[] {
       : fail(
           'kv-binding',
           'there is no KV binding "OAUTH_KV", which the OAuth server needs',
-          'Add { "binding": "OAUTH_KV" } to kv_namespaces in wrangler.jsonc.',
+          `Add OAUTH_KV: bindings.kv() to the env of ${CONFIG_FILE}.`,
         ),
   )
 
@@ -122,22 +123,19 @@ export function checkConfig(cwd: string, config: Json): Finding[] {
     (entry) =>
       entry['name'] === 'SITES' &&
       entry['class_name'] === 'SiteStore' &&
-      entry['script_name'] === undefined,
+      (entry['script_name'] === undefined || entry['script_name'] === config['name']),
   )
-  const sqlite = records(config['migrations']).some(
-    (entry) =>
-      Array.isArray(entry['new_sqlite_classes']) &&
-      entry['new_sqlite_classes'].includes('SiteStore'),
-  )
+  const exported = isRecord(config['exports']) ? config['exports']['SiteStore'] : undefined
+  const sqlite = isRecord(exported) && exported['storage'] === 'sqlite'
   findings.push(
     sites && sqlite
       ? pass('sites-binding', 'the Durable Object binding "SITES" holds a SiteStore for each site')
       : fail(
           'sites-binding',
           sites
-            ? 'no migration of wrangler.jsonc makes SiteStore a class with SQLite storage'
+            ? `${CONFIG_FILE} does not export SiteStore as a Durable Object with SQLite storage`
             : 'there is no Durable Object binding "SITES" of the class SiteStore, where each site keeps its content',
-          'Add "durable_objects": { "bindings": [{ "name": "SITES", "class_name": "SiteStore" }] } and "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SiteStore"] }] to wrangler.jsonc, and export { SiteStore } from \'@hollware/server\' in the main module, as the starter has them.',
+          `Add SITES: bindings.durableObject({ worker: '<the name of the worker>', exportName: 'SiteStore' }) to the env and SiteStore: exports.durableObject({ storage: 'sqlite' }) to the exports of ${CONFIG_FILE}, and export { SiteStore } from '@hollware/server' in the main module, as the starter has them.`,
         ),
   )
 
@@ -149,7 +147,7 @@ export function checkConfig(cwd: string, config: Json): Finding[] {
       : fail(
           'media-bucket',
           'there is no R2 bucket "MEDIA", so upload_asset answers unavailable',
-          'Add { "binding": "MEDIA", "bucket_name": "<name>-media" } to r2_buckets in wrangler.jsonc; hollware deploy creates the bucket.',
+          `Add MEDIA: bindings.r2({ name: '<name>-media' }) to the env of ${CONFIG_FILE}; hollware deploy creates the bucket.`,
         ),
   )
   findings.push(
@@ -157,7 +155,7 @@ export function checkConfig(cwd: string, config: Json): Finding[] {
       'backups-bucket',
       buckets.some((entry) => entry['binding'] === 'BACKUPS')
         ? 'the R2 bucket "BACKUPS" keeps the daily backups, apart from the images'
-        : 'there is no R2 bucket "BACKUPS": the daily backups share the bucket of the images (add { "binding": "BACKUPS", "bucket_name": "<name>-backups" } to r2_buckets to keep them apart)',
+        : `there is no R2 bucket "BACKUPS": the daily backups share the bucket of the images (add BACKUPS: bindings.r2({ name: '<name>-backups' }) to the env of ${CONFIG_FILE} to keep them apart)`,
     ),
   )
   const images = isRecord(config['images']) && config['images']['binding'] === 'IMAGES'
@@ -166,7 +164,7 @@ export function checkConfig(cwd: string, config: Json): Finding[] {
       'images-binding',
       images
         ? 'the Images binding "IMAGES" converts each image once, by the media setting of its site'
-        : 'there is no Images binding "IMAGES": images are kept as they come, unconverted (add "images": { "binding": "IMAGES" } to convert them)',
+        : 'there is no Images binding "IMAGES": images are kept as they come, unconverted (add IMAGES: bindings.images() to the env to convert them)',
     ),
   )
 
@@ -178,7 +176,7 @@ export function checkConfig(cwd: string, config: Json): Finding[] {
       : fail(
           'cron',
           'there is no cron trigger, so scheduled entries are never published',
-          'Add "triggers": { "crons": ["* * * * *"] } to wrangler.jsonc, as the starter has it.',
+          `Add triggers.scheduled({ schedule: '* * * * *' }) to the triggers of ${CONFIG_FILE}, as the starter has it.`,
         ),
   )
 
@@ -199,7 +197,7 @@ export function checkConfig(cwd: string, config: Json): Finding[] {
           producer === undefined
             ? 'there is no queue producer "EVENTS", so webhooks and IndexNow wait for the cron'
             : `the queue "${String(producer['queue'])}" has no consumer here, so its events are never delivered`,
-          'Add the producer { "binding": "EVENTS", "queue": "<name>-events" } and its consumer to queues in wrangler.jsonc, as the starter has them.',
+          `Add EVENTS: bindings.queue({ name: '<name>-events' }) to the env and its consumer triggers.queue({ name: '<name>-events' }) to the triggers of ${CONFIG_FILE}, as the starter has them.`,
         ),
   )
   if (consumer !== undefined) {
@@ -216,8 +214,8 @@ export function checkConfig(cwd: string, config: Json): Finding[] {
             'dead-letters',
             named
               ? `nothing here consumes "${deadLetters}", so the events given up on are lost after four days`
-              : `the consumer of "${queue}" has no "dead_letter_queue": "${deadLetters}", so an event it gives up on is lost`,
-            `Give the consumer of "${queue}" "dead_letter_queue": "${deadLetters}", and add the consumer { "queue": "${deadLetters}" } to queues in wrangler.jsonc, as the starter has them.`,
+              : `the consumer of "${queue}" has no deadLetterQueue: '${deadLetters}', so an event it gives up on is lost`,
+            `Give the consumer of "${queue}" deadLetterQueue: '${deadLetters}', and add the consumer triggers.queue({ name: '${deadLetters}' }) to the triggers of ${CONFIG_FILE}, as the starter has them.`,
           ),
     )
   }
@@ -231,23 +229,26 @@ export function checkConfig(cwd: string, config: Json): Finding[] {
       : fail(
           'rate-limit',
           'there is no rate limit "HOLLWARE_RATE_LIMIT", so sign-in and the token endpoint take any number of tries',
-          'Add { "name": "HOLLWARE_RATE_LIMIT", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } } to ratelimits in wrangler.jsonc.',
+          `Add HOLLWARE_RATE_LIMIT: bindings.rateLimit({ namespace: '1001', simple: { limit: 60, period: 60 } }) to the env of ${CONFIG_FILE}.`,
         ),
   )
 
-  const assets = isRecord(config['assets']) ? config['assets'] : undefined
-  const directory = typeof assets?.['directory'] === 'string' ? assets['directory'] : undefined
-  const admin = directory !== undefined && existsSync(join(cwd, directory, 'admin'))
+  const admin = adminInstalled(cwd)
   findings.push(
     admin
       ? pass('admin-assets', 'the admin is built, in the static assets')
       : fail(
           'admin-assets',
           'the static assets do not hold the admin',
-          'Install the dependencies; assets.directory of wrangler.jsonc must be "node_modules/@hollware/admin/dist/client".',
+          'Install the dependencies: @hollware/admin holds the built admin, and the vite.config.ts of the project serves it with publicDir: adminAssets().',
         ),
   )
   return findings
+}
+
+function adminInstalled(cwd: string): boolean {
+  const admin = installedPackage(cwd, '@hollware/admin')
+  return admin !== undefined && existsSync(join(admin, 'dist', 'client', 'admin'))
 }
 
 const CONFIG_FILES = ['hollware.config.ts', join('src', 'worker.ts'), join('src', 'index.ts')]
@@ -291,7 +292,7 @@ export function checkProviderSecrets(cwd: string, config: Json, target: Target):
       : fail(
           'provider-secrets',
           `the config names ${missing.join(', ')}, which neither .dev.vars nor vars sets, so sign-in through that provider fails`,
-          `Add ${missing.map((name) => `${name}=…`).join(', ')} to .dev.vars, and run wrangler secret put ${missing[0] ?? ''} before you deploy.`,
+          `Add ${missing.map((name) => `${name}=…`).join(', ')} to .dev.vars, and run wrangler secret put ${missing[0] ?? ''} --name ${String(config['name'])} before you deploy.`,
         ),
   ]
 }
@@ -305,7 +306,7 @@ async function checkDatabase(io: Io, target: Target): Promise<Finding[]> {
         `wrangler could not list the migrations of the ${target} database: ${failureReason(listed)}`,
         target === 'remote'
           ? 'Run "wrangler login", then "hollware deploy".'
-          : 'Check wrangler.jsonc.',
+          : `Check ${CONFIG_FILE}.`,
       ),
     ]
   }
@@ -411,17 +412,7 @@ export async function doctor(argv: readonly string[], io: Io): Promise<number> {
     return 0
   }
   const target = chooseTarget(values)
-  const file = join(io.cwd, 'wrangler.jsonc')
-  if (!existsSync(file)) {
-    throw new CliError(`${file} is missing: run hollware doctor in the directory of the project.`)
-  }
-  let config: unknown
-  try {
-    config = parseJsonc(readFileSync(file, 'utf8'))
-  } catch (error) {
-    throw new CliError(`wrangler.jsonc is not valid JSONC: ${String(error)}`)
-  }
-  if (!isRecord(config)) throw new CliError('wrangler.jsonc holds no object.')
+  const config = (await requireProjectConfig(io.cwd, io.mode)).wrangler
 
   const findings = [
     ...checkConfig(io.cwd, config),

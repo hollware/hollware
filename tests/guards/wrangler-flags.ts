@@ -27,7 +27,7 @@ function bindsOAuthKv(bindings: Record<string, unknown>): boolean {
   )
 }
 
-function bindsSites(bindings: Record<string, unknown>): boolean {
+function bindsSites(bindings: Record<string, unknown>, own: unknown): boolean {
   const objects = bindings.durable_objects
   return (
     isRecord(objects) &&
@@ -37,21 +37,23 @@ function bindsSites(bindings: Record<string, unknown>): boolean {
         isRecord(binding) &&
         binding.name === 'SITES' &&
         binding.class_name === 'SiteStore' &&
-        binding.script_name === undefined,
+        (binding.script_name === undefined || binding.script_name === own),
     )
   )
 }
 
 function migratesSiteStore(config: Record<string, unknown>): boolean {
   const migrations = config.migrations
+  const exported = isRecord(config.exports) ? config.exports.SiteStore : undefined
   return (
-    Array.isArray(migrations) &&
-    migrations.some(
-      (migration) =>
-        isRecord(migration) &&
-        Array.isArray(migration.new_sqlite_classes) &&
-        migration.new_sqlite_classes.includes('SiteStore'),
-    )
+    (isRecord(exported) && exported.type === 'durable-object' && exported.storage === 'sqlite') ||
+    (Array.isArray(migrations) &&
+      migrations.some(
+        (migration) =>
+          isRecord(migration) &&
+          Array.isArray(migration.new_sqlite_classes) &&
+          migration.new_sqlite_classes.includes('SiteStore'),
+      ))
   )
 }
 
@@ -118,16 +120,19 @@ export function checkWranglerFlags(input: WranglerFlagsInput): Violation[] {
         )
       }
       const environments = isRecord(parsed.value.env) ? Object.entries(parsed.value.env) : []
-      const places: [string, Record<string, unknown>][] = [
-        ['the top of the config', parsed.value],
-        ...environments.flatMap(([name, bindings]): [string, Record<string, unknown>][] =>
-          isRecord(bindings) && bindsHollware(bindings) ? [[`env.${name}`, bindings]] : [],
+      const top = parsed.value
+      const places: [string, Record<string, unknown>, unknown][] = [
+        ['the top of the config', top, top.name],
+        ...environments.flatMap(([name, bindings]): [string, Record<string, unknown>, unknown][] =>
+          isRecord(bindings) && bindsHollware(bindings)
+            ? [[`env.${name}`, bindings, bindings.name ?? `${String(top.name)}-${name}`]]
+            : [],
         ),
       ]
       if (!migratesSiteStore(parsed.value)) {
         report(
           'sites',
-          '"migrations" must make SiteStore a class with SQLite storage ("new_sqlite_classes"): each site keeps its content in a SiteStore',
+          'SiteStore must be a Durable Object with SQLite storage (exports.durableObject({ storage: \'sqlite\' }) in cloudflare.config.ts, "new_sqlite_classes" in a wrangler.jsonc): each site keeps its content in a SiteStore',
         )
       }
       const excused = input.workersWithoutEvents.includes(config.path)
@@ -135,11 +140,11 @@ export function checkWranglerFlags(input: WranglerFlagsInput): Violation[] {
         ([, bindings]) => !triggersCron(bindings) || !consumesWithDeadLetters(bindings),
       )
       if (excused && lacksEvents) excusedWithReason.add(config.path)
-      for (const [place, bindings] of places) {
+      for (const [place, bindings, own] of places) {
         if (environments.length > 0 && !declaresSecret(bindings)) {
           report(
             'secrets',
-            `${place} must declare "secrets": { "required": ["HOLLWARE_SECRET"] }: without it, wrangler types reads the secrets of a local .dev.vars, and the types of the Worker depend on the machine`,
+            `${place} must declare the secret HOLLWARE_SECRET (bindings.secret() in cloudflare.config.ts, "secrets": { "required": [...] } in a wrangler.jsonc): without it, the generated types read the secrets of a local .dev.vars, and the types of the Worker depend on the machine`,
           )
         }
         if (!bindsOAuthKv(bindings)) {
@@ -148,7 +153,7 @@ export function checkWranglerFlags(input: WranglerFlagsInput): Violation[] {
             `${place} must bind a KV namespace as "OAUTH_KV": the OAuth server keeps its clients, grants and tokens there`,
           )
         }
-        if (!bindsSites(bindings)) {
+        if (!bindsSites(bindings, own)) {
           report(
             'sites',
             `${place} must bind the Durable Object class SiteStore of its own script as "SITES": each site keeps its content in one`,
@@ -172,7 +177,7 @@ export function checkWranglerFlags(input: WranglerFlagsInput): Violation[] {
     if (!config.path.startsWith('templates/') && parsed.value.send_metrics !== false) {
       report(
         'send-metrics',
-        `"send_metrics" must be false, so no wrangler command of this repository sends telemetry, found ${JSON.stringify(parsed.value.send_metrics)}`,
+        `"send_metrics" must be false (sendMetrics: false in the wrangler.config.ts beside a cloudflare.config.ts), so no wrangler command of this repository sends telemetry, found ${JSON.stringify(parsed.value.send_metrics)}`,
       )
     }
   }

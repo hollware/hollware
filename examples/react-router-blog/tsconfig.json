@@ -8,6 +8,6 @@
     "types": ["vite/client", "@react-router/dev/rsc-types"],
     "rootDirs": [".", "./.react-router/types"]
   },
-  "include": ["app", "workers", "worker-configuration.d.ts", "*.ts"],
+  "include": ["app", "workers", ".cloudflare/types/index.d.ts", "*.ts"],
   "exclude": ["build"]
 }

@@ -22,14 +22,17 @@ describe('server types', () => {
 
     it('accepts the runtime types alone over src', () => {
       expect(
-        check({ types: ['./worker-configuration.d.ts'] }, ['worker-configuration.d.ts', 'src']),
+        check({ types: ['./.cloudflare/types/index.d.ts'] }, [
+          '.cloudflare/types/index.d.ts',
+          'src',
+        ]),
       ).toEqual([])
     })
 
     it("reports Node's types next to the runtime types, and a wider include", () => {
       expect(
-        check({ types: ['./worker-configuration.d.ts', 'node'] }, [
-          'worker-configuration.d.ts',
+        check({ types: ['./.cloudflare/types/index.d.ts', 'node'] }, [
+          '.cloudflare/types/index.d.ts',
           'src',
         ]),
       ).toEqual([
@@ -37,12 +40,12 @@ describe('server types', () => {
           rule: 'server-types',
           file: 'packages/server/tsconfig.json',
           message:
-            'must type-check only src with the generated Workers runtime types, {"include":["worker-configuration.d.ts","src"],"types":["./worker-configuration.d.ts"]}, so that a Node global is a type error; found {"include":["worker-configuration.d.ts","src"],"types":["./worker-configuration.d.ts","node"]}',
+            'must type-check only src with the generated Workers runtime types, {"include":[".cloudflare/types/index.d.ts","src"],"types":["./.cloudflare/types/index.d.ts"]}, so that a Node global is a type error; found {"include":[".cloudflare/types/index.d.ts","src"],"types":["./.cloudflare/types/index.d.ts","node"]}',
         },
       ])
       expect(
-        check({ types: ['./worker-configuration.d.ts'] }, [
-          'worker-configuration.d.ts',
+        check({ types: ['./.cloudflare/types/index.d.ts'] }, [
+          '.cloudflare/types/index.d.ts',
           'src',
           'tests',
         ]),

@@ -41,11 +41,11 @@ export const INVITE_USAGE = [
   '                     and signing in with it through a provider accepts the invitation, with or',
   '                     without the link',
   '  --days <n>         Days until the link expires, 1 to 365 (default: 7)',
-  '  --url <url>        The public URL of Hollware (default: HOLLWARE_PUBLIC_URL of wrangler.jsonc)',
+  '  --url <url>        The public URL of Hollware (default: HOLLWARE_PUBLIC_URL of cloudflare.config.ts)',
   '  --site <key>       The site (default: the only site of the database)',
   '  --local            Use the local database (the default)',
   '  --remote           Use the database in Cloudflare',
-  '  --database <name>  The D1 database, by name or binding (default: the binding "DB" of wrangler.jsonc)',
+  '  --database <name>  The D1 database, by name or binding (default: the binding "DB" of cloudflare.config.ts)',
   '  --json             One JSON object on stdout and nothing else: site, role, userId, email, expiresAt,',
   '                     setupUrl',
   '                     (null when no URL is known)',
@@ -110,8 +110,8 @@ export async function invite(argv: readonly string[], io: Io): Promise<number> {
   const email = values.email === undefined ? undefined : parseEmail(values.email, '--email')
   const siteFlag = values.site === undefined ? undefined : parseSiteKey(values.site)
   const target = chooseTarget(values)
-  const database = resolveDatabase(io.cwd, values.database)
-  const url = publicUrlOf(io.cwd, values.url)
+  const database = await resolveDatabase(io, values.database)
+  const url = await publicUrlOf(io, values.url)
 
   const [siteRows = []] = await query(io.wrangler, database, target, sitesQuery())
   const site = chooseSite(siteRows, siteFlag)
@@ -189,7 +189,7 @@ async function listWaiting(argv: readonly string[], io: Io): Promise<number> {
     return 0
   }
   const target = chooseTarget(values)
-  const database = resolveDatabase(io.cwd, values.database)
+  const database = await resolveDatabase(io, values.database)
   const site = await siteOf(values, io, target, database)
   const [rows = []] = await query(
     io.wrangler,
@@ -226,7 +226,7 @@ async function revokeWaiting(argv: readonly string[], io: Io): Promise<number> {
   }
   const id = parseInvitationId(rawId)
   const target = chooseTarget(values)
-  const database = resolveDatabase(io.cwd, values.database)
+  const database = await resolveDatabase(io, values.database)
   const site = await siteOf(values, io, target, database)
   const [revoked = []] = await query(
     io.wrangler,

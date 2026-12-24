@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { writeHarnessConfig } from '../../../../scripts/build-output.ts'
 
 const projects = [
   new URL('../../', import.meta.url),
@@ -12,6 +13,7 @@ export default function buildWorkers() {
       cwd: fileURLToPath(project),
       stdio: 'pipe',
     })
+    writeHarnessConfig(fileURLToPath(project))
   }
   for (const project of [
     new URL('../../../../examples/nuxt-blog/', import.meta.url),
@@ -28,9 +30,11 @@ export default function buildWorkers() {
     stdio: 'pipe',
     env: { ...process.env, ASTRO_TELEMETRY_DISABLED: '1' },
   })
+  writeHarnessConfig(fileURLToPath(astro))
   const reactRouter = new URL('../../../../examples/react-router-blog/', import.meta.url)
   execFileSync(fileURLToPath(new URL('node_modules/.bin/react-router', reactRouter)), ['build'], {
     cwd: fileURLToPath(reactRouter),
     stdio: 'pipe',
   })
+  writeHarnessConfig(fileURLToPath(reactRouter))
 }

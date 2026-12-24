@@ -7,8 +7,7 @@
     "dev": "vp dev",
     "build": "vp build",
     "test": "vp test --root ../.. --project worker-site",
-    "types": "wrangler types",
-    "types:check": "wrangler types --check"
+    "types": "cf workers types"
   },
   "dependencies": {
     "@hollware/core": "workspace:*",
@@ -17,6 +16,7 @@
   "devDependencies": {
     "@cloudflare/vite-plugin": "catalog:",
     "@hollware/server": "workspace:*",
+    "cf": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:",

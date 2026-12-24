@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vite-plus/test'
 
 import { run } from './support/io.ts'
-import { tempDirs, WRANGLER_JSONC, wranglerWithPublicUrl } from './support/project.ts'
+import { tempDirs, CLOUDFLARE_CONFIG, configWithPublicUrl } from './support/project.ts'
 
 const temp = tempDirs()
 
 const cwd = () =>
   temp.make({
-    'wrangler.jsonc': wranglerWithPublicUrl('https://cms.example.com'),
+    'cloudflare.config.ts': configWithPublicUrl('https://cms.example.com'),
   })
 
 describe('hollware mcp-config', () => {
@@ -78,14 +78,16 @@ describe('hollware mcp-config', () => {
 
   it('takes --url over the project, and needs one from somewhere', async () => {
     const given = await run(['mcp-config', '--url', 'https://other.example.com/x'], { cwd: cwd() })
-    const none = await run(['mcp-config'], { cwd: temp.make({ 'wrangler.jsonc': WRANGLER_JSONC }) })
+    const none = await run(['mcp-config'], {
+      cwd: temp.make({ 'cloudflare.config.ts': CLOUDFLARE_CONFIG }),
+    })
     const bad = await run(['mcp-config', '--client', 'emacs'], { cwd: cwd() })
 
     expect(given.out).toEqual([
       "claude mcp add --transport http hollware https://other.example.com/mcp --header 'Authorization: Bearer ${HOLLWARE_TOKEN}'",
     ])
     expect(none.err).toEqual([
-      'hollware mcp-config: --url is required here: the project has no HOLLWARE_PUBLIC_URL in its wrangler.jsonc to read it from. Run "hollware mcp-config --help" for the options.',
+      'hollware mcp-config: --url is required here: the project has no HOLLWARE_PUBLIC_URL in its cloudflare.config.ts to read it from. Run "hollware mcp-config --help" for the options.',
     ])
     expect(bad.err).toEqual([
       'hollware mcp-config: --client is one of claude-code, cursor, vscode, json, not "emacs". Run "hollware mcp-config --help" for the options.',

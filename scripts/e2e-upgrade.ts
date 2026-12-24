@@ -32,6 +32,7 @@ const ROOT = resolve(import.meta.dirname, '..')
 const OURS = ['@hollware/core', '@hollware/server', '@hollware/admin', 'hollware']
 const STEPPING_STONE = '1.15.0'
 const SCHEMA_STONE = '2.2.2'
+const UNCONVERTED = 'has wrangler.jsonc but no cloudflare.config.ts'
 const UNMOVED =
   'Upgrade to Hollware 1.15.x, run hollware move-site for every site, and only then upgrade.'
 
@@ -78,6 +79,39 @@ async function migrated(
     fail(`migrate should apply ${added} migration(s), and printed: ${printed}`)
 }
 
+async function convertConfig(
+  hollware: string,
+  project: string,
+  env: NodeJS.ProcessEnv,
+): Promise<void> {
+  const named = /"database_id": *"[^"]+"/.test(
+    readFileSync(join(project, 'wrangler.jsonc'), 'utf8'),
+  )
+  const printed = await run(hollware, ['convert-config'], project, env)
+  process.stdout.write(printed)
+  if (!printed.startsWith('Wrote cloudflare.config.ts from wrangler.jsonc')) {
+    fail(`convert-config printed: ${printed}`)
+  }
+  if (printed.includes('The local database DB keeps its content') === named) {
+    fail(
+      named
+        ? 'convert-config renamed a local database that its database_id already names'
+        : 'convert-config did not rename the local database of the project',
+    )
+  }
+}
+
+async function refusalOfMigrate(
+  hollware: string,
+  project: string,
+  env: NodeJS.ProcessEnv,
+): Promise<string> {
+  return run(hollware, ['migrate', '--local'], project, env).then(
+    (printed) => fail(`migrate of a project with its content in D1 applied: ${printed}`),
+    (error: unknown) => (error instanceof Error ? error.message : String(error)),
+  )
+}
+
 async function refusesTheDirectUpgrade(
   project: string,
   version: string,
@@ -90,16 +124,15 @@ async function refusesTheDirectUpgrade(
   })
   upgrade(direct, version)
   await run('npm', ['install'], direct, env)
-  const answer = await run(
-    join(direct, 'node_modules/.bin/hollware'),
-    ['migrate', '--local'],
-    direct,
-    env,
-  ).then(
-    (printed) => fail(`migrate of a project with its content in D1 applied: ${printed}`),
-    (error: unknown) => (error instanceof Error ? error.message : String(error)),
-  )
-  if (!answer.includes(UNMOVED)) fail(`migrate refused without telling the way: ${answer}`)
+  const hollware = join(direct, 'node_modules/.bin/hollware')
+  const unconverted = await refusalOfMigrate(hollware, direct, env)
+  if (!unconverted.includes(UNCONVERTED)) {
+    fail(`migrate refused without asking for convert-config: ${unconverted}`)
+  }
+  await convertConfig(hollware, direct, env)
+  await takeTheTools(direct, env)
+  const unmoved = await refusalOfMigrate(hollware, direct, env)
+  if (!unmoved.includes(UNMOVED)) fail(`migrate refused without telling the way: ${unmoved}`)
   rmSync(direct, { recursive: true, force: true })
 }
 
@@ -168,6 +201,38 @@ async function waitForTheMove(hollware: string, project: string, env: NodeJS.Pro
     await new Promise((resolve) => setTimeout(resolve, 1000))
   }
   fail('the site did not move to its SiteStore within 30 runs of the cron')
+}
+
+const OWN_FILES = ['vite.config.ts', 'vitest.config.ts']
+
+async function takeTheTools(project: string, env: NodeJS.ProcessEnv): Promise<void> {
+  const template = starterTemplate(ROOT)
+  const starter: Manifest & { scripts: Record<string, string> } = JSON.parse(
+    template.get('package.json') ?? fail('the starter has no package.json'),
+  )
+  const manifest: Manifest & { scripts: Record<string, string> } = JSON.parse(
+    readFileSync(join(project, 'package.json'), 'utf8'),
+  )
+  for (const [name, spec] of Object.entries(starter.devDependencies)) {
+    if (spec !== VERSION_PLACEHOLDER && manifest.devDependencies[name] !== spec) {
+      fail(`convert-config left ${name} at ${manifest.devDependencies[name]}, not ${spec}`)
+    }
+  }
+  if (manifest.scripts['types'] !== starter.scripts['types']) {
+    fail(`convert-config left the script types at ${manifest.scripts['types']}`)
+  }
+  const types = template.get('src/env.d.ts') ?? fail('the starter has no src/env.d.ts')
+  const envTypes = join(project, 'src/env.d.ts')
+  const moved = readFileSync(join(project, 'src/worker.ts'), 'utf8').includes('SiteStore')
+  if (existsSync(envTypes) !== moved || (moved && readFileSync(envTypes, 'utf8') !== types)) {
+    fail('convert-config types SITES in src/env.d.ts only for a Worker that exports SiteStore')
+  }
+  for (const path of OWN_FILES) {
+    writeFileSync(join(project, path), template.get(path) ?? fail(`the starter has no ${path}`))
+  }
+  rmSync(join(project, 'package-lock.json'), { force: true })
+  rmSync(join(project, 'node_modules'), { recursive: true, force: true })
+  await run('npm', ['install'], project, env)
 }
 
 function upgrade(project: string, version: string): void {
@@ -261,9 +326,11 @@ async function main(): Promise<void> {
       stopDev = undefined
     }
 
-    step(`The upgrade to ${version}`)
+    step(`The upgrade to ${version}, with the tools of its starter and cloudflare.config.ts`)
     upgrade(project, version)
     await run('npm', ['install'], project, env)
+    await convertConfig(hollware, project, env)
+    await takeTheTools(project, env)
     await migrated(
       hollware,
       project,

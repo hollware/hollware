@@ -10,7 +10,6 @@ import {
   checkStartup,
   whenWritten,
   chunkCycles,
-  findWorkerDirectory,
   gzipBytes,
   measureAdmin,
   measureBuild,
@@ -28,12 +27,18 @@ import {
 let directory: string
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), 'check-budgets-test-'))
+  directory = join(mkdtempSync(join(tmpdir(), 'check-budgets-test-')), 'bundle')
+  mkdirSync(directory)
 })
 
 afterEach(() => {
-  rmSync(directory, { recursive: true, force: true })
+  rmSync(dirname(directory), { recursive: true, force: true })
 })
+
+const WORKER_CONFIG = '../worker.config.json'
+
+const workerConfig = (mainModule: string) =>
+  JSON.stringify({ name: 'x', manifest: { type: 'partial', mainModule } })
 
 function write(path: string, text: string): void {
   mkdirSync(dirname(join(directory, path)), { recursive: true })
@@ -91,10 +96,10 @@ describe('budgets.json', () => {
       readFileSync(join(import.meta.dirname, '..', 'budgets.json'), 'utf8'),
     )
 
-    expect(budgets.main.gzipKiB).toBe(128)
-    expect(budgets.total.gzipKiB).toBe(560)
-    expect(budgets.adminEntry.gzipKiB).toBe(227)
-    expect(budgets.admin.gzipKiB).toBe(1012)
+    expect(budgets.main.gzipKiB).toBe(124)
+    expect(budgets.total.gzipKiB).toBe(556)
+    expect(budgets.adminEntry.gzipKiB).toBe(222)
+    expect(budgets.admin.gzipKiB).toBe(998)
     expect(budgets.startup.ms).toBe(50)
     expect([budgets.lazyChunks.min, budgets.lazyChunks.max]).toEqual([8, 14])
     expect(budgets.lazyPackages.packages).toEqual([
@@ -426,7 +431,7 @@ describe('checkBudgets', () => {
 })
 
 function buildFixture(): void {
-  write('wrangler.json', JSON.stringify({ main: 'index.js', no_bundle: true }))
+  write(WORKER_CONFIG, workerConfig('index.js'))
   write(
     '.vite/manifest.json',
     JSON.stringify({
@@ -594,28 +599,6 @@ describe('parseArguments', () => {
     expect(parseArguments(['--size-only'])).toBe(null)
     expect(USAGE).toContain(
       '--sizes-only  check the sizes and the chunks of one build: no startup time, no write cost and no rebuilds',
-    )
-  })
-})
-
-describe('findWorkerDirectory', () => {
-  it('finds the one directory of a build with a wrangler.json, whatever the other directories', () => {
-    write('client/index.html', '')
-    write('client/assets/a.js', '')
-    write('hollware_playground/wrangler.json', '{}')
-    write('aaa.json', '{}')
-    expect(findWorkerDirectory(directory)).toBe(join(directory, 'hollware_playground'))
-  })
-
-  it('refuses a build with no Worker or with two', () => {
-    write('client/index.html', '')
-    expect(() => findWorkerDirectory(directory)).toThrow(
-      `expected one Worker in the build at ${directory}, found 0`,
-    )
-    write('one/wrangler.json', '{}')
-    write('two/wrangler.json', '{}')
-    expect(() => findWorkerDirectory(directory)).toThrow(
-      `expected one Worker in the build at ${directory}, found 2`,
     )
   })
 })
@@ -826,7 +809,7 @@ describe('measureBuild', () => {
   })
 
   it('refuses a build with no Vite manifest, or one that does not know its main module', () => {
-    write('wrangler.json', JSON.stringify({ main: 'index.js' }))
+    write(WORKER_CONFIG, workerConfig('index.js'))
     write('index.js', '')
     expect(() => measureBuild(directory)).toThrow(
       'does not exist: the build must write its Vite manifest',

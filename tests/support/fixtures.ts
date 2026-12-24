@@ -17,13 +17,13 @@ export function publishedManifest(
     'packages/create-hollware': 'create-hollware',
   }
   const binName = unscoped[dir]
-  const subpaths: Record<string, string> = {
-    'packages/cli': 'vite',
-    'packages/client': 'webhooks',
-    'packages/core': 'webhooks',
-    'packages/server': 'mcp-shims',
+  const subpaths: Record<string, readonly string[]> = {
+    'packages/cli': ['vite'],
+    'packages/client': ['webhooks'],
+    'packages/core': ['webhooks'],
+    'packages/server': ['entity-shims', 'mcp-shims', 'otel-shims', 'unicode-shims'],
   }
-  const sub = subpaths[dir]
+  const subs = subpaths[dir] ?? []
   const manifest: Record<string, unknown> = {
     name: unscoped[dir] ?? `@hollware/${dir.slice('packages/'.length)}`,
     version: '0.0.0',
@@ -46,16 +46,19 @@ export function publishedManifest(
     type: 'module',
     exports: {
       '.': './src/index.ts',
-      ...(sub === undefined ? {} : { [`./${sub}`]: `./src/${sub}.ts` }),
+      ...Object.fromEntries(subs.map((sub) => [`./${sub}`, `./src/${sub}.ts`])),
       './package.json': './package.json',
     },
     publishConfig: {
       ...(binName === undefined ? {} : { bin: { [binName]: './dist/index.mjs' } }),
       exports: {
         '.': { types: './dist/index.d.mts', default: './dist/index.mjs' },
-        ...(sub === undefined
-          ? {}
-          : { [`./${sub}`]: { types: `./dist/${sub}.d.mts`, default: `./dist/${sub}.mjs` } }),
+        ...Object.fromEntries(
+          subs.map((sub) => [
+            `./${sub}`,
+            { types: `./dist/${sub}.d.mts`, default: `./dist/${sub}.mjs` },
+          ]),
+        ),
         './package.json': './package.json',
       },
       access: 'public',

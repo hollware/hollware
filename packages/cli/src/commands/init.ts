@@ -69,8 +69,8 @@ export const INIT_USAGE = [
   '                       The address of the owner, required when init makes them: Hollware knows them',
   '                       by it, and they may sign in with it through a provider (Google, Microsoft,',
   '                       GitHub, OIDC, Cloudflare Access); you vouch for it, so it counts as verified',
-  '  --database <name>    The D1 database, by name or binding (default: the binding "DB" of wrangler.jsonc)',
-  '  --url <url>          The public URL of Hollware, for the link (default: HOLLWARE_PUBLIC_URL of wrangler.jsonc)',
+  '  --database <name>    The D1 database, by name or binding (default: the binding "DB" of cloudflare.config.ts)',
+  '  --url <url>          The public URL of Hollware, for the link (default: HOLLWARE_PUBLIC_URL of cloudflare.config.ts)',
   '  --ip-addresses <off | hashed>',
   '                       Whether the activity log keeps a keyed hash of the address of each request',
   '                       (default: off, nothing of it): an address is personal data',
@@ -126,8 +126,8 @@ export async function init(argv: readonly string[], io: Io): Promise<number> {
       ? undefined
       : parseEmail(values['owner-email'], '--owner-email')
   const target = chooseTarget(values)
-  const database = resolveDatabase(io.cwd, values.database)
-  const url = publicUrlOf(io.cwd, values.url)
+  const database = await resolveDatabase(io, values.database)
+  const url = await publicUrlOf(io, values.url)
   const tokenFile = tokenFileOf(io, values['token-file'], values.force)
   const json = values.json === true
 

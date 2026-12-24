@@ -1,9 +1,9 @@
 import {
   chmodSync,
   cpSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
-  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -12,7 +12,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { query, type Row } from '../../../../packages/cli/src/d1.ts'
-import { createWranglerRunner, findWrangler } from '../../../../packages/cli/src/wrangler.ts'
+import { STATE_DIRECTORY } from '../../../../packages/cli/src/cloudflare-config.ts'
+import { createProjectWranglerRunner, findWrangler } from '../../../../packages/cli/src/wrangler.ts'
+import { wranglerConfigOfBuild } from '../../../../scripts/build-output.ts'
 import {
   freePort,
   runProcess,
@@ -23,9 +25,7 @@ import {
 import { cliCommand, readToken } from '../../../conformance/seed.ts'
 
 const REPOSITORY = join(import.meta.dirname, '..', '..', '..', '..')
-const BUILT = join(REPOSITORY, 'apps', 'playground', 'dist', 'hollware_playground')
-const MIGRATIONS = join(REPOSITORY, 'packages', 'server', 'migrations')
-const ASSETS = join(REPOSITORY, 'apps', 'playground', 'dist', 'client')
+const PLAYGROUND = join(REPOSITORY, 'apps', 'playground')
 
 export const SITE_KEY = 'playground'
 
@@ -56,7 +56,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function siteStoreOf(directory: string): string {
-  const objects = join(directory, '.wrangler', 'state', 'v3', 'do')
+  const objects = join(directory, STATE_DIRECTORY, 'v3', 'do')
   const files = readdirSync(objects, { recursive: true, encoding: 'utf8' }).filter(
     (path) => path.includes('SiteStore') && /[0-9a-f]{64}\.sqlite$/.test(path),
   )
@@ -67,32 +67,26 @@ function siteStoreOf(directory: string): string {
   return join(objects, file)
 }
 
-function pointAtMigrations(directory: string, rateLimited: boolean): void {
-  const path = join(directory, 'wrangler.json')
-  const config: unknown = JSON.parse(readFileSync(path, 'utf8'))
-  const databases = isRecord(config) ? config['d1_databases'] : undefined
+function writeBuiltConfig(directory: string, rateLimited: boolean): void {
+  const config = wranglerConfigOfBuild(PLAYGROUND)
+  const databases = config['d1_databases']
   const [database] = Array.isArray(databases) ? databases : []
-  if (!isRecord(config) || !isRecord(database)) {
-    throw new Error(`${path} has no D1 database`)
+  if (!isRecord(database) || typeof database['migrations_dir'] !== 'string') {
+    throw new Error('the built playground has no D1 database with the migrations of the server')
   }
-  database['migrations_dir'] = MIGRATIONS
-  const assets = config['assets']
-  if (isRecord(assets)) assets['directory'] = ASSETS
   if (!rateLimited) delete config['ratelimits']
-  writeFileSync(path, JSON.stringify(config))
+  writeFileSync(join(directory, 'wrangler.json'), JSON.stringify(config))
 }
 
 export function createProject(options: { readonly rateLimited?: boolean } = {}): Project {
   const scratch = mkdtempSync(join(tmpdir(), 'hollware-acceptance-'))
   const directory = join(scratch, 'project')
-  cpSync(BUILT, directory, { recursive: true })
-  rmSync(join(directory, '.wrangler'), { recursive: true, force: true })
-  symlinkSync(join(REPOSITORY, 'node_modules'), join(directory, 'node_modules'))
-  pointAtMigrations(directory, options.rateLimited ?? true)
-  cpSync(
-    join(REPOSITORY, 'apps', 'playground', 'hollware.config.ts'),
-    join(directory, 'hollware.config.ts'),
-  )
+  mkdirSync(directory)
+  symlinkSync(join(PLAYGROUND, 'node_modules'), join(directory, 'node_modules'))
+  writeBuiltConfig(directory, options.rateLimited ?? true)
+  for (const file of ['cloudflare.config.ts', 'wrangler.config.ts', 'hollware.config.ts']) {
+    cpSync(join(PLAYGROUND, file), join(directory, file))
+  }
 
   const env: NodeJS.ProcessEnv = { ...process.env, WRANGLER_SEND_METRICS: 'false' }
   const cli = cliCommand(REPOSITORY)
@@ -105,7 +99,13 @@ export function createProject(options: { readonly rateLimited?: boolean } = {}):
     scratch,
     hollware: (...args) =>
       runProcess({ command: cli.command, args: [...cli.args, ...args], cwd: directory, env }),
-    query: (sql) => query(createWranglerRunner(directory), 'DB', 'local', sql),
+    query: (sql) =>
+      query(
+        createProjectWranglerRunner(directory, () => undefined, env),
+        'DB',
+        'local',
+        sql,
+      ),
     siteQuery: (sql) => {
       const database = new DatabaseSync(siteStoreOf(directory), { readOnly: true })
       try {
@@ -137,7 +137,11 @@ export function createProject(options: { readonly rateLimited?: boolean } = {}):
         command: wrangler,
         args: [
           'dev',
+          '--config',
+          join(directory, 'wrangler.json'),
           '--local',
+          '--persist-to',
+          join(directory, STATE_DIRECTORY),
           '--ip',
           '127.0.0.1',
           '--port',

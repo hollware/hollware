@@ -30,8 +30,8 @@ Hollware reaches over its service binding `AGENTS`:
    review: { requireAgents: true },
    ```
 
-3. Bind `AGENTS` in Hollware's `wrangler.jsonc` to this Worker's entrypoint:
-   `{ "binding": "AGENTS", "service": "hollware-agents", "entrypoint": "HollwareAgents" }`.
+3. Bind `AGENTS` in the env of Hollware's `cloudflare.config.ts` to this Worker's entrypoint:
+   `AGENTS: bindings.worker({ worker: 'hollware-agents', exportName: 'HollwareAgents' })`.
 
 The grant reads the site, reads that review and comments on it, and stops working once the review
 is decided. No token is stored for this path.
@@ -42,7 +42,7 @@ The translator, the auditor and the reviewer of every pending review still run f
 the Worker's own cron trigger, `scheduled`) with a personal token of the site:
 
 ```sh
-wrangler secret put HOLLWARE_AGENT_TOKEN
+wrangler secret put HOLLWARE_AGENT_TOKEN --name hollware-agents
 ```
 
 Without `HOLLWARE_AGENT_TOKEN` those roles log that they skip, and only `handle` works.

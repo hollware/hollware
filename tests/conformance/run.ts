@@ -32,7 +32,7 @@ import {
   summarize,
   type Summary,
 } from './results.ts'
-import { resetLocalState, seed } from './seed.ts'
+import { localState, resetLocalState, seed } from './seed.ts'
 
 const HERE = import.meta.dirname
 const REPOSITORY = join(HERE, '..', '..')
@@ -286,7 +286,10 @@ export async function main(argv: readonly string[]): Promise<number> {
       command: wranglerBin,
       args: [
         'dev',
+        '--experimental-new-config',
         '--local',
+        '--persist-to',
+        localState(WORKER),
         '--ip',
         '127.0.0.1',
         '--port',

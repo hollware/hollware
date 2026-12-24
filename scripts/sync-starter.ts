@@ -8,7 +8,14 @@ export const VERSION_PLACEHOLDER = 'HOLLWARE_VERSION'
 export const TEMPLATE_DIR = join('packages', 'create-hollware', 'template')
 
 const STARTER_DIR = join('templates', 'starter')
-const SKIPPED = new Set(['node_modules', 'dist', '.wrangler', 'package.json', 'tsconfig.json'])
+const SKIPPED = new Set([
+  'node_modules',
+  'dist',
+  '.wrangler',
+  '.cloudflare',
+  'package.json',
+  'tsconfig.json',
+])
 
 type Json = Record<string, unknown>
 

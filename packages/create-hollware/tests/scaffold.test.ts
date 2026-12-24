@@ -68,15 +68,20 @@ describe('create-hollware <dir>', () => {
       devDependencies: { hollware: '0.4.0', '@hollware/admin': '0.4.0' },
     })
     expect(read('package.json')).not.toContain('HOLLWARE_VERSION')
-    expect(read('wrangler.jsonc')).toContain('"name": "blog-cms"')
-    expect(read('wrangler.jsonc')).toContain('"database_name": "blog-cms"')
-    expect(read('wrangler.jsonc')).toContain('"dead_letter_queue": "blog-cms-events-dlq"')
-    expect(read('wrangler.jsonc')).toContain('{ "queue": "blog-cms-events-dlq" }')
-    expect(read('wrangler.jsonc')).toContain('"bucket_name": "blog-cms-backups"')
-    expect(read('wrangler.jsonc')).toContain(
-      '"observability": { "enabled": true, "head_sampling_rate": 1 }',
+    const config = read('cloudflare.config.ts')
+    expect(config).toContain("    name: 'blog-cms',\n")
+    expect(config).toContain("DB: bindings.d1({ name: 'blog-cms' })")
+    expect(config).toContain(
+      "SITES: bindings.durableObject({ worker: 'blog-cms', exportName: 'SiteStore' })",
     )
-    expect(read('wrangler.jsonc')).not.toContain('my-hollware')
+    expect(config).toContain("deadLetterQueue: 'blog-cms-events-dlq'")
+    expect(config).toContain("triggers.queue({ name: 'blog-cms-events-dlq' })")
+    expect(config).toContain("EVENTS: bindings.queue({ name: 'blog-cms-events' })")
+    expect(config).toContain("MEDIA: bindings.r2({ name: 'blog-cms-media' })")
+    expect(config).toContain("BACKUPS: bindings.r2({ name: 'blog-cms-backups' })")
+    expect(config).toContain('observability: { enabled: true, headSamplingRate: 1 }')
+    expect(config).not.toContain('my-hollware')
+    expect(existsSync(join(cwd, 'blog-cms', 'wrangler.jsonc'))).toBe(false)
     expect(existsSync(join(cwd, 'blog-cms', 'hollware.config.ts'))).toBe(false)
     expect(read('README.md')).toContain(
       'hollware init --site blog --owner-email you@example.com --local',
@@ -99,12 +104,13 @@ describe('create-hollware <dir>', () => {
       expect(pnpm.read(file), file).toMatch(/`pnpm (exec|run) /)
     }
     expect(npm.read('AGENTS.md')).toContain(
-      'Run `npm test` and `npx wrangler types --check` after a change of `wrangler.jsonc`, and `npx hollware doctor` when something does not work.',
+      'Run `npm test` and `npx cf workers types && npx vp check` after a change of `cloudflare.config.ts`, and `npx hollware doctor` when something does not work. The types of the bindings are generated, not committed, in .cloudflare/types; `src/env.d.ts` types `SITES`.',
     )
     expect(npm.read('AGENTS.md')).toContain(
       '(`npm install -E hollware@X @hollware/core@X @hollware/server@X @hollware/admin@X`)',
     )
-    expect(npm.read('README.md')).toContain('| `npm run types:check` |')
+    expect(npm.read('README.md')).toContain('| `npm run types` ')
+    expect(npm.read('README.md')).toContain('| `npm run check` ')
     expect(npm.read('README.md')).toContain('npm run deploy')
   })
 
@@ -149,6 +155,7 @@ describe('create-hollware <dir>', () => {
         '  pnpm exec hollware dev',
         '',
         'The admin is at http://localhost:5199/admin/. To deploy, log in to Cloudflare and run:',
+        '  pnpm exec cf auth login',
         '  pnpm exec wrangler login',
         '  pnpm run deploy',
         'The README says the rest.',
@@ -231,7 +238,7 @@ describe('create-hollware <dir>', () => {
       'ops@contoso.com',
       '--local',
     ])
-    expect(out.join('\n')).toContain('wrangler secret put MICROSOFT_CLIENT_SECRET')
+    expect(out.join('\n')).toContain('wrangler secret put MICROSOFT_CLIENT_SECRET --name blog-cms')
     expect(existsSync(join(cwd, 'blog-cms', 'src', 'worker.ts'))).toBe(true)
   })
 

@@ -3,7 +3,7 @@
   "compilerOptions": {
     "module": "esnext",
     "moduleResolution": "bundler",
-    "types": ["./worker-configuration.d.ts"]
+    "types": ["./.cloudflare/types/index.d.ts"]
   },
-  "include": ["worker-configuration.d.ts", "src"]
+  "include": [".cloudflare/types/index.d.ts", "src"]
 }

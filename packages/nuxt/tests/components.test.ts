@@ -111,8 +111,8 @@ describe('<HollwareContent> of Nuxt', () => {
     })
 
     expect(seen).toEqual([
-      { plan: 'pro', key: 0 },
-      { plan: 'pro', 'data-hw-block': 'blk_test', key: 0 },
+      { plan: 'pro', key: '0' },
+      { plan: 'pro', 'data-hw-block': 'blk_test', key: '0' },
     ])
     expect(html).toContain(BOUND_HTML)
   })
@@ -236,8 +236,8 @@ describe('<HollwareContent> of Nuxt with blockIds', () => {
       '<section data-node="group" data-hw-block="blk_test"><output data-id="blk_probe"></output></section>',
     )
     expect(seen).toEqual([
-      { plan: 'pro', __node: node, key: 0 },
-      { plan: 'pro', __node: node, 'data-hw-block': 'blk_test', key: 0 },
+      { plan: 'pro', __node: node, key: '0' },
+      { plan: 'pro', __node: node, 'data-hw-block': 'blk_test', key: '0' },
     ])
   })
 
@@ -341,7 +341,7 @@ describe('<HollwareContent> of Nuxt with blockIds', () => {
         blockIds: true,
       }),
     ).toBe(
-      '<div class="comark-content"><panel data-hw-block="blk_real">Real</panel><panel as="hollware-block:blk_real:panel">Spoofed</panel><section class="plan-undefined" as="pricing" data-hw-block="blk_alias">Aliased</section><panel as="aside" data-hw-block="blk_plain">Plain</panel></div>',
+      '<div class="comark-content"><panel data-hw-block="blk_real">Real</panel><panel>Spoofed</panel><section class="plan-undefined" as="pricing" data-hw-block="blk_alias">Aliased</section><panel as="aside" data-hw-block="blk_plain">Plain</panel></div>',
     )
   })
 })
@@ -361,8 +361,8 @@ describe('<HollwareLayout> of Nuxt', () => {
     })
 
     expect(seen).toEqual([
-      { plan: 'pro', key: 0 },
-      { plan: 'pro', 'data-hw-block': 'blk_test', key: 0 },
+      { plan: 'pro', key: '0' },
+      { plan: 'pro', 'data-hw-block': 'blk_test', key: '0' },
     ])
     expect(html).toContain(BOUND_HTML)
   })

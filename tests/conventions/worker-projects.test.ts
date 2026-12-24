@@ -6,16 +6,20 @@ import { repoFiles } from '../support/repo.ts'
 import { workspaceManifests } from '../support/workspace.ts'
 
 describe('Worker projects', () => {
-  it('every Wrangler config sits in a package that builds it and checks its types', () => {
+  it('every Worker config sits in a package that builds it and writes or checks its types', () => {
     const configs = repoFiles().filter(isWorkerConfig)
-    expect(configs).toEqual(
-      expect.arrayContaining([
-        'apps/playground/wrangler.jsonc',
-        'examples/worker-site/wrangler.jsonc',
-        'templates/starter/wrangler.jsonc',
-        'tests/conformance/worker/wrangler.jsonc',
-      ]),
-    )
+    expect(configs).toEqual([
+      'apps/playground/cloudflare.config.ts',
+      'apps/web/wrangler.jsonc',
+      'examples/agents-worker/cloudflare.config.ts',
+      'examples/astro-blog/cloudflare.config.ts',
+      'examples/nuxt-blog/wrangler.jsonc',
+      'examples/react-router-blog/cloudflare.config.ts',
+      'examples/worker-site/cloudflare.config.ts',
+      'packages/server/cloudflare.config.ts',
+      'templates/starter/cloudflare.config.ts',
+      'tests/conformance/worker/cloudflare.config.ts',
+    ])
     const manifests = workspaceManifests()
     expect(manifests.length).toBeGreaterThanOrEqual(10)
     expect(describeViolations(checkWorkerProjects({ configs, manifests }))).toEqual([])
@@ -183,8 +187,76 @@ describe('Worker projects', () => {
       ])
     })
 
-    it('recognizes the three names a Wrangler config goes by', () => {
+    const cloudflare = (dir: string, scripts: unknown, devDependencies: unknown = {}) =>
+      file(
+        `${dir}/package.json`,
+        json({ name: `@x/${dir.split('/').pop()}`, scripts, devDependencies }),
+      )
+    const TYPES = { build: 'vp build', types: 'cf workers types' }
+
+    it('accepts a cloudflare.config.ts in a package whose types script runs cf workers types', () => {
+      expect(
+        check(
+          ['apps/a/cloudflare.config.ts'],
+          cloudflare('apps/a', TYPES, { '@cloudflare/vite-plugin': 'catalog:' }),
+        ),
+      ).toEqual([])
+      expect(
+        check(
+          ['apps/a/cloudflare.config.ts', 'apps/a/site/cloudflare.config.ts'],
+          cloudflare('apps/a', {
+            build: 'vp build',
+            types: 'cf workers types && cf workers types -c site/cloudflare.config.ts',
+          }),
+        ),
+      ).toEqual([])
+    })
+
+    it('reports a cloudflare.config.ts whose types are never written, or one below the package that types does not name', () => {
+      expect(
+        check(
+          ['apps/a/cloudflare.config.ts'],
+          cloudflare('apps/a', { build: 'vp build', types: 'wrangler types' }),
+        ),
+      ).toEqual([
+        {
+          rule: 'worker-projects/no-types',
+          file: 'apps/a/package.json',
+          message:
+            '@x/a owns the Worker config apps/a/cloudflare.config.ts but defines no "types" script that runs cf workers types: vp run -r types never writes the types vp check reads',
+        },
+      ])
+      expect(check(['apps/a/site/cloudflare.config.ts'], cloudflare('apps/a', TYPES))).toEqual([
+        {
+          rule: 'worker-projects/types-config',
+          file: 'apps/a/package.json',
+          message:
+            'the types script of @x/a does not name site/cloudflare.config.ts, a Worker config below the package directory: add -c site/cloudflare.config.ts to its cf workers types',
+        },
+      ])
+    })
+
+    it('reports a Wrangler config in a package that builds with a plugin reading cloudflare.config.ts', () => {
+      for (const plugin of ['@cloudflare/vite-plugin', '@astrojs/cloudflare']) {
+        expect(
+          check(['apps/a/wrangler.jsonc'], cloudflare('apps/a', SCRIPTS, { [plugin]: 'catalog:' })),
+        ).toEqual([
+          {
+            rule: 'worker-projects/wrangler-config',
+            file: 'apps/a/package.json',
+            message: `@x/a builds with ${plugin}, which reads cloudflare.config.ts and no Wrangler config: convert apps/a/wrangler.jsonc with hollware convert-config`,
+          },
+        ])
+      }
+      expect(
+        check(['apps/a/wrangler.jsonc'], cloudflare('apps/a', SCRIPTS, { nuxt: 'catalog:' })),
+      ).toEqual([])
+    })
+
+    it('recognizes the names a Worker config goes by', () => {
       for (const path of [
+        'cloudflare.config.ts',
+        'apps/a/cloudflare.config.ts',
         'wrangler.json',
         'wrangler.jsonc',
         'wrangler.toml',
@@ -199,6 +271,8 @@ describe('Worker projects', () => {
         'my-wrangler.jsonc',
         'apps/a/wrangler.d.ts',
         'worker-configuration.d.ts',
+        'apps/a/cloudflare.config.mts',
+        'apps/a/my-cloudflare.config.ts',
       ]) {
         expect(isWorkerConfig(path)).toBe(false)
       }

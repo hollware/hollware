@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import { d1, fakeWrangler } from './support/fake-wrangler.ts'
 import { run } from './support/io.ts'
-import { tempDirs, WRANGLER_JSONC } from './support/project.ts'
+import { tempDirs, CLOUDFLARE_CONFIG } from './support/project.ts'
 
 const temp = tempDirs()
 const SITES = 'SELECT id FROM sites ORDER BY id;'
@@ -12,7 +12,7 @@ const AGENT_ID = 'usr_01JAB3XQ8ZK4M6N2P5R7S9T0VW'
 const NOW = '2026-10-12T12:00:00.000Z'
 
 function project(...answers: ReturnType<typeof d1>[]) {
-  const cwd = temp.make({ 'wrangler.jsonc': WRANGLER_JSONC })
+  const cwd = temp.make({ 'cloudflare.config.ts': CLOUDFLARE_CONFIG })
   const wrangler = fakeWrangler(...answers)
   return { wrangler, run: (argv: string[]) => run(argv, { cwd, wrangler: wrangler.run }) }
 }

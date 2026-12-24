@@ -40,14 +40,23 @@ export function withFrontmatterValues(
   return `${opening}${lines.join(newline)}${newline}${rest}`
 }
 
+const FENCE = '---'
+
 export async function translationGroupIn(markdown: string, field: string): Promise<string | null> {
-  const { parseFrontmatter } = await import('comark')
-  let data: unknown
+  const { loadAll, JSON_SCHEMA } = await import('js-yaml')
+  const text = markdown.startsWith('\uFEFF') ? markdown.slice(1) : markdown
+  if (!text.startsWith(FENCE)) return null
+  const end = text.indexOf(`\n${FENCE}`)
+  if (end === -1) return null
+  const crlf = text[end - 1] === '\r' ? 1 : 0
+  let documents: unknown[]
   try {
-    data = parseFrontmatter(markdown.startsWith('\uFEFF') ? markdown.slice(1) : markdown).data
+    documents = loadAll(text.slice(FENCE.length + 1, end - crlf), { schema: JSON_SCHEMA })
   } catch {
     return null
   }
-  const value: unknown = typeof data === 'object' && data !== null ? Reflect.get(data, field) : null
+  const [data] = documents
+  if (documents.length !== 1 || typeof data !== 'object' || data === null) return null
+  const value: unknown = Reflect.get(data, field)
   return typeof value === 'string' && value !== '' ? value : null
 }

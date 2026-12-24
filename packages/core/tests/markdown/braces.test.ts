@@ -28,6 +28,8 @@ describe('braces in prose', () => {
     ['between two words', 'a{x}b'],
     ['on the second line of a paragraph', 'line one\nline two {x} here\nline three'],
     ['on the second item of a list', '- item\n- item two {y} more'],
+    ['that is alone', '{'],
+    ['that is never closed', 'Start {a b'],
   ] as const)('stay in the text, and are not reported, %s', async (_name, markdown) => {
     expect(await reported(markdown)).toStrictEqual([])
   })
@@ -47,7 +49,6 @@ describe('braces in prose', () => {
         ['td[{y}]', 3],
       ],
     ],
-    ['a brace that is alone', '{', [['p[{]', 1]]],
     [
       'braces after emphasis that hold no attribute',
       '**b**{"a": 1} and `code`{.c}',
@@ -72,10 +73,11 @@ describe('braces in prose', () => {
     expect(await reported('line one\nline two\nline three {y}')).toStrictEqual([['p[y]', 1]])
   })
 
-  it('are reported for the words of an unclosed one, which Comark makes attributes of the paragraph', async () => {
-    const { document, extracted } = await accepted('Start {a b', OPTIONS)
-    expect(extracted.disallowed.map((item) => item.name)).toStrictEqual(['p[a]', 'p[b]'])
-    expect(document.nodes).toStrictEqual([['p', {}, 'Start']])
+  it('stay in the document as they were written when one is never closed', async () => {
+    expect((await accepted('{', OPTIONS)).document.nodes).toStrictEqual([['p', {}, '{']])
+    expect((await accepted('Start {a b', OPTIONS)).document.nodes).toStrictEqual([
+      ['p', {}, 'Start {a b'],
+    ])
   })
 })
 

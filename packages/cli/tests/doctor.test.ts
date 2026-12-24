@@ -6,35 +6,43 @@ import { tempDirs } from './support/project.ts'
 
 const temp = tempDirs()
 
-const STARTER = `{
-  "compatibility_flags": ["no_nodejs_compat", "no_nodejs_compat_v2", "global_fetch_strictly_public"],
-  "assets": { "directory": "node_modules/@hollware/admin/dist/client" },
-  "vars": { "HOLLWARE_PUBLIC_URL": "http://localhost:5199" },
-  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
-  "durable_objects": { "bindings": [{ "name": "SITES", "class_name": "SiteStore" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SiteStore"] }],
-  "r2_buckets": [
-    { "binding": "MEDIA", "bucket_name": "my-hollware-media" },
-    { "binding": "BACKUPS", "bucket_name": "my-hollware-backups" },
-  ],
-  "images": { "binding": "IMAGES" },
-  "triggers": { "crons": ["* * * * *"] },
-  "queues": {
-    "producers": [{ "binding": "EVENTS", "queue": "hollware-events" }],
-    "consumers": [
-      { "queue": "hollware-events", "max_retries": 5, "dead_letter_queue": "hollware-events-dlq" },
-      { "queue": "hollware-events-dlq" },
+const STARTER = `import { bindings, defineConfig, exports, triggers } from 'cf/config'
+
+export default defineConfig({
+  worker: {
+    name: 'my-hollware',
+    compatibilityDate: '2026-10-06',
+    compatibilityFlags: ['no_nodejs_compat', 'no_nodejs_compat_v2', 'global_fetch_strictly_public'],
+    entrypoint: 'src/worker.ts',
+    triggers: [
+      triggers.scheduled({ schedule: '* * * * *' }),
+      triggers.queue({ name: 'hollware-events', maxRetries: 5, deadLetterQueue: 'hollware-events-dlq' }),
+      triggers.queue({ name: 'hollware-events-dlq' }),
     ],
+    env: {
+      HOLLWARE_PUBLIC_URL: bindings.text('http://localhost:5199'),
+      EVENTS: bindings.queue({ name: 'hollware-events' }),
+      OAUTH_KV: bindings.kv(),
+      HOLLWARE_RATE_LIMIT: bindings.rateLimit({ namespace: '1001', simple: { limit: 60, period: 60 } }),
+      SITES: bindings.durableObject({ worker: 'my-hollware', exportName: 'SiteStore' }),
+      DB: bindings.d1({ name: 'x' }),
+      MEDIA: bindings.r2({ name: 'my-hollware-media' }),
+      BACKUPS: bindings.r2({ name: 'my-hollware-backups' }),
+      IMAGES: bindings.images(),
+    },
+    exports: { SiteStore: exports.durableObject({ storage: 'sqlite' }) },
   },
-  "ratelimits": [{ "name": "HOLLWARE_RATE_LIMIT", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }],
-  "d1_databases": [
-    { "binding": "DB", "database_name": "x", "migrations_dir": "node_modules/@hollware/server/migrations" },
-  ],
-}
+})
+`
+
+const QUEUE_TRIGGERS = `      triggers.queue({ name: 'hollware-events', maxRetries: 5, deadLetterQueue: 'hollware-events-dlq' }),
+      triggers.queue({ name: 'hollware-events-dlq' }),
 `
 
 const INSTALLED = {
+  'node_modules/@hollware/server/package.json': '{ "name": "@hollware/server" }',
   'node_modules/@hollware/server/migrations/0000_init.sql': 'CREATE TABLE t (id TEXT);',
+  'node_modules/@hollware/admin/package.json': '{ "name": "@hollware/admin" }',
   'node_modules/@hollware/admin/dist/client/admin/index.html': '<!doctype html>',
 }
 
@@ -49,7 +57,7 @@ const PRIVATE = [DEV_URL_OFF, NO_DOMAINS, DEV_URL_OFF, NO_DOMAINS]
 describe('hollware doctor', () => {
   it('passes a project like the starter, migrated and with an owner', async () => {
     const wrangler = fakeWrangler(ok(NONE_PENDING), d1([{ id: 'usr_1', site: 'blog' }]))
-    const cwd = temp.make({ 'wrangler.jsonc': STARTER, ...INSTALLED })
+    const cwd = temp.make({ 'cloudflare.config.ts': STARTER, ...INSTALLED })
 
     const { code, out, err } = await run(['doctor'], { cwd, wrangler: wrangler.run })
 
@@ -82,9 +90,13 @@ describe('hollware doctor', () => {
       { kind: 'google', clientId: 'g', clientSecret: 'GOOGLE_CLIENT_SECRET' },
       { kind: 'github', clientId: 'h', "clientSecret": "GITHUB_CLIENT_SECRET" },
     ] } })`
-    const missing = temp.make({ 'wrangler.jsonc': STARTER, 'src/worker.ts': worker, ...INSTALLED })
+    const missing = temp.make({
+      'cloudflare.config.ts': STARTER,
+      'src/worker.ts': worker,
+      ...INSTALLED,
+    })
     const set = temp.make({
-      'wrangler.jsonc': STARTER,
+      'cloudflare.config.ts': STARTER,
       'src/worker.ts': worker,
       '.dev.vars': 'GOOGLE_CLIENT_SECRET=x\nGITHUB_CLIENT_SECRET=y\n',
       ...INSTALLED,
@@ -117,7 +129,17 @@ describe('hollware doctor', () => {
   it('says each problem of the config with its fix', async () => {
     const wrangler = fakeWrangler(ok(NONE_PENDING), d1([{ id: 'usr_1' }]))
     const cwd = temp.make({
-      'wrangler.jsonc': `{ "compatibility_flags": ["no_nodejs_compat"], "vars": { "HOLLWARE_PUBLIC_URL": "cms" }, "assets": { "directory": "node_modules/@hollware/admin/dist/client" } }`,
+      'cloudflare.config.ts': `import { bindings, defineConfig } from 'cf/config'
+
+export default defineConfig({
+  worker: {
+    name: 'x',
+    compatibilityDate: '2026-10-06',
+    compatibilityFlags: ['no_nodejs_compat'],
+    env: { HOLLWARE_PUBLIC_URL: bindings.text('cms') },
+  },
+})
+`,
     })
 
     const { code, out, err } = await run(['doctor'], { cwd, wrangler: wrangler.run })
@@ -125,45 +147,42 @@ describe('hollware doctor', () => {
     expect(code).toBe(1)
     expect(out[0]?.split('\n')).toEqual([
       'FAIL  compatibility_flags lacks no_nodejs_compat_v2, global_fetch_strictly_public',
-      '      Add "no_nodejs_compat_v2", "global_fetch_strictly_public" to compatibility_flags in wrangler.jsonc.',
+      "      Add 'no_nodejs_compat_v2', 'global_fetch_strictly_public' to compatibilityFlags in cloudflare.config.ts.",
       'FAIL  HOLLWARE_PUBLIC_URL is missing or is no http or https URL',
-      '      Set vars.HOLLWARE_PUBLIC_URL in wrangler.jsonc to the public URL of the Worker, such as https://cms.example.com.',
+      "      Set HOLLWARE_PUBLIC_URL: bindings.text('<url>') in the env of cloudflare.config.ts to the public URL of the Worker, such as https://cms.example.com.",
       'FAIL  there is no D1 binding "DB"',
-      '      Add it to d1_databases in wrangler.jsonc, as the starter has it.',
+      "      Add DB: bindings.d1({ name: '<name>' }) to the env of cloudflare.config.ts, as the starter has it.",
       'FAIL  there is no KV binding "OAUTH_KV", which the OAuth server needs',
-      '      Add { "binding": "OAUTH_KV" } to kv_namespaces in wrangler.jsonc.',
+      '      Add OAUTH_KV: bindings.kv() to the env of cloudflare.config.ts.',
       'FAIL  there is no Durable Object binding "SITES" of the class SiteStore, where each site keeps its content',
-      '      Add "durable_objects": { "bindings": [{ "name": "SITES", "class_name": "SiteStore" }] } and "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SiteStore"] }] to wrangler.jsonc, and export { SiteStore } from \'@hollware/server\' in the main module, as the starter has them.',
+      "      Add SITES: bindings.durableObject({ worker: '<the name of the worker>', exportName: 'SiteStore' }) to the env and SiteStore: exports.durableObject({ storage: 'sqlite' }) to the exports of cloudflare.config.ts, and export { SiteStore } from '@hollware/server' in the main module, as the starter has them.",
       'FAIL  there is no R2 bucket "MEDIA", so upload_asset answers unavailable',
-      '      Add { "binding": "MEDIA", "bucket_name": "<name>-media" } to r2_buckets in wrangler.jsonc; hollware deploy creates the bucket.',
-      'ok    there is no R2 bucket "BACKUPS": the daily backups share the bucket of the images (add { "binding": "BACKUPS", "bucket_name": "<name>-backups" } to r2_buckets to keep them apart)',
-      'ok    there is no Images binding "IMAGES": images are kept as they come, unconverted (add "images": { "binding": "IMAGES" } to convert them)',
+      "      Add MEDIA: bindings.r2({ name: '<name>-media' }) to the env of cloudflare.config.ts; hollware deploy creates the bucket.",
+      'ok    there is no R2 bucket "BACKUPS": the daily backups share the bucket of the images (add BACKUPS: bindings.r2({ name: \'<name>-backups\' }) to the env of cloudflare.config.ts to keep them apart)',
+      'ok    there is no Images binding "IMAGES": images are kept as they come, unconverted (add IMAGES: bindings.images() to the env to convert them)',
       'FAIL  there is no cron trigger, so scheduled entries are never published',
-      '      Add "triggers": { "crons": ["* * * * *"] } to wrangler.jsonc, as the starter has it.',
+      "      Add triggers.scheduled({ schedule: '* * * * *' }) to the triggers of cloudflare.config.ts, as the starter has it.",
       'FAIL  there is no queue producer "EVENTS", so webhooks and IndexNow wait for the cron',
-      '      Add the producer { "binding": "EVENTS", "queue": "<name>-events" } and its consumer to queues in wrangler.jsonc, as the starter has them.',
+      "      Add EVENTS: bindings.queue({ name: '<name>-events' }) to the env and its consumer triggers.queue({ name: '<name>-events' }) to the triggers of cloudflare.config.ts, as the starter has them.",
       'FAIL  there is no rate limit "HOLLWARE_RATE_LIMIT", so sign-in and the token endpoint take any number of tries',
-      '      Add { "name": "HOLLWARE_RATE_LIMIT", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } } to ratelimits in wrangler.jsonc.',
+      "      Add HOLLWARE_RATE_LIMIT: bindings.rateLimit({ namespace: '1001', simple: { limit: 60, period: 60 } }) to the env of cloudflare.config.ts.",
       'FAIL  the static assets do not hold the admin',
-      '      Install the dependencies; assets.directory of wrangler.jsonc must be "node_modules/@hollware/admin/dist/client".',
+      '      Install the dependencies: @hollware/admin holds the built admin, and the vite.config.ts of the project serves it with publicDir: adminAssets().',
       'ok    the local database has every migration',
       'ok    the local database has an owner',
     ])
     expect(err).toEqual(['hollware doctor: 10 problems to fix.'])
   })
 
-  it('says when SITES is bound to another class or script, or SiteStore has no SQLite migration', async () => {
+  it('says when SITES is bound to another class or Worker, or SiteStore is no SQLite export', async () => {
     const answers = []
     for (const config of [
-      STARTER.replace('"class_name": "SiteStore"', '"class_name": "Other"'),
-      STARTER.replace('"class_name": "SiteStore"', '"class_name": "SiteStore", "script_name": "x"'),
-      STARTER.replace(
-        '"new_sqlite_classes": ["SiteStore"]',
-        '"new_sqlite_classes": ["Other"], "new_classes": ["SiteStore"]',
-      ),
+      STARTER.replace("exportName: 'SiteStore'", "exportName: 'Other'"),
+      STARTER.replace("worker: 'my-hollware', exportName", "worker: 'x', exportName"),
+      STARTER.replace("storage: 'sqlite'", "storage: 'legacy-kv'"),
     ]) {
       const wrangler = fakeWrangler(ok(NONE_PENDING), d1([{ id: 'usr_1' }]))
-      const cwd = temp.make({ 'wrangler.jsonc': config, ...INSTALLED })
+      const cwd = temp.make({ 'cloudflare.config.ts': config, ...INSTALLED })
       const { code, out } = await run(['doctor'], { cwd, wrangler: wrangler.run })
       answers.push([code, ...(out[0]?.split('\n').filter((line) => line.startsWith('FAIL')) ?? [])])
     }
@@ -177,16 +196,19 @@ describe('hollware doctor', () => {
         1,
         'FAIL  there is no Durable Object binding "SITES" of the class SiteStore, where each site keeps its content',
       ],
-      [1, 'FAIL  no migration of wrangler.jsonc makes SiteStore a class with SQLite storage'],
+      [
+        1,
+        'FAIL  cloudflare.config.ts does not export SiteStore as a Durable Object with SQLite storage',
+      ],
     ])
   })
 
   it('says when the events queue has a producer but nothing here consumes it', async () => {
     const wrangler = fakeWrangler(ok(NONE_PENDING), d1([{ id: 'usr_1' }]))
     const cwd = temp.make({
-      'wrangler.jsonc': STARTER.replace(
-        /"consumers": \[[^\]]*\]/,
-        '"consumers": [{ "queue": "another-queue" }]',
+      'cloudflare.config.ts': STARTER.replace(
+        QUEUE_TRIGGERS,
+        "      triggers.queue({ name: 'another-queue' }),\n",
       ),
       ...INSTALLED,
     })
@@ -202,12 +224,12 @@ describe('hollware doctor', () => {
   it('says when the dead-letter queue of the events is missing, or nothing here consumes it', async () => {
     const answers = []
     for (const consumers of [
-      '"consumers": [{ "queue": "hollware-events", "max_retries": 5 }]',
-      '"consumers": [{ "queue": "hollware-events", "dead_letter_queue": "hollware-events-dlq" }]',
+      "      triggers.queue({ name: 'hollware-events', maxRetries: 5 }),\n",
+      "      triggers.queue({ name: 'hollware-events', deadLetterQueue: 'hollware-events-dlq' }),\n",
     ]) {
       const wrangler = fakeWrangler(ok(NONE_PENDING), d1([{ id: 'usr_1' }]))
       const cwd = temp.make({
-        'wrangler.jsonc': STARTER.replace(/"consumers": \[[^\]]*\]/, consumers),
+        'cloudflare.config.ts': STARTER.replace(QUEUE_TRIGGERS, consumers),
         ...INSTALLED,
       })
       const { code, out } = await run(['doctor'], { cwd, wrangler: wrangler.run })
@@ -217,13 +239,13 @@ describe('hollware doctor', () => {
     expect(answers).toEqual([
       [
         1,
-        'FAIL  the consumer of "hollware-events" has no "dead_letter_queue": "hollware-events-dlq", so an event it gives up on is lost',
-        '      Give the consumer of "hollware-events" "dead_letter_queue": "hollware-events-dlq", and add the consumer { "queue": "hollware-events-dlq" } to queues in wrangler.jsonc, as the starter has them.',
+        'FAIL  the consumer of "hollware-events" has no deadLetterQueue: \'hollware-events-dlq\', so an event it gives up on is lost',
+        "      Give the consumer of \"hollware-events\" deadLetterQueue: 'hollware-events-dlq', and add the consumer triggers.queue({ name: 'hollware-events-dlq' }) to the triggers of cloudflare.config.ts, as the starter has them.",
       ],
       [
         1,
         'FAIL  nothing here consumes "hollware-events-dlq", so the events given up on are lost after four days',
-        '      Give the consumer of "hollware-events" "dead_letter_queue": "hollware-events-dlq", and add the consumer { "queue": "hollware-events-dlq" } to queues in wrangler.jsonc, as the starter has them.',
+        "      Give the consumer of \"hollware-events\" deadLetterQueue: 'hollware-events-dlq', and add the consumer triggers.queue({ name: 'hollware-events-dlq' }) to the triggers of cloudflare.config.ts, as the starter has them.",
       ],
     ])
   })
@@ -241,7 +263,7 @@ describe('hollware doctor', () => {
       failed('not logged in'),
       ...PRIVATE,
     )
-    const cwd = temp.make({ 'wrangler.jsonc': STARTER, ...INSTALLED })
+    const cwd = temp.make({ 'cloudflare.config.ts': STARTER, ...INSTALLED })
 
     const told = await run(['doctor', '--remote'], { cwd, wrangler: sized.run })
     const unknown = await run(['doctor', '--remote'], { cwd, wrangler: silent.run })
@@ -263,7 +285,7 @@ describe('hollware doctor', () => {
       ...PRIVATE,
     )
     const noOwner = fakeWrangler(ok(NONE_PENDING), d1([]))
-    const cwd = temp.make({ 'wrangler.jsonc': STARTER, ...INSTALLED })
+    const cwd = temp.make({ 'cloudflare.config.ts': STARTER, ...INSTALLED })
 
     const first = await run(['doctor', '--remote'], { cwd, wrangler: pending.run })
     const second = await run(['doctor'], { cwd, wrangler: noOwner.run })
@@ -288,7 +310,7 @@ describe('hollware doctor', () => {
   })
 
   it('checks with wrangler that no R2 bucket of the remote project is open to the internet', async () => {
-    const cwd = temp.make({ 'wrangler.jsonc': STARTER, ...INSTALLED })
+    const cwd = temp.make({ 'cloudflare.config.ts': STARTER, ...INSTALLED })
     const database = () => [ok(NONE_PENDING), d1([{ id: 'usr_1' }]), ok('{}')]
     const closed = fakeWrangler(...database(), ...PRIVATE)
     const open = fakeWrangler(

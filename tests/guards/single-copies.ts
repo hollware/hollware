@@ -1,5 +1,5 @@
 import { isRecord } from '../support/values.ts'
-import type { Violation } from './types.ts'
+import type { TextFile, Violation } from './types.ts'
 
 export interface SingleCopiesInput {
   lockfile: unknown
@@ -84,4 +84,18 @@ export function checkSingleCopies(input: SingleCopiesInput): Violation[] {
     }
   }
   return violations
+}
+
+export const FONTS_DEVTOOLS_OFF = 'fonts:{devtools:false}'
+
+export function checkFontsDevtools(nuxtConfigs: readonly TextFile[]): Violation[] {
+  return nuxtConfigs
+    .filter((config) => /['"]@nuxt\/ui['"]/.test(config.text))
+    .filter((config) => !config.text.replace(/\s+/g, '').includes(FONTS_DEVTOOLS_OFF))
+    .map((config) => ({
+      rule: 'single-copies/fonts-devtools',
+      file: config.path,
+      message:
+        "Give a Nuxt app with @nuxt/ui `fonts: { devtools: false }`: pnpm-workspace.yaml removes devframe, which @nuxt/fonts loads for its devtools and which brings h3 2 beside Nitro 2's h3 1.",
+    }))
 }

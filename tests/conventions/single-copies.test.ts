@@ -1,8 +1,9 @@
 import { parseAllDocuments } from 'yaml'
 import { describe, expect, it } from 'vite-plus/test'
-import { checkSingleCopies } from '../guards/single-copies.ts'
+import { checkFontsDevtools, checkSingleCopies } from '../guards/single-copies.ts'
 import { describeViolations } from '../guards/types.ts'
-import { readText } from '../support/repo.ts'
+import { file } from '../support/fixtures.ts'
+import { readRepoFiles, readText } from '../support/repo.ts'
 import { isRecord } from '../support/values.ts'
 
 function workspaceLockfile(): unknown {
@@ -21,6 +22,12 @@ describe('single copies', () => {
     const lockfile = workspaceLockfile()
     expect(isRecord(lockfile) && isRecord(lockfile.importers)).toBe(true)
     expect(describeViolations(checkSingleCopies({ lockfile }))).toEqual([])
+  })
+
+  it('every Nuxt app with @nuxt/ui keeps the devtools of @nuxt/fonts off, as devframe is not installed', () => {
+    const configs = readRepoFiles((path) => /(?:^|\/)nuxt\.config\.ts$/.test(path))
+    expect(configs.map((config) => config.path)).toContain('apps/web/nuxt.config.ts')
+    expect(describeViolations(checkFontsDevtools(configs))).toEqual([])
   })
 
   describe('self-test: the guard fails on a bad fixture', () => {
@@ -95,6 +102,26 @@ describe('single copies', () => {
           message: 'the lockfile has no importers to walk',
         },
       ])
+    })
+
+    it('reports a Nuxt app with @nuxt/ui whose fonts devtools may load devframe', () => {
+      const app = (config: string) =>
+        file('a/nuxt.config.ts', `export default defineNuxtConfig({\n${config}})\n`)
+      expect(
+        checkFontsDevtools([
+          app("  modules: ['@nuxt/ui'],\n  fonts: { devtools: false },\n"),
+          app("  modules: ['@hollware/nuxt'],\n"),
+        ]),
+      ).toEqual([])
+      for (const config of [
+        "  modules: ['@nuxt/ui'],\n",
+        "  modules: ['@nuxt/ui'],\n  fonts: { devtools: true },\n",
+        '  modules: ["@nuxt/ui"],\n  fonts: {},\n',
+      ]) {
+        expect(checkFontsDevtools([app(config)]).map(({ rule, file }) => [rule, file])).toEqual([
+          ['single-copies/fonts-devtools', 'a/nuxt.config.ts'],
+        ])
+      }
     })
   })
 })

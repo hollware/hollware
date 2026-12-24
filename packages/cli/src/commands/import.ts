@@ -16,8 +16,7 @@ import {
   uploadAsset,
   validate,
 } from '@hollware/core'
-import { Buffer } from 'node:buffer'
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type * as z from 'zod'
 import { parseFlags } from '../args.ts'
@@ -25,16 +24,6 @@ import { CliError, UsageError } from '../errors.ts'
 import { printable } from '../format.ts'
 import { readCorpus, type ContentFile, type Corpus } from '../import/corpus.ts'
 import { translationGroupIn } from '../import/frontmatter-values.ts'
-import {
-  corpusFromNotion,
-  NotionReadError,
-  withCustomEmojis,
-  type NotionLoader,
-  type NotionOptions,
-  type ReadRecords,
-} from '../import/from-notion.ts'
-import { corpusFromNuxtContent, type NuxtContentOptions } from '../import/from-nuxt-content.ts'
-import { localImages, type LocalImages } from '../import/local-images.ts'
 import {
   keyOf,
   MANIFEST_FILE,
@@ -52,9 +41,8 @@ import { pinned, pinVersion, type Pinned } from '../content-version.ts'
 
 export const IMPORT_USAGE = [
   'Usage: hollware import <directory> --url <hollware url> (--token-file <file> | token on stdin)',
-  '                       [--publish | --changeset <id>] [--dry-run] [--from markdown | nuxt-content]',
+  '                       [--publish | --changeset <id>] [--dry-run] [--from markdown]',
   '                       [--content-version <key>]',
-  '       hollware import --from notion --root <page> --collection <name> --url <hollware url>',
   '',
   'Sends the Markdown files of a directory to a running Hollware over MCP, as drafts. The files',
   'are <directory>/<collection>/<locale>/<slug>.md; in a nested collection, a file in a folder',
@@ -86,32 +74,7 @@ export const IMPORT_USAGE = [
   '  --content-version <key>  In a collection with versions, the version to write to, by key, never',
   '                       an alias: required there, with that collection alone, unless _export.json',
   '                       names it',
-  '  --from <source>      What the directory is: markdown (the default), or the content/ of a',
-  '                       Nuxt Content site; notion reads a public Notion page and its subpages',
-  '                       nuxt-content and notion are removed in Hollware 3: an agent migrates',
-  '                       that content over MCP',
-  '  --collection <name>  nuxt-content, notion: the collection its pages go to',
-  '  --locale <code>      nuxt-content, notion: the locale of every page (default en)',
-  '  --locale-dirs        nuxt-content: the first folder of each page is its locale',
-  '  --group-field <name> nuxt-content: the field of a translation group (default',
-  '                       translationGroup)',
-  '  --public-dir <dir>   nuxt-content: upload the images the pages show by path, /x.webp from this',
-  "                       folder and x.webp from the page's, and write asset:ast_… in their place",
-  '  --root <page>        notion: the id or the address of the top page',
-  '  --section-field <f>  notion: the field of the section of a page (default section)',
-  '  --sections <from>    notion: what names the section: pages, the title of the top page above it',
-  '                       (the default), or headings, the heading above that page on the root',
-  '  --order-field <f>    notion: the field of its place among its siblings, from 1 (default order)',
-  '                       In a nested collection, each page goes under its parent instead, the',
-  '                       pages below the root at the root, in their order, with no order field and',
-  '                       a section only on those, with --sections headings',
-  '  --skip-root          notion: import the pages below the root, not the root itself; a link to',
-  '                       the root points at the route of the collection without a slug',
-  '  --callouts <mode>    notion: components (::callout, the default) or alerts (> [!NOTE])',
-  '  --toggles <mode>     notion: details (::details, the default) or flatten (a bold line)',
-  '  --slug-map <file>    notion: a JSON object of page id to slug, which wins over the title',
-  '  --id-map <file>      notion: writes the page id to collection, locale and slug of each entry',
-  '  --report <file>      notion: writes what each page lost or changed on the way',
+  '  --from markdown      Read Markdown (the default). For other sources, migrate over MCP.',
   '  --help               Show this help',
   '',
   'The token needs content:read and content:write, and content:publish for --publish: without it,',
@@ -134,21 +97,6 @@ export async function importContent(argv: readonly string[], io: Io): Promise<nu
       'content-version': { type: 'string' },
       'dry-run': { type: 'boolean' },
       from: { type: 'string' },
-      collection: { type: 'string' },
-      locale: { type: 'string' },
-      'locale-dirs': { type: 'boolean' },
-      'group-field': { type: 'string' },
-      'public-dir': { type: 'string' },
-      root: { type: 'string' },
-      'section-field': { type: 'string' },
-      'order-field': { type: 'string' },
-      sections: { type: 'string' },
-      'skip-root': { type: 'boolean' },
-      callouts: { type: 'string' },
-      toggles: { type: 'string' },
-      'slug-map': { type: 'string' },
-      'id-map': { type: 'string' },
-      report: { type: 'string' },
       help: { type: 'boolean' },
     },
   })
@@ -157,8 +105,8 @@ export async function importContent(argv: readonly string[], io: Io): Promise<nu
     return 0
   }
   const from = values.from ?? 'markdown'
-  if (from !== 'markdown' && from !== 'nuxt-content' && from !== 'notion') {
-    throw new UsageError(`--from takes markdown, nuxt-content or notion, not "${printable(from)}".`)
+  if (from !== 'markdown') {
+    throw new UsageError(`--from takes markdown. Migrate "${printable(from)}" over MCP.`)
   }
   const changeset = values.changeset
   if (changeset !== undefined && !schemas.changesetId.safeParse(changeset).success) {
@@ -171,38 +119,6 @@ export async function importContent(argv: readonly string[], io: Io): Promise<nu
       '--changeset and --publish do not go together: a ChangeSet goes live when a person activates it.',
     )
   }
-  const notionFlags = NOTION_FLAGS.filter((flag) => values[flag] !== undefined)
-  if (from !== 'notion' && notionFlags.length > 0) {
-    throw new UsageError(`--${notionFlags[0] ?? 'root'} is for --from notion.`)
-  }
-  if (from === 'notion') {
-    return importNotion(io, positionals, {
-      url: values.url,
-      tokenFile: values['token-file'],
-      root: values.root,
-      collection: values.collection,
-      locale: values.locale ?? 'en',
-      sectionField: values['section-field'] ?? 'section',
-      orderField: values['order-field'] ?? 'order',
-      sections: values.sections ?? 'pages',
-      skipRoot: values['skip-root'] === true,
-      callouts: values.callouts ?? 'components',
-      toggles: values.toggles ?? 'details',
-      slugMap: values['slug-map'],
-      idMap: values['id-map'],
-      report: values.report,
-      publish: values.publish === true,
-      changeset,
-      contentVersion: values['content-version'],
-      dryRun: values['dry-run'] === true,
-    })
-  }
-  if (from !== 'nuxt-content' && values['public-dir'] !== undefined) {
-    throw new UsageError('--public-dir is for --from nuxt-content.')
-  }
-  if (from === 'nuxt-content' && values.collection === undefined) {
-    throw new UsageError('--from nuxt-content needs --collection: the collection its pages go to.')
-  }
   const [directory, ...extra] = positionals
   if (directory === undefined || extra.length > 0) {
     throw new UsageError('import takes one directory: hollware import <directory> --url <url>.')
@@ -213,23 +129,10 @@ export async function importContent(argv: readonly string[], io: Io): Promise<nu
     )
   }
   const endpoint = mcpEndpoint(values.url)
-  if (from === 'nuxt-content') deprecated(io, from)
   const root = resolve(io.cwd, directory)
   if (!isDirectory(root)) throw new CliError(`${directory} is not a directory.`)
-  const publicDir =
-    values['public-dir'] === undefined ? undefined : resolve(io.cwd, values['public-dir'])
-  if (publicDir !== undefined && !isDirectory(publicDir)) {
-    throw new CliError(`${values['public-dir']} is not a directory.`)
-  }
-  const found = publicDir === undefined ? undefined : localImages(publicDir)
-  const corpus = await sourceOf(from, root, {
-    collection: values.collection ?? '',
-    locale: values.locale ?? 'en',
-    localeDirs: values['locale-dirs'] === true,
-    groupField: values['group-field'] ?? 'translationGroup',
-    ...(found === undefined ? {} : { images: { found, shown: values['public-dir'] ?? '' } }),
-  })
-  const read = from === 'markdown' ? readManifest(root, directory) : undefined
+  const corpus = readCorpus(root)
+  const read = readManifest(root, directory)
   const token = await readToken(io, values['token-file'])
   try {
     return await importFiles({
@@ -240,12 +143,8 @@ export async function importContent(argv: readonly string[], io: Io): Promise<nu
       saved: read === undefined ? undefined : { root, manifest: read },
       changeset,
       contentVersion: values['content-version'],
-      early: corpus,
-      load: () =>
-        Promise.resolve({
-          corpus,
-          images: found === undefined ? manifestImages(root, directory) : pendingOf(found),
-        }),
+      corpus,
+      root,
       publish: values.publish === true,
       dryRun: values['dry-run'] === true,
     })
@@ -254,232 +153,11 @@ export async function importContent(argv: readonly string[], io: Io): Promise<nu
   }
 }
 
-const NOTION_FLAGS = [
-  'root',
-  'section-field',
-  'order-field',
-  'sections',
-  'skip-root',
-  'callouts',
-  'toggles',
-  'slug-map',
-  'id-map',
-  'report',
-] as const
-
-const FIELD = /^[A-Za-z_][\w-]*$/
-
-interface NotionFlags {
-  url: string | undefined
-  tokenFile: string | undefined
-  root: string | undefined
-  collection: string | undefined
-  locale: string
-  sectionField: string
-  orderField: string
-  sections: string
-  skipRoot: boolean
-  callouts: string
-  toggles: string
-  slugMap: string | undefined
-  idMap: string | undefined
-  report: string | undefined
-  publish: boolean
-  changeset: string | undefined
-  contentVersion: string | undefined
-  dryRun: boolean
-}
-
-function deprecated(io: Io, from: 'notion' | 'nuxt-content'): void {
-  io.err(
-    `hollware import --from ${from} is deprecated and removed in Hollware 3: an agent migrates that content over MCP.`,
-  )
-}
-
-async function importNotion(
-  io: Io,
-  positionals: readonly string[],
-  flags: NotionFlags,
-): Promise<number> {
-  if (positionals.length > 0) {
-    throw new UsageError('--from notion takes no directory: --root names the Notion page.')
-  }
-  if (flags.root === undefined) {
-    throw new UsageError('--from notion needs --root: the id or the address of the top page.')
-  }
-  if (flags.collection === undefined) {
-    throw new UsageError('--from notion needs --collection: the collection its pages go to.')
-  }
-  if (flags.callouts !== 'components' && flags.callouts !== 'alerts') {
-    throw new UsageError(
-      `--callouts takes components or alerts, not "${printable(flags.callouts)}".`,
-    )
-  }
-  if (flags.sections !== 'pages' && flags.sections !== 'headings') {
-    throw new UsageError(`--sections takes pages or headings, not "${printable(flags.sections)}".`)
-  }
-  if (flags.toggles !== 'details' && flags.toggles !== 'flatten') {
-    throw new UsageError(`--toggles takes details or flatten, not "${printable(flags.toggles)}".`)
-  }
-  for (const [flag, field] of [
-    ['--section-field', flags.sectionField],
-    ['--order-field', flags.orderField],
-  ] as const) {
-    if (!FIELD.test(field) || field === 'title') {
-      throw new UsageError(
-        `${flag} takes the name of a frontmatter field other than title, not "${printable(field)}".`,
-      )
-    }
-  }
-  if (flags.url === undefined) {
-    throw new UsageError(
-      '--url is required: the address of your Hollware, such as https://cms.example.com.',
-    )
-  }
-  const endpoint = mcpEndpoint(flags.url)
-  deprecated(io, 'notion')
-  const slugMap = flags.slugMap === undefined ? {} : readSlugMap(io, flags.slugMap)
-  const { callouts, toggles, collection, sections, skipRoot } = flags
-  const token = await readToken(io, flags.tokenFile)
-  try {
-    return await importFiles({
-      io,
-      token,
-      endpoint,
-      directory: 'Notion',
-      saved: undefined,
-      changeset: flags.changeset,
-      contentVersion: flags.contentVersion,
-      early: undefined,
-      load: async (session, out) => {
-        const loaded = await corpusFromNotion({
-          root: flags.root ?? '',
-          collection,
-          locale: flags.locale,
-          sectionField: flags.sectionField,
-          orderField: flags.orderField,
-          sections,
-          skipRoot,
-          callouts,
-          toggles,
-          slugMap,
-          target: await targetOf(session, collection, flags.locale),
-          loader: io.notion ?? (await notionLoader()),
-          download: io.download ?? ((url) => fetch(url)),
-        }).catch((error: unknown) => {
-          if (!(error instanceof NotionReadError)) throw error
-          throw new CliError(
-            `could not read the Notion page ${printable(error.pageId)}: ${printable(error.reason)}. Check --root, and that the page is shared to the web.`,
-          )
-        })
-        if (flags.idMap !== undefined) writeJson(io, flags.idMap, loaded.ids)
-        if (flags.report !== undefined) writeJson(io, flags.report, loaded.report)
-        const noted = loaded.report.filter((page) => page.notes.length > 0).length
-        out(
-          `Read ${count(loaded.report.length, 'Notion page')}: ${noted} with notes${flags.report === undefined ? (noted === 0 ? '' : ' (--report <file> lists them)') : ` (in ${flags.report})`}, ${count(loaded.images.length, 'image')}.`,
-        )
-        return {
-          corpus: loaded.corpus,
-          images:
-            loaded.images.length === 0
-              ? undefined
-              : {
-                  from: 'from Notion',
-                  list: loaded.images.map((image) => ({
-                    name: image.filename,
-                    key: image.key,
-                    filename: image.filename,
-                    alt: image.alt,
-                    data: () => Buffer.from(image.bytes),
-                  })),
-                },
-        }
-      },
-      publish: flags.publish,
-      dryRun: flags.dryRun,
-    })
-  } catch (error) {
-    throw withoutToken(error, token)
-  }
-}
-
-async function notionLoader(): Promise<NotionLoader> {
-  const { NotionAPI } = await import('notion-client')
-  const api = new NotionAPI()
-  const read: ReadRecords = (table, ids) =>
-    api.fetch({
-      endpoint: 'syncRecordValuesMain',
-      body: { requests: ids.map((id) => ({ table, id, version: -1 })) },
-    })
-  return {
-    getPage: async (id) =>
-      withCustomEmojis(
-        await api.getPage(id, { fetchCollections: false, signFileUrls: true }),
-        read,
-      ),
-  }
-}
-
-async function targetOf(
-  session: Session,
-  collection: string,
-  locale: string,
-): Promise<NotionOptions['target']> {
-  const { site } = await session.call(describeSite, {})
-  const found = site.collections.find((one) => one.name === collection)
-  if (found === undefined) {
-    throw new CliError(
-      `the site has no collection ${printable(collection)}: it has ${site.collections.map((one) => printable(one.name)).join(', ') || 'none'}.`,
-    )
-  }
-  return {
-    components: found.components.map((one) => one.name),
-    route: found.routes[locale],
-    maxDepth: found.nesting?.maxDepth ?? null,
-  }
-}
-
-function readSlugMap(io: Io, file: string): Record<string, string> {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(readFileSync(resolve(io.cwd, file), 'utf8'))
-  } catch (error) {
-    throw new CliError(
-      `could not read --slug-map ${file}: ${error instanceof Error ? error.message : String(error)}`,
-    )
-  }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    throw new CliError(`--slug-map ${file} is not a JSON object of Notion page id to slug.`)
-  }
-  const map: Record<string, string> = {}
-  for (const [key, value] of Object.entries(parsed)) {
-    if (typeof value !== 'string') {
-      throw new CliError(`--slug-map ${file} gives ${printable(key)} a slug that is not a string.`)
-    }
-    map[key] = value
-  }
-  return map
-}
-
-function writeJson(io: Io, file: string, value: unknown): void {
-  writeFileSync(resolve(io.cwd, file), `${JSON.stringify(value, null, 2)}\n`)
-}
-
 export function withoutToken(error: unknown, token: string): CliError {
   if (error instanceof CliError) return new CliError(redact(error.message, token))
   const reason = (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ')
   return new CliError(
     `unexpected error: ${redact(printable(reason.slice(0, 300)), token)}. This is a bug in hollware: please report it at https://github.com/hollware/hollware/issues.`,
-  )
-}
-
-function sourceOf(
-  from: 'markdown' | 'nuxt-content',
-  root: string,
-  options: NuxtContentOptions,
-): Promise<Corpus> {
-  return Promise.resolve(
-    from === 'markdown' ? readCorpus(root) : corpusFromNuxtContent(root, options),
   )
 }
 
@@ -498,11 +176,6 @@ interface Images {
   list: PendingImage[]
 }
 
-interface Loaded {
-  corpus: Corpus
-  images: Images | undefined
-}
-
 interface Saved {
   root: string
   manifest: Manifest
@@ -516,8 +189,8 @@ interface Plan {
   saved: Saved | undefined
   changeset: string | undefined
   contentVersion: string | undefined
-  early: Corpus | undefined
-  load: (session: Session, out: (message: string) => void) => Promise<Loaded>
+  corpus: Corpus
+  root: string
   publish: boolean
   dryRun: boolean
 }
@@ -530,18 +203,17 @@ async function importFiles({
   saved: given,
   changeset: asked,
   contentVersion,
-  early,
-  load,
+  corpus,
+  root,
   publish: publishToo,
   dryRun,
 }: Plan): Promise<number> {
   const out = (message: string): void => io.out(redact(message, token))
 
-  if (early !== undefined) checkCorpus(early, directory, out)
+  checkCorpus(corpus, directory, out)
   const connected = await openSession(endpoint, token, readVersion())
   try {
-    const { corpus, images } = await load(connected, out)
-    if (early === undefined) checkCorpus(corpus, directory, out)
+    const images = manifestImages(root, directory)
     const { site } = await connected.call(describeSite, {})
     const version = versionOf(site.collections, corpus.files, given?.manifest, contentVersion)
     const session = pinned(connected, version)
@@ -669,7 +341,7 @@ function versionOf(
   return pinVersion(
     collections.filter((collection) => names.has(collection.name)),
     asked ?? exported,
-    false,
+    'import',
   )
 }
 
@@ -1368,23 +1040,6 @@ export function withAssetIds<File extends ContentFile>(
       },
     ),
   }))
-}
-
-function pendingOf(found: LocalImages): Images | undefined {
-  const byKey = new Map([...found.byPath.values()].map((image) => [image.key, image]))
-  if (byKey.size === 0) return undefined
-  return {
-    from: 'that the pages show',
-    list: [...byKey.values()]
-      .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
-      .map((image) => ({
-        name: image.filename,
-        key: image.key,
-        filename: image.filename,
-        alt: image.alt,
-        data: () => readFileSync(image.path),
-      })),
-  }
 }
 
 export function isAlts(value: unknown): value is Record<string, string> {

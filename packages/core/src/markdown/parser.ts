@@ -1,4 +1,5 @@
 import type { ComarkPlugin, MarkdownDocument } from 'comark'
+import type * as Yaml from 'js-yaml'
 import { LEFT_OUT_TAG, LINE_KEY, OPEN_KEY, RAW_HTML_PREFIX } from './policy.ts'
 
 interface Token {
@@ -7,6 +8,7 @@ interface Token {
   nesting: number
   attrs: [string, string][] | null
   map: [number, number] | null
+  hidden: boolean
   content: string
   children: Token[] | null
 }
@@ -127,6 +129,15 @@ function openTail(line: string): string {
   return line.slice(at).trim()
 }
 
+function leadsTightItem(token: Token, previous: Token | undefined): boolean {
+  return (
+    token.type === 'paragraph_open' &&
+    token.hidden &&
+    previous?.type === 'list_item_open' &&
+    previous.map?.[0] === token.map?.[0]
+  )
+}
+
 function rewriteTokens(state: CoreState): void {
   const { tokens } = state
   const leftOut: [string, string, string, string][] = []
@@ -173,7 +184,7 @@ function rewriteTokens(state: CoreState): void {
     } else if (token.map !== null && token.nesting >= 0) {
       const key = OPEN_TOKENS.has(token.type)
         ? OPEN_KEY
-        : LINE_TOKENS.has(token.type)
+        : LINE_TOKENS.has(token.type) && !leadsTightItem(token, tokens[kept - 1])
           ? LINE_KEY
           : undefined
       if (key !== undefined) {
@@ -257,21 +268,43 @@ export interface Parser {
   parseBody(markdown: string): Promise<MarkdownDocument>
 }
 
+const FENCE = '---'
+
+function frontmatterSplitter(
+  yaml: Pick<typeof Yaml, 'loadAll' | 'JSON_SCHEMA' | 'YAMLException'>,
+): Parser['splitFrontmatter'] {
+  return (markdown) => {
+    if (!markdown.startsWith(FENCE)) return { content: markdown, data: {} }
+    const end = markdown.indexOf(`\n${FENCE}`)
+    if (end === -1) return { content: markdown, data: {} }
+    const crlf = markdown[end - 1] === '\r' ? 1 : 0
+    const text = markdown.slice(FENCE.length + 1, end - crlf)
+    if (text === '') return { content: markdown, data: {} }
+    const documents = yaml.loadAll(text, { schema: yaml.JSON_SCHEMA })
+    if (documents.length > 1) {
+      throw new yaml.YAMLException('expected a single document in the stream, but found more')
+    }
+    return {
+      content: markdown.slice(end + FENCE.length + 1 + crlf),
+      data: documents[0] ?? {},
+    }
+  }
+}
+
 async function createParser(own: ComarkPlugin): Promise<Parser> {
-  const { createMarkdownParser, parseFrontmatter } = await import('comark')
+  const { createMarkdownParser } = await import('comark/core')
+  const { loadAll, JSON_SCHEMA, YAMLException } = await import('js-yaml')
   const { default: components } = await import('comark/plugins/components')
   const { default: attributes } = await import('comark/plugins/attributes')
   const { default: taskList } = await import('comark/plugins/task-list')
   const { default: alert } = await import('comark/plugins/alert')
   const { default: linkify } = await import('comark/plugins/linkify')
   const parse = createMarkdownParser({
-    autoClose: false,
-    registerDefaultPlugins: false,
     headingIds: false,
     plugins: [components(), attributes(), taskList(), linkify({ fuzzyLink: false }), own, alert()],
   })
   return {
-    splitFrontmatter: (markdown) => parseFrontmatter(markdown),
+    splitFrontmatter: frontmatterSplitter({ loadAll, JSON_SCHEMA, YAMLException }),
     parseBody: (markdown) => parse(markdown),
   }
 }

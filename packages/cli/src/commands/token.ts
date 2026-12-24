@@ -40,7 +40,7 @@ const WHERE_FLAGS = [
   '  --site <key>       The site (default: the only site of the database)',
   '  --local            Use the local database (the default)',
   '  --remote           Use the database in Cloudflare',
-  '  --database <name>  The D1 database, by name or binding (default: the binding "DB" of wrangler.jsonc)',
+  '  --database <name>  The D1 database, by name or binding (default: the binding "DB" of cloudflare.config.ts)',
   '  --help             Show this help',
 ]
 
@@ -231,7 +231,7 @@ async function createToken(argv: readonly string[], io: Io): Promise<number> {
           : inDays(now, PERSONAL_TOKEN_TTL_DAYS)
   const tokenFile = tokenFileOf(io, values['token-file'], values.force)
   const target = chooseTarget(values)
-  const database = resolveDatabase(io.cwd, values.database)
+  const database = await resolveDatabase(io, values.database)
 
   const [siteRows = [], ownerRows = []] = await query(
     io.wrangler,
@@ -290,7 +290,7 @@ async function createToken(argv: readonly string[], io: Io): Promise<number> {
     }),
   )
   const delivered = deliverToken(tokenFile, secret)
-  const url = publicUrlOf(io.cwd, undefined)
+  const url = await publicUrlOf(io, undefined)
   const changesetCheck =
     bounds === null || bounds.changeset === null
       ? null
@@ -348,7 +348,7 @@ async function listTokenRows(argv: readonly string[], io: Io): Promise<number> {
   }
   const siteFlag = values.site === undefined ? undefined : parseSiteKey(values.site)
   const target = chooseTarget(values)
-  const database = resolveDatabase(io.cwd, values.database)
+  const database = await resolveDatabase(io, values.database)
 
   const [siteRows = [], columns = []] = await query(
     io.wrangler,
@@ -414,7 +414,7 @@ async function revokeTokenById(argv: readonly string[], io: Io): Promise<number>
   const id = parseTokenId(rawId)
   const site = values.site === undefined ? undefined : parseSiteKey(values.site)
   const target = chooseTarget(values)
-  const database = resolveDatabase(io.cwd, values.database)
+  const database = await resolveDatabase(io, values.database)
 
   const [revoked = [], current = []] = await query(
     io.wrangler,

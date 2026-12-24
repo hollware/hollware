@@ -9,7 +9,7 @@ import {
   withFrontmatter,
 } from '../../src/markdown/format.ts'
 import { processMarkdown } from '../../src/markdown/process.ts'
-import { BLOG_OPTIONS, warmUpComark } from './support.ts'
+import { accepted, BLOG_OPTIONS, warmUpComark } from './support.ts'
 
 warmUpComark()
 
@@ -36,6 +36,14 @@ describe('the canonical Markdown', () => {
     ).toBe(
       '---\ntitle: Hi\ndate: 2026-10-15\n---\n\nSome *em* and **strong**.\n\n- a\n- b\n\n# Title\n',
     )
+  })
+
+  it('quotes an empty string of the frontmatter, so a reader with any YAML schema reads a string', async () => {
+    const canonical = await canonicalMarkdown(
+      '---\ntitle: Hi\nsubtitle: ""\ntags: [""]\n---\n\nText\n',
+    )
+    expect(canonical).toBe("---\ntitle: Hi\nsubtitle: ''\ntags:\n  - ''\n---\n\nText\n")
+    expect(await canonicalMarkdown(canonical)).toBe(canonical)
   })
 
   it('drops a byte order mark, inlines references and fences code that holds backticks', async () => {
@@ -151,10 +159,10 @@ describe('formatting a write', () => {
   })
 
   it('keeps the text as written when formatting it again would change it again', async () => {
-    const unstable = '}word ]({# '
+    const unstable = '**}:word['
     const once = await canonicalMarkdown(unstable)
-    expect(once).toBe('}word \\]( {#}\n')
-    expect(await canonicalMarkdown(once)).toBe('}word \\]( {#}}\n')
+    expect(once).toBe('\\*\\*}:word[]\n')
+    expect(await canonicalMarkdown(once)).toBe('\\*\\*}:word\n')
     expect((await formatMarkdown(unstable, BLOG_OPTIONS)).markdown).toBe(unstable)
   })
 
@@ -183,8 +191,8 @@ describe('formatting a write', () => {
   })
 
   it('keeps the text as written when its canonical form would mean something else', async () => {
-    const odd = ' => [!NOTE]\n{<?x ?>'
-    expect(await canonicalMarkdown(odd)).toBe('=> [!NOTE]\n')
+    const odd = '<?x ?>'
+    expect(await canonicalMarkdown(odd)).toBe('::component\n::\n')
     expect((await formatMarkdown(odd, BLOG_OPTIONS)).markdown).toBe(odd)
   })
 })
@@ -205,5 +213,54 @@ describe('a file with other fields', () => {
     expect((await formatMarkdown(next, BLOG_OPTIONS)).markdown).toBe(
       '---\ntitle: \'New: "one"\'\ntags:\n  - a\n  - b\ndraft: null\n---\n\nBody with **bold**.\n',
     )
+  })
+})
+
+describe('a tight list item that holds a list', () => {
+  it('holds its words without a paragraph, as the editor reads it, so formatting keeps it tight', async () => {
+    const source = '- a\n  - b\n- c\n'
+    const { document } = await accepted(source)
+    expect(document.nodes).toStrictEqual([
+      ['ul', {}, ['li', {}, 'a', ['ul', {}, ['li', {}, 'b']]], ['li', {}, 'c']],
+    ])
+    expect((await parseForEditing(source)).nodes).toStrictEqual(document.nodes)
+    expect((await formatMarkdown(source, BLOG_OPTIONS)).markdown).toBe(source)
+  })
+
+  it('reports what it leaves out on the line of the item', async () => {
+    const { document, extracted } = await accepted('- a\n- b <i>x\n  - c')
+    expect(document.nodes).toStrictEqual([
+      [
+        'ul',
+        {},
+        ['li', {}, 'a'],
+        [
+          'li',
+          {},
+          'b ',
+          ['hollware-marker', { kind: 'raw-html', name: 'i', line: 2 }],
+          'x',
+          ['ul', {}, ['li', {}, 'c']],
+        ],
+      ],
+    ])
+    expect(extracted.disallowed).toStrictEqual([{ kind: 'raw-html', name: 'i', line: 2 }])
+  })
+
+  it('keeps the paragraph and its line when the words start on the line after the dash', async () => {
+    const { document, extracted } = await accepted('-\n  b <i>x\n  - c')
+    expect(document.nodes).toStrictEqual([
+      [
+        'ul',
+        {},
+        [
+          'li',
+          {},
+          ['p', {}, 'b ', ['hollware-marker', { kind: 'raw-html', name: 'i', line: 2 }], 'x'],
+          ['ul', {}, ['li', {}, 'c']],
+        ],
+      ],
+    ])
+    expect(extracted.disallowed).toStrictEqual([{ kind: 'raw-html', name: 'i', line: 2 }])
   })
 })

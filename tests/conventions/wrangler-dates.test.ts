@@ -3,24 +3,23 @@ import { unstable_getDevCompatibilityDate } from 'wrangler'
 import { checkWranglerDates } from '../guards/wrangler-dates.ts'
 import { describeViolations } from '../guards/types.ts'
 import { file } from '../support/fixtures.ts'
-import { readRepoFiles, repoFiles } from '../support/repo.ts'
-
-const isWranglerConfig = (path: string) => /(^|\/)wrangler\.jsonc$/.test(path)
+import { repoFiles } from '../support/repo.ts'
+import { readWorkerConfigs } from '../support/worker-configs.ts'
 
 describe('wrangler compatibility dates', () => {
-  it('no wrangler.jsonc is newer than the workerd that wrangler bundles', () => {
-    const configs = readRepoFiles(isWranglerConfig)
+  it('no Worker config is newer than the workerd that wrangler bundles', async () => {
+    const configs = await readWorkerConfigs()
     expect(configs.map((config) => config.path)).toEqual([
-      'apps/playground/wrangler.jsonc',
+      'apps/playground/cloudflare.config.ts',
       'apps/web/wrangler.jsonc',
-      'examples/agents-worker/wrangler.jsonc',
-      'examples/astro-blog/wrangler.jsonc',
+      'examples/agents-worker/cloudflare.config.ts',
+      'examples/astro-blog/cloudflare.config.ts',
       'examples/nuxt-blog/wrangler.jsonc',
-      'examples/react-router-blog/wrangler.jsonc',
-      'examples/worker-site/wrangler.jsonc',
-      'packages/server/wrangler.jsonc',
-      'templates/starter/wrangler.jsonc',
-      'tests/conformance/worker/wrangler.jsonc',
+      'examples/react-router-blog/cloudflare.config.ts',
+      'examples/worker-site/cloudflare.config.ts',
+      'packages/server/cloudflare.config.ts',
+      'templates/starter/cloudflare.config.ts',
+      'tests/conformance/worker/cloudflare.config.ts',
     ])
     const violations = checkWranglerDates({
       configs,
@@ -93,7 +92,7 @@ describe('wrangler compatibility dates', () => {
           rule: 'wrangler-dates/format',
           file: 'apps/y/wrangler.toml',
           message:
-            'Worker configs are wrangler.jsonc only: the compatibility date of any other format is not checked',
+            'Worker configs are cloudflare.config.ts, or wrangler.jsonc where Nitro builds the Worker: the compatibility date of any other format is not checked',
         },
       ])
     })

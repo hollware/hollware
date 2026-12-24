@@ -33,6 +33,7 @@ const COMMANDS_HELP = [
   ['migrate', ['--local', '--remote', '--check', '--database']],
   ['deploy', ['--url']],
   ['doctor', ['--local', '--remote']],
+  ['convert-config', ['--dry-run']],
   ['token', ['create', 'list', 'revoke']],
   [
     'token create',
@@ -106,19 +107,20 @@ describe('hollware --help', () => {
 
   it('lists every command with what it does', async () => {
     const [usage] = (await run(['--help'])).out
-    expect(usage?.split('\n').slice(2, 14)).toEqual([
+    expect(usage?.split('\n').slice(2, 15)).toEqual([
       'Commands:',
-      "  init        Set up a site, its owner and a first token in the project's D1 database",
-      "  dev         Start the project's local server and wait until it is ready",
-      '  mcp-config  Print the configuration that connects an MCP client',
-      '  migrate     Apply D1 migrations',
-      '  deploy      Deploy to Cloudflare and migrate the remote database',
-      '  doctor      Check the project, its bindings, its database and its owner',
-      '  token       Create, list and revoke personal tokens',
-      '  invite      Invite a person to the admin, as an editor or an author',
-      '  agent       Add, list and remove the agent members of a site',
-      '  import      Import Markdown files over MCP',
-      '  export      Export entries as Markdown files over MCP',
+      "  init            Set up a site, its owner and a first token in the project's D1 database",
+      "  dev             Start the project's local server and wait until it is ready",
+      '  mcp-config      Print the configuration that connects an MCP client',
+      '  migrate         Apply D1 migrations',
+      '  deploy          Deploy to Cloudflare and migrate the remote database',
+      '  doctor          Check the project, its bindings, its database and its owner',
+      '  convert-config  Convert wrangler.jsonc to cloudflare.config.ts, for @cloudflare/vite-plugin 2',
+      '  token           Create, list and revoke personal tokens',
+      '  invite          Invite a person to the admin, as an editor or an author',
+      '  agent           Add, list and remove the agent members of a site',
+      '  import          Import Markdown files over MCP',
+      '  export          Export entries as Markdown files over MCP',
     ])
   })
 })
@@ -142,11 +144,10 @@ describe('--help of each command', () => {
     for (const option of options) expect(usage).toContain(option)
   })
 
-  it('the usage of import says that nuxt-content and notion are removed in Hollware 3, for an agent over MCP', async () => {
+  it('offers Markdown and points other migrations to MCP', async () => {
     const [usage] = (await run(['import', '--help'])).out
-    expect(usage).toContain(
-      '                       nuxt-content and notion are removed in Hollware 3: an agent migrates\n                       that content over MCP',
-    )
+    expect(usage).toContain('--from markdown')
+    expect(usage).toContain('For other sources, migrate over MCP.')
   })
 })
 
@@ -213,7 +214,7 @@ describe('an error of a command', () => {
   it('adds no pointer to the help to an error that is not a mistake in the arguments', async () => {
     const cwd = temp.make()
     expect((await run(['init', '--site', 'blog'], { cwd })).err).toEqual([
-      `hollware init: there is no wrangler.jsonc in ${cwd}. Run hollware from the project directory, or name the D1 database with --database <name>.`,
+      `hollware init: there is no cloudflare.config.ts in ${cwd}. Run hollware from the directory of the project.`,
     ])
   })
 

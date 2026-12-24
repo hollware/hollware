@@ -104,7 +104,7 @@ describe('the local state of the Worker', () => {
     }
   })
 
-  it('lives under .wrangler/state of the Worker, where wrangler dev and the CLI both keep it', () => {
-    expect(localState('/the/worker')).toBe('/the/worker/.wrangler/state')
+  it('lives under .cloudflare/state of the Worker, where wrangler dev and the CLI both keep it', () => {
+    expect(localState('/the/worker')).toBe('/the/worker/.cloudflare/state')
   })
 })

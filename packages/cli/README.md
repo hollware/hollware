@@ -8,47 +8,36 @@ current directory through its wrangler. POSIX shells only: it has not been tried
 
 ## Commands
 
-| Command      | Purpose                                                                          |
-| ------------ | -------------------------------------------------------------------------------- |
-| `init`       | Create a site, its owner and a first personal token in the project's D1 database |
-| `dev`        | Start the local server, in the foreground or with `--detach`, and stop it        |
-| `mcp-config` | Print what connects an MCP client: the `claude mcp add` line, or `.mcp.json`     |
-| `migrate`    | Apply D1 migrations; `--check` lists the pending ones, `--remote` backs up first |
-| `deploy`     | Deploy to Cloudflare, creating what the project needs, and migrate the database  |
-| `doctor`     | Check the project, its bindings, its database and its owner, with what to fix    |
-| `token`      | Create, list and revoke personal tokens, and read tokens with `--read`           |
-| `invite`     | Invite a person to the admin by their address: admin, editor, author or reviewer |
-| `agent`      | Add, list and remove the agent members of a site, and revoke their grants        |
-| `import`     | Import Markdown over MCP, as drafts; from a Nuxt Content site with `--from`      |
-| `export`     | Export entries and their images over MCP, the layout `import` reads              |
-| `promote`    | Copy what one Hollware publishes to another, as one review                       |
-| `backup`     | List the daily backups of a site, and write one as files                         |
-| `analytics`  | Connect the site's own analytics, so agents see what readers read                |
+| Command          | Purpose                                                                          |
+| ---------------- | -------------------------------------------------------------------------------- |
+| `init`           | Create a site, its owner and a first personal token in the project's D1 database |
+| `dev`            | Start the local server, in the foreground or with `--detach`, and stop it        |
+| `mcp-config`     | Print what connects an MCP client: the `claude mcp add` line, or `.mcp.json`     |
+| `migrate`        | Apply D1 migrations; `--check` lists the pending ones, `--remote` backs up first |
+| `deploy`         | Deploy to Cloudflare, creating what the project needs, and migrate the database  |
+| `doctor`         | Check the project, its bindings, its database and its owner, with what to fix    |
+| `convert-config` | Convert `wrangler.jsonc` to `cloudflare.config.ts`, environments as Vite modes   |
+| `token`          | Create, list and revoke personal tokens, and read tokens with `--read`           |
+| `invite`         | Invite a person to the admin by their address: admin, editor, author or reviewer |
+| `agent`          | Add, list and remove the agent members of a site, and revoke their grants        |
+| `import`         | Import Markdown over MCP as drafts, from a directory or an edited export         |
+| `export`         | Export entries and their images over MCP, the layout `import` reads              |
+| `promote`        | Copy what one Hollware publishes to another, as one review                       |
+| `backup`         | List the daily backups of a site, and write one as files                         |
+| `analytics`      | Connect the site's own analytics, so agents see what readers read                |
 
 Every command answers `--help`. A command that fails prints one message on stderr, with what to
 do, and exits with code 1.
 
 ### Moving a site to Hollware
 
-`import --from nuxt-content` reads the content directory of a Nuxt Content site as the files Hollware
-imports, and validates them all before it writes anything:
-
-```sh
-# With --locale-dirs, content/<locale>/… and the translations of each page
-npx hollware import ./content --from nuxt-content --collection docs --locale-dirs --url https://cms.example.com --token-file ./token.txt
-```
-
-A page keeps its Markdown byte for byte (Comark reads MDC), with its slug as Nuxt Content routes
-it and a `title` from its first heading when it has none.
-
-With `--public-dir ./public`, the images the pages show by path are uploaded too: an absolute
-path from that folder, a relative one from the folder of the page, in the Markdown or as a value
-of the frontmatter. Each file is uploaded once, however many pages show it, and its reference becomes
-`asset:ast_…`. A missing image, or one over 10 MB, stops the import before anything is sent.
+For a Markdown directory, use `hollware import`. For other sources, have an agent read the
+source, inspect the destination with `describe_site` and write the Markdown over MCP in a
+ChangeSet. Review links, images and translations before activation.
 
 ## A first run
 
-In a Hollware project (the starter has the D1 binding `DB` in its `wrangler.jsonc`):
+In a Hollware project (the starter has the D1 binding `DB` in its `cloudflare.config.ts`):
 
 ```sh
 hollware migrate                         # create the tables in the local database
@@ -58,28 +47,29 @@ hollware token list                      # never shows a hash
 hollware token revoke tok_01JAB3XQ8ZK4M6N2P5R7S9T0VW
 ```
 
-To put it on Cloudflare, log in with `wrangler login` and run `hollware deploy`: the first deploy
-creates the D1 database, the KV namespace and the queues, writes their ids and the public URL of
-the Worker into `wrangler.jsonc`, and applies the migrations. Then `hollware init --site blog
---owner-email you@example.com --remote` makes the site in it.
+To put it on Cloudflare, log in with `cf auth login` and `wrangler login` and run `hollware
+deploy`: it builds the Worker with the project's vp and uploads it with `cf deploy --prebuilt`.
+The first deploy creates the D1 database, the KV namespace and the queues, writes the public URL
+of the Worker into `cloudflare.config.ts`, and applies the migrations. Then `hollware init --site
+blog --owner-email you@example.com --remote` makes the site in it. A project of Hollware 2 runs
+`hollware convert-config` first: it writes `cloudflare.config.ts` from its `wrangler.jsonc`.
 
 ### Staging and production
 
-Each environment is an `env` of `wrangler.jsonc`, with its own Worker, D1 database, KV namespace,
-buckets and `HOLLWARE_PUBLIC_URL`, and `CLOUDFLARE_ENV` picks it for the build, wrangler and
-hollware alike:
+Each environment is a mode of `cloudflare.config.ts` (`defineConfig(({ mode }) => ...)`), with its
+own Worker, D1 database, KV namespace, buckets and `HOLLWARE_PUBLIC_URL`. `vp build --mode`
+builds it, and `--mode` picks it for hollware:
 
 ```sh
-export CLOUDFLARE_ENV=staging
-vp build                                  # the build of env.staging
-wrangler deploy                           # the first time, creates the D1, KV and R2 it names
-hollware migrate --remote                 # only once the D1 exists
-hollware init --site blog --owner-email you@example.com --remote --url https://cms-staging.example.com
+vp build --mode staging                   # the build of the mode staging
+cf deploy --prebuilt                      # the first time, creates the D1, KV and R2 it names
+hollware --mode staging migrate --remote   # only once the D1 exists
+hollware --mode staging init --site blog --owner-email you@example.com --remote
 ```
 
 `migrate --remote` cannot run before the first deploy: the D1 database of the environment does not
-exist until wrangler creates it. `init --url` gives the link of the owner the URL of that
-environment, since hollware reads the `HOLLWARE_PUBLIC_URL` at the top of `wrangler.jsonc`. Then
+exist until `cf deploy` creates it. hollware reads the `HOLLWARE_PUBLIC_URL` of the mode, so the
+link of the owner names the URL of that environment. Then
 shape the site as any other, in the admin or with `update_site` over MCP, and copy content between
 the two with `hollware promote --from <staging url> --to <production url>`.
 
@@ -137,8 +127,11 @@ no _export.json.
 
 ## How it works
 
-`init`, `migrate`, `deploy`, `doctor` and `token` run the project's own `wrangler` (the nearest
-`node_modules/.bin/wrangler`) against its D1 database, and read the binding from `wrangler.jsonc`.
+`init`, `migrate`, `deploy`, `doctor` and `token` read `cloudflare.config.ts` with
+`@cloudflare/config`, and run the project's own `wrangler` (the nearest
+`node_modules/.bin/wrangler`) against its D1 database with the Wrangler config they derive from it
+in `.wrangler/hollware/`: the migrations `@hollware/server` ships, and locally the database
+`vp dev` serves, in `.cloudflare/state`. `deploy` uploads with the project's `cf`.
 `import` and `export` speak MCP to `<url>/mcp` with the token as a bearer token. The structure of the sites
 lives in the database: `init` gives a new site its first definition from a preset, and
 its owner shapes it in the admin, or an agent over MCP.

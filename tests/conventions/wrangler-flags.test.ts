@@ -3,24 +3,22 @@ import { exceptionValues, WORKERS_WITHOUT_EVENTS } from '../guards/exceptions.ts
 import { describeViolations } from '../guards/types.ts'
 import { checkWranglerFlags } from '../guards/wrangler-flags.ts'
 import { file } from '../support/fixtures.ts'
-import { readRepoFiles } from '../support/repo.ts'
-
-const isWranglerConfig = (path: string) => /(^|\/)wrangler\.jsonc$/.test(path)
+import { readWorkerConfigs } from '../support/worker-configs.ts'
 
 describe('wrangler flags', () => {
-  it('every Worker opts out of Node.js compatibility, and Hollware sends no wrangler telemetry', () => {
-    const configs = readRepoFiles(isWranglerConfig)
+  it('every Worker opts out of Node.js compatibility, and Hollware sends no wrangler telemetry', async () => {
+    const configs = await readWorkerConfigs()
     expect(configs.map((config) => config.path)).toEqual([
-      'apps/playground/wrangler.jsonc',
+      'apps/playground/cloudflare.config.ts',
       'apps/web/wrangler.jsonc',
-      'examples/agents-worker/wrangler.jsonc',
-      'examples/astro-blog/wrangler.jsonc',
+      'examples/agents-worker/cloudflare.config.ts',
+      'examples/astro-blog/cloudflare.config.ts',
       'examples/nuxt-blog/wrangler.jsonc',
-      'examples/react-router-blog/wrangler.jsonc',
-      'examples/worker-site/wrangler.jsonc',
-      'packages/server/wrangler.jsonc',
-      'templates/starter/wrangler.jsonc',
-      'tests/conformance/worker/wrangler.jsonc',
+      'examples/react-router-blog/cloudflare.config.ts',
+      'examples/worker-site/cloudflare.config.ts',
+      'packages/server/cloudflare.config.ts',
+      'templates/starter/cloudflare.config.ts',
+      'tests/conformance/worker/cloudflare.config.ts',
     ])
     expect(
       describeViolations(
@@ -88,7 +86,7 @@ describe('wrangler flags', () => {
           rule: 'wrangler-flags/send-metrics',
           file: 'apps/x/wrangler.jsonc',
           message:
-            '"send_metrics" must be false, so no wrangler command of this repository sends telemetry, found undefined',
+            '"send_metrics" must be false (sendMetrics: false in the wrangler.config.ts beside a cloudflare.config.ts), so no wrangler command of this repository sends telemetry, found undefined',
         },
       ])
       expect(check('templates/starter/wrangler.jsonc', `{ ${flags} }`)).toEqual([])
@@ -176,7 +174,7 @@ describe('wrangler flags', () => {
           rule: 'wrangler-flags/secrets',
           file: 'apps/x/wrangler.jsonc',
           message:
-            'the top of the config must declare "secrets": { "required": ["HOLLWARE_SECRET"] }: without it, wrangler types reads the secrets of a local .dev.vars, and the types of the Worker depend on the machine',
+            'the top of the config must declare the secret HOLLWARE_SECRET (bindings.secret() in cloudflare.config.ts, "secrets": { "required": [...] } in a wrangler.jsonc): without it, the generated types read the secrets of a local .dev.vars, and the types of the Worker depend on the machine',
         },
       ])
       const other = '"secrets": { "required": ["OTHER_SECRET"] }'
@@ -252,7 +250,7 @@ describe('wrangler flags', () => {
           rule: 'wrangler-flags/sites',
           file: 'apps/x/wrangler.jsonc',
           message:
-            '"migrations" must make SiteStore a class with SQLite storage ("new_sqlite_classes"): each site keeps its content in a SiteStore',
+            'SiteStore must be a Durable Object with SQLite storage (exports.durableObject({ storage: \'sqlite\' }) in cloudflare.config.ts, "new_sqlite_classes" in a wrangler.jsonc): each site keeps its content in a SiteStore',
         },
         {
           rule: 'wrangler-flags/sites',
@@ -266,6 +264,28 @@ describe('wrangler flags', () => {
           message:
             'env.demo must bind the Durable Object class SiteStore of its own script as "SITES": each site keeps its content in one',
         },
+      ])
+    })
+
+    it('accepts what cloudflare.config.ts converts to: SITES bound to the Worker by its name, in each mode, and SiteStore an SQLite export', () => {
+      const own = (name: string) =>
+        `${db}, "kv_namespaces": [{ "binding": "OAUTH_KV" }], "durable_objects": { "bindings": [{ "name": "SITES", "class_name": "SiteStore", "script_name": "${name}" }] }, ${cron}, ${consumer}`
+      const exported =
+        '"exports": { "SiteStore": { "type": "durable-object", "storage": "sqlite" } }'
+      expect(
+        check(
+          'apps/x/cloudflare.config.ts',
+          `{ ${hollwareFlags}, "name": "x", "send_metrics": false, ${exported}, ${own('x')}, "env": { "demo": { "name": "x-demo", ${own('x-demo')} }, "staging": { ${own('x-staging')} } } }`,
+        ),
+      ).toEqual([])
+      expect(
+        check(
+          'apps/x/cloudflare.config.ts',
+          `{ ${hollwareFlags}, "name": "x", "send_metrics": false, "exports": { "SiteStore": { "type": "durable-object", "storage": "legacy-kv" } }, ${own('x')}, "env": { "demo": { "name": "x-demo", ${own('x')} } } }`,
+        ).map((violation) => violation.message),
+      ).toEqual([
+        'SiteStore must be a Durable Object with SQLite storage (exports.durableObject({ storage: \'sqlite\' }) in cloudflare.config.ts, "new_sqlite_classes" in a wrangler.jsonc): each site keeps its content in a SiteStore',
+        'env.demo must bind the Durable Object class SiteStore of its own script as "SITES": each site keeps its content in one',
       ])
     })
 

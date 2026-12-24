@@ -1,23 +1,17 @@
-import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { readProjectConfig } from './cloudflare-config.ts'
 import { UsageError } from './errors.ts'
-import { parseJsonc } from './jsonc.ts'
+import type { Io } from './io.ts'
 
-export function publicUrlOf(cwd: string, flag: string | undefined): string | undefined {
+export async function publicUrlOf(
+  io: Pick<Io, 'cwd' | 'mode'>,
+  flag: string | undefined,
+): Promise<string | undefined> {
   if (flag !== undefined) {
     if (!URL.canParse(flag)) throw new UsageError(`--url is no URL: ${flag}`)
     return new URL(flag).origin
   }
-  const file = ['wrangler.jsonc', 'wrangler.json'].map((name) => join(cwd, name)).find(existsSync)
-  if (file === undefined) return undefined
-  let config: unknown
-  try {
-    config = parseJsonc(readFileSync(file, 'utf8'))
-  } catch {
-    return undefined
-  }
-  const vars =
-    typeof config === 'object' && config !== null && 'vars' in config ? config.vars : undefined
+  const project = await readProjectConfig(io.cwd, io.mode)
+  const vars = project?.wrangler['vars']
   const url =
     typeof vars === 'object' && vars !== null && 'HOLLWARE_PUBLIC_URL' in vars
       ? vars.HOLLWARE_PUBLIC_URL

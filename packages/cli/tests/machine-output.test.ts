@@ -4,11 +4,11 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import { d1, fakeWrangler, ok } from './support/fake-wrangler.ts'
 import { run } from './support/io.ts'
-import { tempDirs, WRANGLER_JSONC, wranglerWithPublicUrl } from './support/project.ts'
+import { tempDirs, CLOUDFLARE_CONFIG, configWithPublicUrl } from './support/project.ts'
 
 const temp = tempDirs()
 
-const WITH_URL = wranglerWithPublicUrl('https://cms.example.com')
+const WITH_URL = configWithPublicUrl('https://cms.example.com')
 const SECRET = `hw_pat_${'3'.repeat(52)}`
 const SCOPES = [
   'content:read',
@@ -28,7 +28,7 @@ const SCOPES = [
   'webhooks:manage',
 ]
 
-function initProject(files: Record<string, string> = { 'wrangler.jsonc': WITH_URL }) {
+function initProject(files: Record<string, string> = { 'cloudflare.config.ts': WITH_URL }) {
   const cwd = temp.make(files)
   const scratch = temp.make()
   const wrangler = fakeWrangler(d1([]), d1([], [], []))
@@ -62,7 +62,7 @@ describe('--token-file', () => {
   })
 
   it('refuses a token file that exists, before wrangler is reached', async () => {
-    const project = initProject({ 'wrangler.jsonc': WITH_URL, 'owner.token': 'keep me\n' })
+    const project = initProject({ 'cloudflare.config.ts': WITH_URL, 'owner.token': 'keep me\n' })
 
     const { code, out, err } = await project.run(['--token-file', 'owner.token'])
 
@@ -77,7 +77,7 @@ describe('--token-file', () => {
   })
 
   it('replaces a file with --force, and its mode becomes 0600', async () => {
-    const project = initProject({ 'wrangler.jsonc': WITH_URL, 'owner.token': 'old\n' })
+    const project = initProject({ 'cloudflare.config.ts': WITH_URL, 'owner.token': 'old\n' })
     const file = join(project.cwd, 'owner.token')
     chmodSync(file, 0o644)
 
@@ -101,7 +101,7 @@ describe('--token-file', () => {
   })
 
   it('writes the token of token create to --token-file too', async () => {
-    const cwd = temp.make({ 'wrangler.jsonc': WITH_URL })
+    const cwd = temp.make({ 'cloudflare.config.ts': WITH_URL })
     const wrangler = fakeWrangler(d1([{ id: 'blog' }], [{ id: 'usr_OWNER' }]), d1([]))
 
     const { code, out } = await run(
@@ -143,7 +143,7 @@ describe('--json', () => {
   })
 
   it('names the file, not the token, with --token-file; and has null URLs without a public URL', async () => {
-    const project = initProject({ 'wrangler.jsonc': WRANGLER_JSONC })
+    const project = initProject({ 'cloudflare.config.ts': CLOUDFLARE_CONFIG })
 
     const { out } = await project.run(['--json', '--token-file', 'owner.token'])
 
@@ -163,7 +163,7 @@ describe('--json', () => {
   })
 
   it('prints one object for token create, with expiresAt null when it never expires', async () => {
-    const cwd = temp.make({ 'wrangler.jsonc': WITH_URL })
+    const cwd = temp.make({ 'cloudflare.config.ts': WITH_URL })
     const wrangler = fakeWrangler(d1([{ id: 'blog' }], [{ id: 'usr_OWNER' }]), d1([]))
 
     const { code, out, err } = await run(['token', 'create', '--label', 'ci', '--read', '--json'], {
@@ -190,7 +190,7 @@ describe('--json', () => {
   })
 
   it('prints one object for invite', async () => {
-    const cwd = temp.make({ 'wrangler.jsonc': WITH_URL })
+    const cwd = temp.make({ 'cloudflare.config.ts': WITH_URL })
     const wrangler = fakeWrangler(d1([{ id: 'blog' }]), d1([]))
 
     const { code, out, err } = await run(
@@ -216,11 +216,18 @@ describe('--json', () => {
   })
 
   it('prints the checks of doctor, and keeps its exit code', async () => {
-    const config = `{
-  "compatibility_flags": ["no_nodejs_compat"],
-  "vars": { "HOLLWARE_PUBLIC_URL": "http://localhost:5199" },
-}`
-    const cwd = temp.make({ 'wrangler.jsonc': config })
+    const config = `import { bindings, defineConfig } from 'cf/config'
+
+export default defineConfig({
+  worker: {
+    name: 'x',
+    compatibilityDate: '2026-10-06',
+    compatibilityFlags: ['no_nodejs_compat'],
+    env: { HOLLWARE_PUBLIC_URL: bindings.text('http://localhost:5199') },
+  },
+})
+`
+    const cwd = temp.make({ 'cloudflare.config.ts': config })
     const wrangler = fakeWrangler(ok('✅ No migrations to apply!'), d1([]))
 
     const { code, out, err } = await run(['doctor', '--json'], { cwd, wrangler: wrangler.run })
@@ -238,7 +245,7 @@ describe('--json', () => {
         name: 'compatibility-flags',
         ok: false,
         message: 'compatibility_flags lacks no_nodejs_compat_v2, global_fetch_strictly_public',
-        fix: 'Add "no_nodejs_compat_v2", "global_fetch_strictly_public" to compatibility_flags in wrangler.jsonc.',
+        fix: "Add 'no_nodejs_compat_v2', 'global_fetch_strictly_public' to compatibilityFlags in cloudflare.config.ts.",
       },
       {
         name: 'public-url',
@@ -250,65 +257,65 @@ describe('--json', () => {
         name: 'd1-binding',
         ok: false,
         message: 'there is no D1 binding "DB"',
-        fix: 'Add it to d1_databases in wrangler.jsonc, as the starter has it.',
+        fix: "Add DB: bindings.d1({ name: '<name>' }) to the env of cloudflare.config.ts, as the starter has it.",
       },
       {
         name: 'kv-binding',
         ok: false,
         message: 'there is no KV binding "OAUTH_KV", which the OAuth server needs',
-        fix: 'Add { "binding": "OAUTH_KV" } to kv_namespaces in wrangler.jsonc.',
+        fix: 'Add OAUTH_KV: bindings.kv() to the env of cloudflare.config.ts.',
       },
       {
         name: 'sites-binding',
         ok: false,
         message:
           'there is no Durable Object binding "SITES" of the class SiteStore, where each site keeps its content',
-        fix: 'Add "durable_objects": { "bindings": [{ "name": "SITES", "class_name": "SiteStore" }] } and "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SiteStore"] }] to wrangler.jsonc, and export { SiteStore } from \'@hollware/server\' in the main module, as the starter has them.',
+        fix: "Add SITES: bindings.durableObject({ worker: '<the name of the worker>', exportName: 'SiteStore' }) to the env and SiteStore: exports.durableObject({ storage: 'sqlite' }) to the exports of cloudflare.config.ts, and export { SiteStore } from '@hollware/server' in the main module, as the starter has them.",
       },
       {
         name: 'media-bucket',
         ok: false,
         message: 'there is no R2 bucket "MEDIA", so upload_asset answers unavailable',
-        fix: 'Add { "binding": "MEDIA", "bucket_name": "<name>-media" } to r2_buckets in wrangler.jsonc; hollware deploy creates the bucket.',
+        fix: "Add MEDIA: bindings.r2({ name: '<name>-media' }) to the env of cloudflare.config.ts; hollware deploy creates the bucket.",
       },
       {
         name: 'backups-bucket',
         ok: true,
         message:
-          'there is no R2 bucket "BACKUPS": the daily backups share the bucket of the images (add { "binding": "BACKUPS", "bucket_name": "<name>-backups" } to r2_buckets to keep them apart)',
+          'there is no R2 bucket "BACKUPS": the daily backups share the bucket of the images (add BACKUPS: bindings.r2({ name: \'<name>-backups\' }) to the env of cloudflare.config.ts to keep them apart)',
         fix: '',
       },
       {
         name: 'images-binding',
         ok: true,
         message:
-          'there is no Images binding "IMAGES": images are kept as they come, unconverted (add "images": { "binding": "IMAGES" } to convert them)',
+          'there is no Images binding "IMAGES": images are kept as they come, unconverted (add IMAGES: bindings.images() to the env to convert them)',
         fix: '',
       },
       {
         name: 'cron',
         ok: false,
         message: 'there is no cron trigger, so scheduled entries are never published',
-        fix: 'Add "triggers": { "crons": ["* * * * *"] } to wrangler.jsonc, as the starter has it.',
+        fix: "Add triggers.scheduled({ schedule: '* * * * *' }) to the triggers of cloudflare.config.ts, as the starter has it.",
       },
       {
         name: 'events-queue',
         ok: false,
         message: 'there is no queue producer "EVENTS", so webhooks and IndexNow wait for the cron',
-        fix: 'Add the producer { "binding": "EVENTS", "queue": "<name>-events" } and its consumer to queues in wrangler.jsonc, as the starter has them.',
+        fix: "Add EVENTS: bindings.queue({ name: '<name>-events' }) to the env and its consumer triggers.queue({ name: '<name>-events' }) to the triggers of cloudflare.config.ts, as the starter has them.",
       },
       {
         name: 'rate-limit',
         ok: false,
         message:
           'there is no rate limit "HOLLWARE_RATE_LIMIT", so sign-in and the token endpoint take any number of tries',
-        fix: 'Add { "name": "HOLLWARE_RATE_LIMIT", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } } to ratelimits in wrangler.jsonc.',
+        fix: "Add HOLLWARE_RATE_LIMIT: bindings.rateLimit({ namespace: '1001', simple: { limit: 60, period: 60 } }) to the env of cloudflare.config.ts.",
       },
       {
         name: 'admin-assets',
         ok: false,
         message: 'the static assets do not hold the admin',
-        fix: 'Install the dependencies; assets.directory of wrangler.jsonc must be "node_modules/@hollware/admin/dist/client".',
+        fix: 'Install the dependencies: @hollware/admin holds the built admin, and the vite.config.ts of the project serves it with publicDir: adminAssets().',
       },
       { name: 'migrations', ok: true, message: 'the local database has every migration', fix: '' },
       {
@@ -322,23 +329,34 @@ describe('--json', () => {
 
   it('prints ok: true for a doctor that finds nothing, with exit code 0', async () => {
     const cwd = temp.make({
-      'wrangler.jsonc': `{
-  "compatibility_flags": ["no_nodejs_compat", "no_nodejs_compat_v2", "global_fetch_strictly_public"],
-  "assets": { "directory": "node_modules/@hollware/admin/dist/client" },
-  "vars": { "HOLLWARE_PUBLIC_URL": "http://localhost:5199" },
-  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
-  "durable_objects": { "bindings": [{ "name": "SITES", "class_name": "SiteStore" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SiteStore"] }],
-  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "x-media" }],
-  "triggers": { "crons": ["* * * * *"] },
-  "queues": {
-    "producers": [{ "binding": "EVENTS", "queue": "e" }],
-    "consumers": [{ "queue": "e", "dead_letter_queue": "e-dlq" }, { "queue": "e-dlq" }],
+      'cloudflare.config.ts': `import { bindings, defineConfig, exports, triggers } from 'cf/config'
+
+export default defineConfig({
+  worker: {
+    name: 'x',
+    compatibilityDate: '2026-10-06',
+    compatibilityFlags: ['no_nodejs_compat', 'no_nodejs_compat_v2', 'global_fetch_strictly_public'],
+    triggers: [
+      triggers.scheduled({ schedule: '* * * * *' }),
+      triggers.queue({ name: 'e', deadLetterQueue: 'e-dlq' }),
+      triggers.queue({ name: 'e-dlq' }),
+    ],
+    env: {
+      HOLLWARE_PUBLIC_URL: bindings.text('http://localhost:5199'),
+      OAUTH_KV: bindings.kv(),
+      SITES: bindings.durableObject({ worker: 'x', exportName: 'SiteStore' }),
+      MEDIA: bindings.r2({ name: 'x-media' }),
+      EVENTS: bindings.queue({ name: 'e' }),
+      HOLLWARE_RATE_LIMIT: bindings.rateLimit({ namespace: '1001', simple: { limit: 60, period: 60 } }),
+      DB: bindings.d1({ name: 'x' }),
+    },
+    exports: { SiteStore: exports.durableObject({ storage: 'sqlite' }) },
   },
-  "ratelimits": [{ "name": "HOLLWARE_RATE_LIMIT", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }],
-  "d1_databases": [{ "binding": "DB", "database_name": "x", "migrations_dir": "m" }],
-}`,
-      'm/0000_init.sql': 'CREATE TABLE t (id TEXT);',
+})
+`,
+      'node_modules/@hollware/server/package.json': '{ "name": "@hollware/server" }',
+      'node_modules/@hollware/server/migrations/0000_init.sql': 'CREATE TABLE t (id TEXT);',
+      'node_modules/@hollware/admin/package.json': '{ "name": "@hollware/admin" }',
       'node_modules/@hollware/admin/dist/client/admin/index.html': '<!doctype html>',
     })
     const wrangler = fakeWrangler(

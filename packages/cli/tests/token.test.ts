@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import { d1, d1Failed, fakeWrangler, type FakeWrangler } from './support/fake-wrangler.ts'
 import { run } from './support/io.ts'
-import { tempDirs, WRANGLER_JSONC } from './support/project.ts'
+import { tempDirs, CLOUDFLARE_CONFIG } from './support/project.ts'
 import {
   operationsServed,
   PINNED_FROM,
@@ -27,7 +27,7 @@ const IN_90_DAYS = '2027-01-10T12:00:00.000Z'
 
 function setup(
   wrangler: FakeWrangler,
-  files: Record<string, string> = { 'wrangler.jsonc': WRANGLER_JSONC },
+  files: Record<string, string> = { 'cloudflare.config.ts': CLOUDFLARE_CONFIG },
 ) {
   const cwd = temp.make(files)
   return { cwd, run: (argv: string[]) => run(argv, { cwd, wrangler: wrangler.run }) }

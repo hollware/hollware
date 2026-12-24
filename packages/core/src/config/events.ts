@@ -69,7 +69,7 @@ function readBindingName(path: string, raw: unknown, problems: Problems): string
   problems.add(
     path,
     wrongType(raw, 'the name of a Worker secret'),
-    'Name the secret that holds the value, such as "WEBHOOK_SECRET", and set it with wrangler secret put.',
+    'Name the secret that holds the value, such as "WEBHOOK_SECRET", and set it with wrangler secret put --name <your Worker>.',
   )
   return null
 }

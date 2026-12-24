@@ -361,7 +361,7 @@ describe('the headers of a page in the preview of a ChangeSet', () => {
 
     expect(hollwarePreviewBinding(preview)).toBe(preview)
     expect(() => hollwarePreviewBinding({ getEntry: () => null })).toThrow(
-      'Hollware: the Worker has no service binding HOLLWARE_PREVIEW to the HollwarePreview entrypoint: add it to services in wrangler.jsonc.',
+      'Hollware: the Worker has no service binding HOLLWARE_PREVIEW to the HollwarePreview entrypoint: add it to the env of cloudflare.config.ts as bindings.worker() (to services in a wrangler.jsonc).',
     )
   })
 })

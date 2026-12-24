@@ -3,6 +3,9 @@
 - Only the entry point in `src/index.ts` touches process. Inject streams, clock, randomness,
   working directory, temporary files and Wrangler through `Io`. Trust Node and system CAs for TLS-inspecting proxies.
   Load commands lazily so help and version avoid the MCP client.
+- `src/vite.ts` is `hollware/vite`: `hollware()`, the plugin a project's `vite.config.ts` builds its
+  Worker with, resolves the shims from the Vite root, as Vite does, sets the startup chunk and adds
+  `hollwareChunks()`, which merges two lazy chunks only when neither reaches the other through a third.
 - Never load hollware.config.ts. Use the nearest project Wrangler binary, with inherited
   credentials, never a global Wrangler or npx. Otherwise call Hollware over MCP.
   See `tests/wrangler.test.ts`, `tests/token.test.ts`, `tests/init.test.ts`,
@@ -11,7 +14,7 @@
   with the command on stderr and return 1. Let bugs escape except in import and export,
   which use withoutToken while holding credentials.
 
-- `hollware/vite` is the Vite plugin `hollwareChunks()`: by default only the Cloudflare plugin's
+- `hollwareChunks()` groups by default only the Cloudflare plugin's
   Worker, found by its entry in `rolldownOptions` or `rollupOptions` once every plugin configured it
   (refuse none or several, `environments` names them) afresh at each `config`, its output read and
   written only in `rolldownOptions`, where Vite reads it (ignore `rollupOptions` beside it; refuse
@@ -21,7 +24,11 @@
 
 ## Database and deployment
 
-- Use `src/d1.ts` for DB in wrangler.jsonc or the explicit database. Always select local
+- Read the project only through `src/cloudflare-config.ts`: `cloudflare.config.ts` loaded by
+  `@cloudflare/config`, in the mode of `--mode`, before the command. The project's wrangler gets the Wrangler
+  config derived from it (`--config`, the migrations of `@hollware/server`, local state in
+  `.cloudflare/state` named as `vp dev` names it). See `tests/cloudflare-config.test.ts`.
+- Use `src/d1.ts` for DB in cloudflare.config.ts or the explicit database. Always select local
   (default) or remote explicitly. Build SQL only in `src/sql.ts`. Validate IDs, scopes,
   labels, keys, expiry and database names before quoting values in fixed templates.
   See `tests/sql.test.ts` and `tests/integration.test.ts`.
@@ -39,9 +46,15 @@
 - Fail on unfamiliar migration list output. Before pending remote upgrades require an export in .wrangler/hollware-backups or a Time Travel bookmark if full-text tables prevent export. Skip backup for a fresh database (0000_init.sql pending). Exports lock D1. See `tests/migrate.test.ts`.
 - Additive migrations run before upgrades while the previous Worker still serves.
   On first deploy migrate afterwards. Rebuild Vite projects with their
-  own vp before each deploy to refresh Wrangler's build redirects. Stop on build failure. Keep user JSONC
-  formatting. Replacing HOLLWARE_SECRET would make sealed values unreadable.
+  own vp before each deploy, then upload it with `cf deploy --prebuilt`. Stop on build failure. Edit
+  cloudflare.config.ts in place, keeping its formatting. Replacing HOLLWARE_SECRET would make sealed values unreadable.
   See `tests/deploy.test.ts`.
+- `convert-config` writes `cloudflare.config.ts` from wrangler.jsonc, each environment a Vite mode,
+  DB's migrations_dir dropped, comments kept. Converts all or writes nothing; a rerun changes
+  nothing. `src/convert/project.ts` takes the starter's tools (`TOOLS`, its versions), scripts and
+  types, never lowering a version or replacing a script it does not know, and prints the changes of
+  vite.config.ts and vitest.config.ts. Its 2.4.0 starter fixture must become `templates/starter/cloudflare.config.ts`. See
+  `tests/convert-config.test.ts`.
 
 ## Import
 
@@ -56,11 +69,6 @@
 - Use stdin or --token-file, HTTPS (HTTP on localhost), no URL credentials or cross-origin
   redirects. Redact all output and errors. `src/import/session.ts` checks core schemas.
   Suggest a remedy for transport errors. Keep them distinct from operation outcomes. See `tests/import.test.ts`.
-- `--from notion` builds the corpus from a public Notion tree (`src/import/from-notion.ts`, with
-  `notion-client` loaded only then) and hands it to the same phases. Bound by `tests/from-notion.test.ts`.
-- `--from nuxt-content --public-dir` uploads the images the pages show by path
-  (`src/import/local-images.ts`), each file once, and a missing one or one over 10 MB stops the
-  import before it connects. Bound by `tests/import.test.ts`.
 
 ## Export and edited imports
 

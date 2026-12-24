@@ -18,12 +18,12 @@ export const DEV_USAGE = [
   'With --detach it starts the server in the background, writes its process id and URL to',
   `.wrangler/hollware-dev.json, prints the ready line and exits 0. "hollware dev --stop" stops what`,
   'that file names.',
-  'Once "hollware deploy" has written the public URL into wrangler.jsonc, the local server still',
+  'Once "hollware deploy" has written the public URL into cloudflare.config.ts, the local server',
   'answers at localhost: the vite.config.ts of the project sets HOLLWARE_PUBLIC_URL to it in',
   'development, and hollware dev waits for it there.',
   '',
   'Options:',
-  '  --url <url>          Where the server listens (default: HOLLWARE_PUBLIC_URL of wrangler.jsonc',
+  '  --url <url>          Where the server listens (default: HOLLWARE_PUBLIC_URL of cloudflare.config.ts',
   '                       when it is a localhost URL, else http://localhost:5199)',
   '  --timeout <seconds>  How long to wait for /health, 1 to 600 (default: 60)',
   '  --detach             Start it in the background and exit',
@@ -71,10 +71,10 @@ export async function dev(argv: readonly string[], io: Io): Promise<number> {
     return stop(io, host, json)
   }
   const timeout = timeoutOf(values.timeout)
-  const configured = publicUrlOf(io.cwd, undefined)
+  const configured = await publicUrlOf(io, undefined)
   const url =
     values.url !== undefined
-      ? (publicUrlOf(io.cwd, values.url) ?? DEFAULT_URL)
+      ? ((await publicUrlOf(io, values.url)) ?? DEFAULT_URL)
       : configured !== undefined && isLoopback(configured)
         ? configured
         : DEFAULT_URL

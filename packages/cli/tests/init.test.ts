@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vite-plus/test'
 import { d1, d1Failed, fakeWrangler, type FakeWrangler } from './support/fake-wrangler.ts'
 import { activityNote, auditOf, initialDefinition } from '../src/commands/init.ts'
 import { run } from './support/io.ts'
-import { tempDirs, WRANGLER_JSONC } from './support/project.ts'
+import { tempDirs, CLOUDFLARE_CONFIG } from './support/project.ts'
 
 const temp = tempDirs()
 
@@ -19,7 +19,7 @@ const OWNER_QUERY =
 
 function setup(
   wrangler: FakeWrangler,
-  files: Record<string, string> = { 'wrangler.jsonc': WRANGLER_JSONC },
+  files: Record<string, string> = { 'cloudflare.config.ts': CLOUDFLARE_CONFIG },
 ) {
   const cwd = temp.make(files)
   const scratch = temp.make()
@@ -216,7 +216,7 @@ describe('hollware init', () => {
     expect(wrangler.calls).toHaveLength(1)
   })
 
-  it('takes the database from --database, as it is, and needs no wrangler.jsonc', async () => {
+  it('takes the database from --database, as it is, and needs no cloudflare.config.ts', async () => {
     const wrangler = fakeWrangler(d1([]), d1([], [], []))
     const project = setup(wrangler, {})
 
@@ -241,7 +241,7 @@ describe('hollware init', () => {
   it('does not reach wrangler when the project has no binding DB and --database is not given', async () => {
     const wrangler = fakeWrangler()
     const project = setup(wrangler, {
-      'wrangler.jsonc': '{ "d1_databases": [{ "binding": "CONTENT" }] }',
+      'cloudflare.config.ts': CLOUDFLARE_CONFIG.replace('DB: bindings.d1', 'CONTENT: bindings.d1'),
     })
 
     const { code, err } = await project.run([
@@ -254,7 +254,7 @@ describe('hollware init', () => {
 
     expect(code).toBe(1)
     expect(err).toEqual([
-      `hollware init: ${project.cwd}/wrangler.jsonc has no D1 binding named "DB" (it has CONTENT). Rename the binding, or choose one with --database <name or binding>.`,
+      'hollware init: cloudflare.config.ts has no D1 binding named "DB" (it has CONTENT). Rename the binding, or choose one with --database <name or binding>.',
     ])
     expect(wrangler.calls).toEqual([])
   })

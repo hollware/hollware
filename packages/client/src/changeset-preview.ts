@@ -65,7 +65,7 @@ export function hollwarePreviewBinding(
 ): HollwarePreviewReader {
   if (isPreviewReader(binding)) return binding
   throw new Error(
-    `Hollware: the Worker has no service binding ${name} to the HollwarePreview entrypoint: add it to services in wrangler.jsonc.`,
+    `Hollware: the Worker has no service binding ${name} to the HollwarePreview entrypoint: add it to the env of cloudflare.config.ts as bindings.worker() (to services in a wrangler.jsonc).`,
   )
 }
 

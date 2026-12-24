@@ -30,7 +30,7 @@ export type * from './ports.ts'
 export type { EventMessage } from './events/run.ts'
 export { SiteStore } from './site/object.ts'
 
-/** The bindings and variables of the Worker, as its `wrangler.jsonc` declares them. */
+/** The bindings and variables of the Worker, as its `cloudflare.config.ts` declares them. */
 export interface HollwareEnv {
   /** The D1 database, with the migrations of this package applied. */
   readonly DB: D1Database
@@ -57,7 +57,7 @@ export interface HollwareEnv {
    */
   readonly OAUTH_KV: KVNamespace
   /**
-   * A Workers Rate Limiting binding (`ratelimits` in wrangler.jsonc): with it, the routes anyone
+   * A Workers Rate Limiting binding (`bindings.rateLimit()` in cloudflare.config.ts): with it, the routes anyone
    * may call without a token (sign-in and passkeys, OAuth's token and registration)
    * answer 429 past its limit, per address and route.
    * Without it, nothing is limited.
@@ -78,7 +78,7 @@ export interface HollwareEnv {
    * `search` can be semantic; without either, search is full text only.
    */
   readonly AI?: Ai
-  /** `wrangler types` names a Vectorize binding `VectorizeIndex`; either works. */
+  /** Generated Worker types name a Vectorize binding `VectorizeIndex`; either works. */
   readonly VECTORIZE?: Vectorize | VectorizeIndex
   /** The embedding model of Workers AI, `@cf/baai/bge-m3` when not set; its index must match it. */
   readonly HOLLWARE_EMBEDDING_MODEL?: string
@@ -94,7 +94,7 @@ export interface HollwareEnv {
   /**
    * The agents of @hollware/agents (v0.6), over a service binding to their named entrypoint: the
    * cron trigger of Hollware wakes them every ten minutes, so they need no cron trigger of their
-   * own (the free plan has five for the account). `wrangler types` writes it as a plain
+   * own (the free plan has five for the account). Generated Worker types write it as a plain
    * `Service`, as it cannot see the agents' entrypoint, so any binding goes in: one without `run`
    * is not called.
    */
@@ -389,8 +389,8 @@ export interface HollwareWorker {
   /** MCP at `/mcp`, its editorial profile at `/mcp/editorial`, and the other routes of the gateway. */
   readonly fetch: (request: Request, env: HollwareEnv, ctx: ExecutionContext) => Promise<Response>
   /**
-   * The consumer of the events Queue and of its dead-letter queue (`queues.consumers` in
-   * wrangler.jsonc). The events of a queue whose name ends in `-dlq` were given up on: the admin
+   * The consumer of the events Queue and of its dead-letter queue (`triggers.queue()` in
+   * cloudflare.config.ts). The events of a queue whose name ends in `-dlq` were given up on: the admin
    * lists them under Webhooks, to send again.
    */
   readonly queue: (
@@ -398,7 +398,7 @@ export interface HollwareWorker {
     env: HollwareEnv,
     ctx: ExecutionContext,
   ) => Promise<void>
-  /** The cron trigger of the project (`triggers.crons` in wrangler.jsonc, every minute). */
+  /** The cron trigger of the project (`triggers.scheduled()` in cloudflare.config.ts, every minute). */
   readonly scheduled: (
     controller: ScheduledController,
     env: HollwareEnv,

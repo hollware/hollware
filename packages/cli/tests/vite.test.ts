@@ -21,7 +21,7 @@ import {
   type LazyChunksGroup,
   type LazyChunksOptions,
 } from '../src/vite/chunks.ts'
-import { hollwareChunks, type HollwareChunksPlugin } from '../src/vite.ts'
+import { hollware, hollwareChunks, type HollwareChunksPlugin } from '../src/vite.ts'
 
 interface Spec {
   readonly entry?: boolean
@@ -1004,5 +1004,47 @@ describe('hollwareChunks of hollware/vite', () => {
     expect(apart).not.toBe(other)
     const [, , small, rest] = plan(10, { mergeBytes: 0 })
     expect(small).not.toBe(rest)
+  })
+})
+
+describe('hollware of hollware/vite', () => {
+  const repo = join(fileURLToPath(new URL('.', import.meta.url)), '../../..')
+
+  it('aliases the MCP SDK shims, the OpenTelemetry API and the tables of Markdown to the files of @hollware/server the project resolves', () => {
+    const [base] = hollware()
+    expect(base.config({ root: join(repo, 'apps/playground') })).toStrictEqual({
+      resolve: {
+        alias: {
+          '@modelcontextprotocol/server/_shims': join(repo, 'packages/server/src/mcp-shims.ts'),
+          '@opentelemetry/api': join(repo, 'packages/server/src/otel-shims.ts'),
+          'character-entities': join(repo, 'packages/server/src/entity-shims.ts'),
+          'uc.micro': join(repo, 'packages/server/src/unicode-shims.ts'),
+        },
+      },
+    })
+  })
+
+  it('minifies the Worker, names its chunks by their hash with one startup chunk first, and leaves the rest to hollwareChunks()', () => {
+    const [base, chunks] = hollware()
+    expect(base.name).toBe('hollware')
+    expect(base.configEnvironment()).toStrictEqual({
+      build: {
+        minify: true,
+        rolldownOptions: {
+          output: {
+            chunkFileNames: '[hash].js',
+            codeSplitting: { groups: [{ name: 'startup', tags: ['$initial'] }] },
+          },
+        },
+      },
+    })
+    expect(base.configEnvironment()).not.toBe(base.configEnvironment())
+    expect([chunks.name, chunks.configEnvironment.order]).toEqual(['hollware:chunks', 'post'])
+    expect(installed(chunks, 'worker', WORKER).groups.map((group) => group.name)).toEqual([
+      'read',
+      'preview',
+      expect.any(Function),
+    ])
+    expect(hollware()[1]).not.toBe(chunks)
   })
 })

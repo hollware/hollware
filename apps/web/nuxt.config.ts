@@ -35,6 +35,7 @@ export default defineNuxtConfig({
   css: ['~/assets/css/main.css'],
   hollware: { site: 'docs', cache: 'purge' },
   ui: { colorMode: false },
+  fonts: { devtools: false },
   icon: { serverBundle: { collections: ['lucide'] }, clientBundle: { scan: true } },
   hooks: {
     'pages:extend'(pages) {

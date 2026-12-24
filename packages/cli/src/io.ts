@@ -1,5 +1,4 @@
 import type { DevHost } from './dev-host.ts'
-import type { Download, NotionLoader } from './import/from-notion.ts'
 import type { RunWrangler } from './wrangler.ts'
 
 /**
@@ -24,10 +23,12 @@ export interface Io {
   wrangler: RunWrangler
   /** Runs the project's `vp` with these arguments: `deploy` builds the Worker with it. */
   vp?: RunWrangler
+  /** Runs the project's `cf` with these arguments: `deploy` uploads the build with it. */
+  cf?: RunWrangler
+  /** The mode `cloudflare.config.ts` is read in: `--mode`, before the command. */
+  mode?: string | undefined
   /** A new empty directory for temporary files. Whoever asks for it removes it. */
   tempDir: () => string
   /** What `hollware dev` needs of the machine: processes, signals and the health check. */
   dev?: DevHost
-  download?: Download
-  notion?: NotionLoader
 }

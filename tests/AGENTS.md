@@ -16,7 +16,7 @@ Run `pnpm exec vp test --project repo`. After a build, `node scripts/check-bins.
 
 - `tests/conventions/manifests.test.ts`: packages share one manifest shape and version; `exports`/`bin` point at the source, `publishConfig` at `dist`; apps and templates are private; `tsconfig.base.json` sets `erasableSyntaxOnly`.
 - `tests/conventions/pre-push.test.ts`: pre-push runs `check:local` (changesets, `pnpm audit`), whose commands `ci.yml` (PRs, `main`), `release.yml`, `deploy.yml` verify, reviewed before signing. `scripts/review.test.ts`, `scripts/review/codex.test.ts`: model-scoped verdicts, read-only review tools. `scripts/commit-subjects.test.ts`: Conventional Commits.
-- `tests/conventions/build-order.test.ts`: `check:push` runs `vp check` and `vp test` before any build.
+- `tests/conventions/build-order.test.ts`: `check:push` writes types, runs `vp check`, `vp test`, then builds.
 - `tests/conventions/licenses.test.ts`: every package `LICENSE` is a byte copy of the root MIT one and its copyright line.
 - `tests/conventions/no-claude-md.test.ts`: no `CLAUDE.md`, tracked or not.
 - `tests/conventions/core-purity.test.ts`: `packages/core` has no Cloudflare or Node import, global or dependency; `src` type-checks against the web platform only; each test runs in Node and workerd.
@@ -25,18 +25,18 @@ Run `pnpm exec vp test --project repo`. After a build, `node scripts/check-bins.
 - `tests/conventions/shipped-migrations.test.ts`: tags' migrations unchanged; `tests/conventions/pinned-release.test.ts`: CLI's 2.4.1 copy = tags. Both need tags (`git fetch origin --tags`); CI runs no test.
 - `tests/conventions/declared-imports.test.ts`: every bare import is declared by its package; `virtual:` only per `VIRTUAL_IMPORTS`.
 - `tests/conventions/brand.test.ts`: site and admin share one dark look (one theme block; same Nuxt UI colors, radius, width; no slot changed), text at 4.5:1; the sign-in pages its ground and accent; every logo and icon one mark; no `rounded-full`; the media kit in theme colors.
-- `tests/conventions/starter-template.test.ts`: create-hollware's template is `templates/starter`, synced by `scripts/sync-starter.ts` on build or pack, not committed: its files, the catalog's exact versions, `HOLLWARE_VERSION`, a standalone tsconfig.
+- `tests/conventions/starter-template.test.ts`: create-hollware's template is `templates/starter`, synced on build or pack, not committed: its files, the catalog's versions, `HOLLWARE_VERSION`, a standalone tsconfig; `TOOLS` of convert-config.
 - `tests/conventions/install-tag.test.ts`: READMEs, hollware.com and the starter install with the tag of changesets' pre mode, none after.
 - `tests/conventions/catalog-deps.test.ts`: every dependency is `catalog:` or `workspace:*`, but a caret-range peer also a catalog dev dependency.
-- `tests/conventions/single-copies.test.ts`: each of `SINGLE_COPY_PACKAGES` has one version.
+- `tests/conventions/single-copies.test.ts`: each of `SINGLE_COPY_PACKAGES` has one version; @nuxt/ui apps turn fonts devtools off.
 - `tests/conventions/changesets.test.ts`: `fixed` is one group, the published packages; public access.
 - `tests/conventions/pnpm-policy.test.ts`: release age, trust policy, reasoned builds, excludes, ignored advisories, exact catalog.
 - `tests/conventions/wrangler-dates.test.ts`: no `compatibility_date` newer than the bundled workerd.
-- `tests/conventions/wrangler-flags.test.ts`: every `wrangler.jsonc`: both `no_nodejs_compat` flags, no Node.js opt-in, no metrics outside `templates/`; a Hollware Worker (D1 `DB`): `global_fetch_strictly_public`, `SiteStore` in `new_sqlite_classes`; per env `OAUTH_KV`, `SITES` (its `SiteStore`), `secrets.required` `HOLLWARE_SECRET` if deployed, a cron, a consumer whose `<queue>-dlq` is consumed, but `WORKERS_WITHOUT_EVENTS`.
-- `tests/conventions/worker-projects.test.ts`: every Wrangler config sits in a workspace package defining `build` and a `types:check` naming its config.
+- `tests/conventions/wrangler-flags.test.ts`: each Worker config and mode: both `no_nodejs_compat` flags, no Node.js opt-in, no metrics outside `templates/`; a Hollware Worker (D1 `DB`): `global_fetch_strictly_public`, SQLite `SiteStore`; per mode `OAUTH_KV`, own `SITES`, `HOLLWARE_SECRET` if deployed, a cron, a consumer whose `<queue>-dlq` is consumed, but `WORKERS_WITHOUT_EVENTS`.
+- `tests/conventions/worker-projects.test.ts`: a Worker config's package has `build` and `types` (`cf workers types`) or Wrangler's `types:check`; Vite Workers lack Wrangler's.
 - `tests/conventions/dev-port.test.ts`: the playground and the starter serve `vp dev` on a fixed port with `strictPort`, which their `HOLLWARE_PUBLIC_URL` names.
-- `tests/conventions/worker-build.test.ts`: starter = playground: startup, `hollwareChunks()`, hash names, one JSON Schema, root; `budgets.json`: lazy chunks.
-- `tests/conventions/import-cycles.test.ts`: no static import cycle in core or server.
+- `tests/conventions/worker-build.test.ts`: playground and starter build with `hollware()` alone, each its own Vite root.
+- `tests/conventions/import-cycles.test.ts`: no static import cycle in core, server, client `src`.
 - `tests/conventions/lazy-imports.test.ts`: lazy package imports destructured.
 - `tests/conventions/conformance-baselines.test.ts`: each revision's baseline names single checks with class and reason, none must-pass, at its recorded size; the profile keeps its claims.
 - `tests/conventions/workflow-pinning.test.ts`: every action is a commit SHA with its `# vX.Y.Z`.

@@ -1,6 +1,7 @@
 import { join } from 'node:path'
-import { API, SymbolFlags } from 'typescript/unstable/sync'
-import type { Checker, Project, Symbol as CheckerSymbol } from 'typescript/unstable/sync'
+import { createFileSystemLayer } from 'typescript/fs'
+import { API, SymbolFlags } from 'typescript/sync'
+import type { Checker, Project, Snapshot, Symbol as CheckerSymbol } from 'typescript/sync'
 import { parseSync } from 'vite-plus'
 import type { TextFile } from '../guards/types.ts'
 import { identifierRoles } from './ast.ts'
@@ -28,21 +29,20 @@ const NODE_MODULES = /\/node_modules\/((?:@[^/]+\/)?[^/]+)\/(?!.*\/node_modules\
 
 export class BindingResolver {
   private api: API | undefined
-  private readonly virtual = new Map<string, string>()
+  private snapshot: Snapshot | undefined
   private config: string | undefined
   private generation = 0
 
   open(files: readonly TextFile[], options: { virtual: boolean }): Bindings {
-    const previous = [...this.virtual.keys()]
-    this.virtual.clear()
     const texts = new Map<string, string>()
+    const layer: [string, string][] = []
     for (const file of files) {
       texts.set(file.path, file.text)
-      if (options.virtual) this.virtual.set(join(REPO_ROOT, file.path), file.text)
+      if (options.virtual) layer.push([join(REPO_ROOT, file.path), file.text])
     }
     this.generation += 1
     const config = join(REPO_ROOT, `tsconfig.bindings-${this.generation}.json`)
-    this.virtual.set(
+    layer.push([
       config,
       JSON.stringify({
         extends: './tsconfig.base.json',
@@ -55,45 +55,26 @@ export class BindingResolver {
         },
         files: files.map((file) => file.path),
       }),
-    )
-    const api = this.connect()
-    const snapshot = api.updateSnapshot({
+    ])
+    this.api ??= new API({ cwd: REPO_ROOT })
+    const previous = this.snapshot
+    this.snapshot = this.api.createSnapshot({
       openProjects: [config],
       ...(this.config === undefined ? {} : { closeProjects: [this.config] }),
-      fileChanges: { changed: [...previous, ...this.virtual.keys()] },
+      fileSystem: createFileSystemLayer(layer),
     })
+    previous?.dispose()
     this.config = config
-    const project = snapshot.getProject(config)
+    const project = this.snapshot.getConfiguredProject(config)
     if (project === undefined) throw new Error(`no project for ${config}`)
     return this.bindingsOf(project, texts)
   }
 
   close(): void {
+    this.snapshot = undefined
+    this.config = undefined
     this.api?.close()
     this.api = undefined
-  }
-
-  private connect(): API {
-    if (this.api !== undefined) return this.api
-    const virtual = this.virtual
-    const directories = (): Set<string> => {
-      const found = new Set<string>()
-      for (const path of virtual.keys()) {
-        for (let at = path.lastIndexOf('/'); at > 0; at = path.lastIndexOf('/', at - 1)) {
-          found.add(path.slice(0, at))
-        }
-      }
-      return found
-    }
-    this.api = new API({
-      cwd: REPO_ROOT,
-      fs: {
-        readFile: (name) => virtual.get(name),
-        fileExists: (name) => (virtual.has(name) ? true : undefined),
-        directoryExists: (name) => (directories().has(name) ? true : undefined),
-      },
-    })
-    return this.api
   }
 
   private bindingsOf(project: Project, texts: ReadonlyMap<string, string>): Bindings {

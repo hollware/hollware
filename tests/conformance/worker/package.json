@@ -4,9 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "wrangler deploy --dry-run --outdir .wrangler/dry-run",
-    "types": "wrangler types",
-    "types:check": "wrangler types --check"
+    "build": "wrangler deploy --experimental-new-config --dry-run --outdir .wrangler/dry-run",
+    "types": "cf workers types"
   },
   "dependencies": {
     "@hollware/core": "workspace:*",
@@ -14,6 +13,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "cf": "catalog:",
     "typescript": "catalog:",
     "wrangler": "catalog:"
   }
