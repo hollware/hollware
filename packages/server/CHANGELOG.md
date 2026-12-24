@@ -1,5 +1,14 @@
 # @hollware/server
 
+## 3.0.1
+
+Upgrading from 2.5.1, the last published release: 3.0.1 also ships everything in the 3.0.0 section of this package's CHANGELOG.md, a major version that was never published on its own. Move every package of Hollware together, and follow https://hollware.com/docs/upgrade/ for a project configured by `wrangler.jsonc`.
+
+### Patch Changes
+
+- Updated dependencies:
+  - @hollware/core@3.0.1
+
 ## 3.0.0
 
 ### Major Changes
