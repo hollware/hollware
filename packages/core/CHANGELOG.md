@@ -1,5 +1,30 @@
 # @hollware/core
 
+## 3.0.0
+
+### Minor Changes
+
+- [#310](https://github.com/hollware/hollware/pull/310) [`e7aebdf`](https://github.com/hollware/hollware/commit/e7aebdf32e1f5a4732a08c1e7a635bb0674ce715) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Update Comark to 0.10.1. The reparse rebuilds every stored document once, because the Comark version changed.
+
+  Existing projects build their Worker with `hollware()` of `hollware/vite`, which merges no chunks that import each other: without it a build can mix Comark with Hollware's modules in such chunks, and the Worker then answers 500.
+
+  What readers can see:
+
+  - An image written without alt text (`![](/a.png)`) renders with `alt=""`.
+  - A tight list item that holds a nested list renders its words without a `<p>`.
+  - Text after a `{` that is never closed stays in the paragraph, and is no longer reported as an attribute.
+  - The renderers drop an `as` that is not a plain tag name. A component bound to `props` gets `key` as a string in Vue and Nuxt, and no `key` in React.
+
+  Frontmatter still ends at the first line that starts with `---`, as before, so stored files read the same. The Markdown write path loads `comark/core` without Comark's default plugins, so the Worker is 4.3 KiB smaller and a write uses less CPU. `@hollware/vue` and `@hollware/nuxt` no longer declare `comark`, which they never imported.
+
+### Patch Changes
+
+- [#310](https://github.com/hollware/hollware/pull/310) [`e7aebdf`](https://github.com/hollware/hollware/commit/e7aebdf32e1f5a4732a08c1e7a635bb0674ce715) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The canonical Markdown quotes an empty string of the frontmatter (`subtitle: ''`) instead of leaving the value out (`subtitle:`), which a reader with YAML's core schema takes for `null`. A stored revision with an empty string is written with the quotes on its next formatting.
+
+- [#310](https://github.com/hollware/hollware/pull/310) [`e7aebdf`](https://github.com/hollware/hollware/commit/e7aebdf32e1f5a4732a08c1e7a635bb0674ce715) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The Markdown parser is built from `comark/core` and splits the frontmatter itself with js-yaml's JSON schema, as Comark did, so a Worker no longer carries Comark's streaming auto-close, its HTML plugin and its frontmatter plugin (about 7 KiB gzipped). A file that opens with three dashes and never closes them is all body, and a second YAML document in the frontmatter is refused, as before.
+
+- [#310](https://github.com/hollware/hollware/pull/310) [`e7aebdf`](https://github.com/hollware/hollware/commit/e7aebdf32e1f5a4732a08c1e7a635bb0674ce715) Thanks [@sergioazoc](https://github.com/sergioazoc)! - `hollware doctor`, `create-hollware` and the problems of a site's definition name the Worker in the `wrangler secret put` they suggest (`--name`): wrangler finds no name in a project configured by `cloudflare.config.ts`.
+
 ## 2.5.1
 
 Upgrading from 2.4.1, the last published release: 2.5.1 also ships everything in the 2.5.0 section of this package's CHANGELOG.md, which was never published on its own (signing out everywhere from the admin, bounded tokens, and the `hollware/vite` plugin).

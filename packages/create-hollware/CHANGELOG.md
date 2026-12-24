@@ -1,5 +1,65 @@
 # create-hollware
 
+## 3.0.0
+
+### Major Changes
+
+- [#310](https://github.com/hollware/hollware/pull/310) [`e7aebdf`](https://github.com/hollware/hollware/commit/e7aebdf32e1f5a4732a08c1e7a635bb0674ce715) Thanks [@sergioazoc](https://github.com/sergioazoc)! - A Hollware project is configured by `cloudflare.config.ts`, as `@cloudflare/vite-plugin` 2 reads it: the plugin no longer reads `wrangler.jsonc`, and a build that finds one fails. New projects pin `@cloudflare/vite-plugin` 2.2.2 and `cf` 1.3.0, the Cloudflare CLI, beside Wrangler.
+
+  - `hollware` reads `cloudflare.config.ts` with `@cloudflare/config`. Its own wrangler gets the Wrangler config it derives from it in `.wrangler/hollware/`: the migrations `@hollware/server` ships, and for local commands the local database `vp dev` serves, in `.cloudflare/state`. `--mode <mode>`, before the command, reads it in that mode, as `vp build --mode` builds it.
+  - `hollware deploy` builds the Worker with the project's vp and uploads the build with `cf deploy --prebuilt`; log in with `cf auth login` and `wrangler login`, or set `CLOUDFLARE_API_TOKEN`. It writes the public URL, and a domain of its own (`domains`), into `cloudflare.config.ts`. `cf deploy` finds the D1 database, the KV namespace and the buckets by name, and writes no id back.
+  - `hollware doctor` checks `cloudflare.config.ts`: the SQLite export of `SiteStore`, the bindings, the migrations of the installed `@hollware/server` and the admin of the installed `@hollware/admin`.
+  - `hollware convert-config` writes `cloudflare.config.ts` from `wrangler.jsonc` and removes it: each Wrangler environment becomes the mode of its name, the comments stay above what they described, Wrangler's own settings (`send_metrics`, `alias`, …) go to `wrangler.config.ts`, and the Durable Object migrations become the classes the Worker exports. It moves the local state of `.wrangler/state` to `.cloudflare/state` and renames each local D1 database as Miniflare names it now, so it keeps its content. It converts the bindings of a Secrets Store too. Running it again changes nothing.
+  - The types of the bindings are generated, not committed: `cf workers types` writes them to `.cloudflare/types/index.d.ts`, and `vp dev` and `vp build` keep them current.
+
+  To upgrade a project of Hollware 2, in its directory:
+
+  1. Move `hollware`, `@hollware/core`, `@hollware/server` and `@hollware/admin` to 3.0.0 together, and install.
+  2. Run `npx hollware convert-config`. Besides `cloudflare.config.ts` it takes the tools of a new project: their versions, `cf` and the scripts in `package.json`, the generated types in `tsconfig.json` and `src/env.d.ts`, and `.cloudflare/` in `.gitignore`. It never lowers a version nor replaces a script of your own. Read what it wrote.
+  3. Make the changes it prints: `vite.config.ts` and `vitest.config.ts` are yours, as are the versions a pnpm catalog pins.
+  4. Install again. If npm answers `ERESOLVE`, as it does over the lockfile of a project whose tools are from 0.3.0, delete `package-lock.json` and `node_modules` first.
+  5. Run `npx hollware migrate --local` and `npm test`, then `npx hollware deploy`, which migrates the remote database first while the old Worker still serves.
+
+  A project of 1.x goes through 1.15, where `hollware move-site` moves each site to its SiteStore, and 2.2.2 first.
+
+  The move is one way: once a Worker is deployed from `cloudflare.config.ts`, Cloudflare takes no deploy that declares its Durable Objects with `migrations`, as every 2.x project does. Try the upgrade locally and on a staging Worker first.
+
+  A project whose environments were `env.<name>` of `wrangler.jsonc` builds each with `vp build --mode <name>`, uploads it with `cf deploy --prebuilt`, and runs `hollware --mode <name> migrate --remote`. Guide: https://hollware.com/docs/upgrade/
+
+### Minor Changes
+
+- [#310](https://github.com/hollware/hollware/pull/310) [`e7aebdf`](https://github.com/hollware/hollware/commit/e7aebdf32e1f5a4732a08c1e7a635bb0674ce715) Thanks [@sergioazoc](https://github.com/sergioazoc)! - Update Comark to 0.10.1. The reparse rebuilds every stored document once, because the Comark version changed.
+
+  Existing projects build their Worker with `hollware()` of `hollware/vite`, which merges no chunks that import each other: without it a build can mix Comark with Hollware's modules in such chunks, and the Worker then answers 500.
+
+  What readers can see:
+
+  - An image written without alt text (`![](/a.png)`) renders with `alt=""`.
+  - A tight list item that holds a nested list renders its words without a `<p>`.
+  - Text after a `{` that is never closed stays in the paragraph, and is no longer reported as an attribute.
+  - The renderers drop an `as` that is not a plain tag name. A component bound to `props` gets `key` as a string in Vue and Nuxt, and no `key` in React.
+
+  Frontmatter still ends at the first line that starts with `---`, as before, so stored files read the same. The Markdown write path loads `comark/core` without Comark's default plugins, so the Worker is 4.3 KiB smaller and a write uses less CPU. `@hollware/vue` and `@hollware/nuxt` no longer declare `comark`, which they never imported.
+
+- [#310](https://github.com/hollware/hollware/pull/310) [`e7aebdf`](https://github.com/hollware/hollware/commit/e7aebdf32e1f5a4732a08c1e7a635bb0674ce715) Thanks [@sergioazoc](https://github.com/sergioazoc)! - `hollware/vite` exports `hollware()`, the Vite plugin that builds a Hollware Worker as Hollware measures it: the MCP SDK's JSON Schema validator and OpenTelemetry API answered by `@hollware/server/mcp-shims` and `@hollware/server/otel-shims`, the tables of Markdown by `@hollware/server/entity-shims` and `@hollware/server/unicode-shims`, minified, one startup chunk named by its hash, and `hollwareChunks()` after it, which puts the RPC reads and the previews in chunks of their own and merges the other lazy chunks up to 96 KiB only where no two chunks import each other.
+
+  New projects have it. An existing project edits `vite.config.ts` once, and then takes later changes to how the Worker is built with the package:
+
+  - add `import { hollware } from 'hollware/vite'`, and `hollware()` after `cloudflare(…)` in `plugins`, in place of `hollwareChunks()` if the project has it;
+  - keep `root: import.meta.dirname`, or add it: the lazy chunks are named from the Vite root;
+  - remove the `resolve` block (the `@modelcontextprotocol/server/_shims` and `@opentelemetry/api` aliases), the `build` block (`minify` and `rolldownOptions`) and the `fileURLToPath` import;
+  - keep `hollware` in `devDependencies`, as the starter has it.
+
+### Patch Changes
+
+- [#310](https://github.com/hollware/hollware/pull/310) [`e7aebdf`](https://github.com/hollware/hollware/commit/e7aebdf32e1f5a4732a08c1e7a635bb0674ce715) Thanks [@sergioazoc](https://github.com/sergioazoc)! - `@hollware/server/entity-shims` holds the 2,125 HTML character references that the Markdown parser reads from `character-entities`, packed by code point, with the same names and the same text. `hollware()` of `hollware/vite` aliases `character-entities` to it, about 5 KiB less gzipped in the Worker. `@hollware/server/unicode-shims` does the same with the Unicode categories it reads from `uc.micro`, the same regular expressions, about 1 KiB less.
+
+- [#310](https://github.com/hollware/hollware/pull/310) [`e7aebdf`](https://github.com/hollware/hollware/commit/e7aebdf32e1f5a4732a08c1e7a635bb0674ce715) Thanks [@sergioazoc](https://github.com/sergioazoc)! - `@hollware/server/otel-shims` answers the OpenTelemetry API that the MCP SDK imports since 2.5 and uses only with `openTelemetry: true`, which Hollware never sets. `hollware()` of `hollware/vite` aliases `@opentelemetry/api` to it, 2.7 KiB less gzipped.
+
+- [#310](https://github.com/hollware/hollware/pull/310) [`e7aebdf`](https://github.com/hollware/hollware/commit/e7aebdf32e1f5a4732a08c1e7a635bb0674ce715) Thanks [@sergioazoc](https://github.com/sergioazoc)! - `hollware doctor`, `create-hollware` and the problems of a site's definition name the Worker in the `wrangler secret put` they suggest (`--name`): wrangler finds no name in a project configured by `cloudflare.config.ts`.
+
+- [#310](https://github.com/hollware/hollware/pull/310) [`e7aebdf`](https://github.com/hollware/hollware/commit/e7aebdf32e1f5a4732a08c1e7a635bb0674ce715) Thanks [@sergioazoc](https://github.com/sergioazoc)! - New projects pin Wrangler 4.176.2, `@cloudflare/vitest-plugin` 1.13.2, TypeScript 7.1.2 and Vite+ 1.11.1.
+
 ## 2.5.1
 
 Upgrading from 2.4.1, the last published release: 2.5.1 also ships everything in the 2.5.0 section of this package's CHANGELOG.md, which was never published on its own (signing out everywhere from the admin, bounded tokens, and the `hollware/vite` plugin).
