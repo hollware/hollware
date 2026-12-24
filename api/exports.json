@@ -1062,6 +1062,7 @@
       "HollwareChunksOptions": "type",
       "HollwareChunksPlugin": "type",
       "HollwarePlugin": "type",
+      "HollwareTelemetryPlugin": "type",
       "WorkerBuild": "type",
       "hollware": "value",
       "hollwareChunks": "value"

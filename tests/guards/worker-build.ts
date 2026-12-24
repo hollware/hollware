@@ -30,14 +30,16 @@ const SHIMS = {
 }
 const SHIM_FILES = {
   '@modelcontextprotocol/server/_shims': '/packages/server/src/mcp-shims.ts',
-  '@opentelemetry/api': '/packages/server/src/otel-shims.ts',
   'character-entities': '/packages/server/src/entity-shims.ts',
   'uc.micro': '/packages/server/src/unicode-shims.ts',
 }
 
+const TELEMETRY_FILE = '/packages/server/src/otel-shims.ts'
+
 export interface WorkerPlugin {
   readonly environment: unknown
   readonly alias: unknown
+  readonly telemetry: { readonly ofSdk: unknown; readonly ofOthers: readonly unknown[] }
   readonly mergeBytes: unknown
 }
 
@@ -63,13 +65,18 @@ const isLazyGroup = (group: unknown): boolean =>
   typeof group.name === 'function' &&
   typeof group.test === 'function'
 
+const isFile = (path: unknown, file: string): boolean =>
+  typeof path === 'string' && path.split('\\').join('/').endsWith(file)
+
 const resolvesShims = (alias: unknown): boolean =>
   isRecord(alias) &&
   isDeepStrictEqual(Object.keys(alias).sort(), Object.keys(SHIM_FILES).sort()) &&
-  Object.entries(SHIM_FILES).every(([specifier, file]) => {
-    const path = alias[specifier]
-    return typeof path === 'string' && path.split('\\').join('/').endsWith(file)
-  })
+  Object.entries(SHIM_FILES).every(([specifier, file]) => isFile(alias[specifier], file))
+
+const answersTelemetryToSdkAlone = ({ ofSdk, ofOthers }: WorkerPlugin['telemetry']): boolean =>
+  isFile(ofSdk, TELEMETRY_FILE) &&
+  ofOthers.length > 0 &&
+  ofOthers.every((answer) => answer === undefined)
 
 export function checkWorkerBuild(input: {
   readonly playground: TextFile
@@ -126,11 +133,11 @@ export function checkWorkerBuild(input: {
       message: `Minify the Worker and name its chunks \`chunkFileNames: '${CHUNK_NAMES}'\`: every chunk imports the others by name, and the names rolldown gives by default list the modules of each, about 4 KiB more gzipped in all.`,
     })
   }
-  if (!resolvesShims(plugin.alias)) {
+  if (!resolvesShims(plugin.alias) || !answersTelemetryToSdkAlone(plugin.telemetry)) {
     violations.push({
       rule: 'worker-build/mcp-shims',
       file: PLUGIN_SOURCE,
-      message: `Alias \`@modelcontextprotocol/server/_shims\` to the file of \`@hollware/server/mcp-shims\` and \`@opentelemetry/api\` to the file of \`@hollware/server/otel-shims\`, \`character-entities\` to the file of \`@hollware/server/entity-shims\` and \`uc.micro\` to the file of \`@hollware/server/unicode-shims\`, as the project resolves them, and nothing else: the MCP SDK inlines its own copy of @cfworker/json-schema in its shims, and @hollware/server/mcp-shims validates with the one Hollware already loads, about 6 KiB less gzipped; its OpenTelemetry runs only with \`openTelemetry: true\`, which Hollware never sets, and @hollware/server/otel-shims answers its imports with nothing, about 2.7 KiB less; and @hollware/server/entity-shims packs the same 2,125 character references the Markdown parser reads, about 5 KiB less, as @hollware/server/unicode-shims packs its Unicode categories, about 1 KiB less.`,
+      message: `Alias \`@modelcontextprotocol/server/_shims\` to the file of \`@hollware/server/mcp-shims\`, \`character-entities\` to the file of \`@hollware/server/entity-shims\` and \`uc.micro\` to the file of \`@hollware/server/unicode-shims\`, as the project resolves them, and nothing else, and resolve \`@opentelemetry/api\` to the file of \`@hollware/server/otel-shims\` for the MCP SDK alone, as any other package may call what the shim leaves out: the MCP SDK inlines its own copy of @cfworker/json-schema in its shims, and @hollware/server/mcp-shims validates with the one Hollware already loads, about 6 KiB less gzipped; its OpenTelemetry runs only with \`openTelemetry: true\`, which Hollware never sets, and @hollware/server/otel-shims answers its imports with nothing, about 2.7 KiB less; and @hollware/server/entity-shims packs the same 2,125 character references the Markdown parser reads, about 5 KiB less, as @hollware/server/unicode-shims packs its Unicode categories, about 1 KiB less.`,
     })
   }
   const wrangler = parseJsonc(conformance.text)

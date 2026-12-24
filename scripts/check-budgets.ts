@@ -15,7 +15,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { newId } from '../packages/core/src/ids.ts'
-import { bundleOf, writeHarnessConfig } from './build-output.ts'
+import { BUILD_OUTPUT, bundleOf, writeHarnessConfig } from './build-output.ts'
 import { generatePersonalToken, hashPersonalToken } from '../packages/core/src/tokens.ts'
 
 const KIB = 1024
@@ -913,9 +913,11 @@ async function rebuildPlayground(root: string, outDir: string): Promise<Rebuild[
     measurement: measureBuild(bundleOf(playground)),
   })
   const builds: Rebuild[] = []
+  const output = join(playground, BUILD_OUTPUT)
   const app = join(outDir, 'app')
   const once = await createBuilder(configOf(app, false), null)
   instrument(lazyGroupOf(workerOf(once.environments).config.build.rolldownOptions?.output))
+  rmSync(output, { recursive: true, force: true })
   await once.buildApp()
   builds.push(measured('build', current))
   const watched = join(outDir, 'watch')
@@ -924,6 +926,7 @@ async function rebuildPlayground(root: string, outDir: string): Promise<Rebuild[
   const worker = workerOf(builder.environments)
   instrument(lazyGroupOf(worker.config.build.rolldownOptions?.output))
   const written = async (label: string, what: string, start: () => Promise<unknown>) => {
+    rmSync(bundleOf(playground), { recursive: true, force: true })
     const writing = new Promise<Rebuild>((done, fail) => {
       const timer = setTimeout(() => {
         waiter = undefined
@@ -1064,6 +1067,7 @@ export async function main(root: string, argv: readonly string[]): Promise<numbe
     const config = writeHarnessConfig(playground)
     const startup = sizesOnly ? null : measureStartup(root, config, outDir, env)
     const admin = measureAdmin(buildAdmin(root, join(outDir, 'admin'), env))
+    const cost = sizesOnly ? null : await measureWrites(root, config)
     const rebuilt = sizesOnly
       ? []
       : await withoutMetrics(() => rebuildPlayground(root, join(outDir, 'rebuilds')))
@@ -1092,8 +1096,7 @@ export async function main(root: string, argv: readonly string[]): Promise<numbe
     for (const violation of violations)
       console.error(`FAIL ${violation.rule}: ${violation.message}`)
 
-    if (!sizesOnly) {
-      const cost = await measureWrites(root, config)
+    if (cost !== null) {
       console.log(
         [
           `Write of ${cost.fixture} (2,027 words), create_draft through the built Worker, local D1:`,

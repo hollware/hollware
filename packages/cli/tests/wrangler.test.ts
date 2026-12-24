@@ -1,4 +1,11 @@
-import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs'
 import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vite-plus/test'
 
@@ -140,6 +147,25 @@ describe('createProjectWranglerRunner', () => {
       readFileSync(join(project, '.wrangler', 'hollware', 'wrangler.json'), 'utf8'),
     )
     expect(derived).toMatchObject({ name: 'my-hollware-staging' })
+  })
+
+  it('derives the config again once cloudflare.config.ts is written', async () => {
+    const project = temp.make({ 'cloudflare.config.ts': CLOUDFLARE_CONFIG })
+    withWrangler(project, ECHO)
+    const run = createProjectWranglerRunner(project, () => undefined, { PATH: '/usr/bin:/bin' })
+    const named = async () => {
+      await run(['whoami'])
+      const derived: unknown = JSON.parse(
+        readFileSync(join(project, '.wrangler', 'hollware', 'wrangler.json'), 'utf8'),
+      )
+      return Reflect.get(Object(derived), 'name')
+    }
+    const before = await named()
+    const file = join(project, 'cloudflare.config.ts')
+    writeFileSync(file, CLOUDFLARE_CONFIG.replace("name: 'my-hollware',", "name: 'renamed',"))
+    utimesSync(file, new Date(), new Date(Date.now() + 5_000))
+
+    expect([before, await named()]).toEqual(['my-hollware', 'renamed'])
   })
 
   it('runs wrangler as it is in a project without cloudflare.config.ts', async () => {

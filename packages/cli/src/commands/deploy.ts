@@ -25,7 +25,10 @@ export const DEPLOY_USAGE = [
   'again with it. A URL on a domain of your own (not workers.dev) also gets a custom domain in',
   'cloudflare.config.ts (domains): Cloudflare makes its DNS record and its certificate, in a zone',
   'of the same account. Run "cf auth login" and "wrangler login" first, or set CLOUDFLARE_API_TOKEN.',
-  'hollware --mode <mode> deploy reads cloudflare.config.ts and builds in that mode.',
+  'hollware --mode <mode> deploy reads cloudflare.config.ts and builds in that mode. With --mode, or',
+  'when the config does not export one object, such as a function of the mode, deploy writes nothing',
+  'in it: it stops before it uploads anything while the public URL is missing or is not --url, and',
+  'names the domain to add.',
   '',
   'Options:',
   '  --url <url>  The public URL of the Worker, such as https://cms.example.com (default: the',
@@ -87,10 +90,27 @@ export function withPublicUrl(text: string, url: string): string {
     throw new CliError(
       found === 0
         ? `${CONFIG_FILE} has no HOLLWARE_PUBLIC_URL: bindings.text('<url>') in the env of its worker. Add it, with the public URL of the Worker.`
-        : `${CONFIG_FILE} sets HOLLWARE_PUBLIC_URL ${found} times (one for each mode?): set the public URL of this deployment by hand, or deploy with --url.`,
+        : `${CONFIG_FILE} sets HOLLWARE_PUBLIC_URL ${found} times: write the public URL of this deployment by hand, then deploy again.`,
     )
   }
   return text.replace(PUBLIC_URL_VALUE, (_match, key: string) => `${key}${quoted(url)}`)
+}
+
+const ONE_WORKER = /\b(?:defineConfig\s*\(|export\s+default)\s*\{/
+
+export function holdsOneWorker(text: string): boolean {
+  return ONE_WORKER.test(text)
+}
+
+function servesDomain(config: unknown, host: string): boolean {
+  const routes: unknown =
+    typeof config === 'object' && config !== null ? Reflect.get(config, 'routes') : undefined
+  if (!Array.isArray(routes)) return false
+  const items: readonly unknown[] = routes
+  return items.some(
+    (route) =>
+      typeof route === 'object' && route !== null && Reflect.get(route, 'pattern') === host,
+  )
 }
 
 export function deadLetterQueuesOf(config: unknown): string[] {
@@ -138,7 +158,7 @@ export function buildsWithVite(cwd: string): boolean {
 async function build(io: Io): Promise<void> {
   if (io.vp === undefined || !buildsWithVite(io.cwd)) {
     throw new CliError(
-      'the project has no vite.config.ts to build it with vp: cf deploys the build of @cloudflare/vite-plugin.',
+      'the project has no vite.config.ts to build it with vp: from 3.0 on, hollware deploy uploads only the build of @cloudflare/vite-plugin. Add the vite.config.ts of a new project (npm create hollware).',
     )
   }
   const built = await io.vp(['build', ...(io.mode === undefined ? [] : ['--mode', io.mode])])
@@ -177,23 +197,32 @@ export async function deploy(argv: readonly string[], io: Io): Promise<number> {
   const known =
     asked ?? (configured !== undefined && !isLoopback(configured) ? configured : undefined)
   const domain = known === undefined ? undefined : customDomainOf(known)
-  let written = configured
-  if (known !== undefined && domain !== undefined) {
-    const before = readFileSync(file, 'utf8')
-    const withUrl = known === configured ? before : withPublicUrl(before, known)
-    const after = withCustomDomain(withUrl, domain)
-    if (after === withUrl && !withUrl.includes(quoted(domain))) {
+  const before = readFileSync(file, 'utf8')
+  const byMode = io.mode !== undefined || !holdsOneWorker(before)
+  if (byMode && (known === undefined || known !== configured)) {
+    throw new CliError(
+      `nothing was deployed. hollware deploy writes the public URL only in a ${CONFIG_FILE} that exports one object, and never with --mode: set HOLLWARE_PUBLIC_URL: bindings.text(${quoted(known ?? 'https://<worker>.<subdomain>.workers.dev')}) in the worker of ${io.mode === undefined ? 'this deployment' : `the mode ${io.mode}`}, then deploy again.`,
+    )
+  }
+  const withUrl =
+    known === configured ? before : withPublicUrl(before, known ?? 'https://hollware.workers.dev')
+  if (known !== undefined) {
+    const after = domain === undefined || byMode ? withUrl : withCustomDomain(withUrl, domain)
+    if (domain !== undefined && after === withUrl && !servesDomain(project.wrangler, domain)) {
       io.out(
-        `${CONFIG_FILE} has domains of its own and none for ${domain}: add ${quoted(domain)} to them.`,
+        byMode
+          ? `hollware deploy writes no domain here, as ${CONFIG_FILE} does not export one object or --mode is set: add domains: [${quoted(domain)}] to the worker of this deployment, unless something else serves ${domain}.`
+          : `${CONFIG_FILE} has domains of its own and none for ${domain}: add ${quoted(domain)} to them.`,
       )
     }
     if (after !== before) {
       writeFileSync(file, after)
       io.out(
-        `Serving the Worker at ${domain}: set HOLLWARE_PUBLIC_URL and its domain in ${CONFIG_FILE}.`,
+        domain === undefined
+          ? `Set HOLLWARE_PUBLIC_URL to ${known} in ${CONFIG_FILE}.`
+          : `Serving the Worker at ${domain}: set HOLLWARE_PUBLIC_URL and its domain in ${CONFIG_FILE}.`,
       )
     }
-    written = known
   }
 
   const deployedBefore = configured !== undefined && !isLoopback(configured)
@@ -208,7 +237,7 @@ export async function deploy(argv: readonly string[], io: Io): Promise<number> {
       'cf deployed the Worker but printed no workers.dev URL. Run "hollware deploy --url <the public URL of the Worker>".',
     )
   }
-  if (url !== written) {
+  if (known === undefined) {
     writeFileSync(file, withPublicUrl(readFileSync(file, 'utf8'), url))
     io.out(`Set HOLLWARE_PUBLIC_URL to ${url} in ${CONFIG_FILE}. Deploying again with it ...`)
     await cfDeploy(io)

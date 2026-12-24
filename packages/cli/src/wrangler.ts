@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import {
+  CONFIG_FILE,
   readProjectConfig,
   STATE_DIRECTORY,
   writeDerivedConfig,
@@ -49,8 +50,11 @@ export function createProjectWranglerRunner(
 ): RunWrangler {
   const run = createBinRunner(cwd, 'wrangler', MISSING_WRANGLER(cwd), env)
   let project: Promise<ProjectConfig | undefined> | undefined
+  let written: number | undefined
   return async (args) => {
-    project ??= readProjectConfig(cwd, mode())
+    const now = statSync(join(cwd, CONFIG_FILE), { throwIfNoEntry: false })?.mtimeMs
+    if (project === undefined || now !== written) project = readProjectConfig(cwd, mode())
+    written = now
     const config = await project
     if (config === undefined) return run(args)
     const local = args.includes('--local')

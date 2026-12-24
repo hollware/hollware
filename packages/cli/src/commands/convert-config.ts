@@ -91,8 +91,8 @@ export function convertConfig(argv: readonly string[], io: Io): number {
   if (existing === undefined) writeFileSync(target, config)
   if (tooling !== undefined && existingTooling === undefined) writeFileSync(toolingFile, tooling)
   writeProject(io.cwd, project)
-  rmSync(source)
   const moved = moveLocalState(io.cwd, parseJsonc(sourceText))
+  rmSync(source)
   io.out(
     [
       `Wrote ${CONFIG_FILE}${tooling === undefined ? '' : ` and ${TOOLING_FILE}`} from ${name}, and removed ${name}.`,

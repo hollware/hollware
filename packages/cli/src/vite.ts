@@ -3,9 +3,12 @@ import { join, resolve } from 'node:path'
 import { chunkPlanner, type ChunkPlanner, type ModuleTest } from './vite/chunks.ts'
 import {
   LAZY_MERGE_BYTES,
+  MCP_SDK,
   PREVIEW_MODULES,
   READ_MODULES,
   SHIMS,
+  TELEMETRY_API,
+  TELEMETRY_SHIM,
   workerBuild,
   type WorkerBuild,
 } from './vite/groups.ts'
@@ -241,12 +244,19 @@ export interface HollwareBuildPlugin {
   configEnvironment(): WorkerBuild
 }
 
-export type HollwarePlugin = [HollwareBuildPlugin, HollwareChunksPlugin]
+export interface HollwareTelemetryPlugin {
+  readonly name: 'hollware:telemetry'
+  readonly enforce: 'pre'
+  configResolved(config: { readonly root: string }): void
+  resolveId(id: string, importer?: string): string | undefined
+}
+
+export type HollwarePlugin = [HollwareBuildPlugin, HollwareChunksPlugin, HollwareTelemetryPlugin]
 
 /**
  * The Vite plugin that builds a Hollware Worker as Hollware measures it, for the project's
  * `vite.config.ts`, after `cloudflare()`: the MCP SDK's JSON Schema validator and OpenTelemetry
- * API, and the tables of HTML character references and Unicode categories Markdown reads, answered by `@hollware/server`,
+ * API, for the SDK alone, and the tables of HTML character references and Unicode categories Markdown reads, answered by `@hollware/server`,
  * minified, one startup chunk named by its hash, and the chunks
  * of `hollwareChunks()` after it. The project keeps `root: import.meta.dirname`, from which
  * `hollwareChunks()` names the lazy chunks, and gives the config no `build` and no `resolve` of its
@@ -264,7 +274,6 @@ export function hollware(): HollwarePlugin {
               '@modelcontextprotocol/server/_shims': fromProject.resolve(
                 SHIMS['@modelcontextprotocol/server/_shims'],
               ),
-              '@opentelemetry/api': fromProject.resolve(SHIMS['@opentelemetry/api']),
               'character-entities': fromProject.resolve(SHIMS['character-entities']),
               'uc.micro': fromProject.resolve(SHIMS['uc.micro']),
             },
@@ -274,5 +283,22 @@ export function hollware(): HollwarePlugin {
       configEnvironment: workerBuild,
     },
     hollwareChunks(),
+    telemetryOfSdk(),
   ]
+}
+
+function telemetryOfSdk(): HollwareTelemetryPlugin {
+  let shim: string | undefined
+  return {
+    name: 'hollware:telemetry',
+    enforce: 'pre',
+    configResolved(config) {
+      shim = createRequire(join(config.root, 'package.json')).resolve(TELEMETRY_SHIM)
+    },
+    resolveId(id, importer) {
+      return id === TELEMETRY_API && MCP_SDK.test((importer ?? '').replaceAll('\\', '/'))
+        ? shim
+        : undefined
+    },
+  }
 }

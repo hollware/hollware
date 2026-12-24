@@ -47,7 +47,9 @@
 - Additive migrations run before upgrades while the previous Worker still serves.
   On first deploy migrate afterwards. Rebuild Vite projects with their
   own vp before each deploy, then upload it with `cf deploy --prebuilt`. Stop on build failure. Edit
-  cloudflare.config.ts in place, keeping its formatting. Replacing HOLLWARE_SECRET would make sealed values unreadable.
+  a cloudflare.config.ts that exports one object in place, keeping its formatting. With `--mode`, whatever the
+  config, or with any other export, write nothing in it and stop before any upload while its public URL is missing:
+  a URL written for one environment must never reach another. Replacing HOLLWARE_SECRET would make sealed values unreadable.
   See `tests/deploy.test.ts`.
 - `convert-config` writes `cloudflare.config.ts` from wrangler.jsonc, each environment a Vite mode,
   DB's migrations_dir dropped, comments kept. Converts all or writes nothing; a rerun changes

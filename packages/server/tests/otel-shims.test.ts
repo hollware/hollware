@@ -34,6 +34,34 @@ describe('the OpenTelemetry API the MCP SDK gets from @hollware/server/otel-shim
     ])
   })
 
+  it('answers every method the SDK calls on them and on a span', () => {
+    const targets: Readonly<Record<string, object>> = {
+      context: shims.context,
+      metrics: shims.metrics,
+      propagation: shims.propagation,
+      span: shims.trace.getTracer().startSpan(),
+      trace: shims.trace,
+    }
+    const calls = readdirSync(sdk)
+      .filter((name) => name.endsWith('.mjs'))
+      .map((name) => readFileSync(join(sdk, name), 'utf8'))
+      .filter((text) => text.includes('@opentelemetry/api'))
+      .flatMap((text) => [...text.matchAll(/\b(context|metrics|propagation|span|trace)\.(\w+)\(/g)])
+      .map(([, target = '', method = '']) => ({ target, method }))
+    expect([...new Set(calls.map((call) => call.target))].sort()).toEqual([
+      'context',
+      'metrics',
+      'propagation',
+      'span',
+      'trace',
+    ])
+    expect(
+      calls.filter(
+        ({ target, method }) => typeof Reflect.get(targets[target] ?? {}, method) !== 'function',
+      ),
+    ).toEqual([])
+  })
+
   it('runs what the SDK wraps in a context, with its arguments, and answers what it answers', () => {
     const parent = shims.context.active()
     const traced = shims.trace.setSpan(

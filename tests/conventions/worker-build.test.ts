@@ -59,9 +59,20 @@ const environment = () => {
 
 const alias = () => hollware()[0].config({ root: join(REPO_ROOT, 'apps/playground') }).resolve.alias
 
+const telemetry = (): WorkerPlugin['telemetry'] => {
+  const [, , plugin] = hollware()
+  plugin.configResolved({ root: join(REPO_ROOT, 'apps/playground') })
+  const from = (importer: string) => plugin.resolveId('@opentelemetry/api', importer)
+  return {
+    ofSdk: from('/repo/node_modules/@modelcontextprotocol/server/dist/index.mjs'),
+    ofOthers: [from('/repo/node_modules/@sentry/cloudflare/index.js'), from('/repo/src/index.ts')],
+  }
+}
+
 const real = (): WorkerPlugin => ({
   environment: environment(),
   alias: alias(),
+  telemetry: telemetry(),
   mergeBytes: LAZY_MERGE_BYTES,
 })
 
@@ -223,6 +234,20 @@ describe('worker build', () => {
         },
       ]) {
         expect(check({ plugin: { ...real(), alias: bad } })).toEqual([
+          ['worker-build/mcp-shims', 'packages/cli/src/vite/groups.ts'],
+        ])
+      }
+    })
+
+    it('reports a plugin that leaves the OpenTelemetry API to the SDK, or takes it from another package', () => {
+      const { ofSdk, ofOthers } = telemetry()
+      for (const bad of [
+        { ofSdk: undefined, ofOthers },
+        { ofSdk: '/repo/node_modules/@opentelemetry/api/index.js', ofOthers },
+        { ofSdk, ofOthers: [undefined, ofSdk] },
+        { ofSdk, ofOthers: [] },
+      ]) {
+        expect(check({ plugin: { ...real(), telemetry: bad } })).toEqual([
           ['worker-build/mcp-shims', 'packages/cli/src/vite/groups.ts'],
         ])
       }

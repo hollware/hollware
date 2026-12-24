@@ -59,7 +59,7 @@ const DEFINITION = siteDefinitionData.parse({
   },
 })
 
-async function setUp(options: { readonly wakes?: boolean } = {}) {
+async function setUp(options: { readonly wakes?: boolean; readonly held?: number[] } = {}) {
   const key = `copy-${crypto.randomUUID().slice(0, 8)}`
   const seeded = await seedSite(env.DB, key)
   await env.DB.prepare('UPDATE sites SET definition = ?1, version = 1 WHERE id = ?2')
@@ -97,6 +97,20 @@ async function setUp(options: { readonly wakes?: boolean } = {}) {
         ...(options.wakes === true
           ? { wake: (site: string) => env.SITES.get(env.SITES.idFromName(site)).wake(site) }
           : {}),
+        ...(options.held === undefined
+          ? {}
+          : {
+              wake: (site: string) =>
+                runInDurableObject(
+                  env.SITES.get(env.SITES.idFromName(site)),
+                  async (store: SiteStore, state) => {
+                    await store.wake(site)
+                    const armed = await state.storage.getAlarm()
+                    await state.storage.deleteAlarm()
+                    if (armed !== null) options.held?.push(armed)
+                  },
+                ),
+            }),
       },
     }
   }
@@ -786,7 +800,8 @@ it('is the only one that changes the version it prepares, which it then readies'
 })
 
 it('takes its version to the directory later when the directory refuses it at its start', async () => {
-  const world = await setUp({ wakes: true })
+  const held: number[] = []
+  const world = await setUp({ held })
   await published(world, 'guide', page('Guide'))
   const trigger = `start_breaks_${world.key.replaceAll('-', '_')}`
   await env.DB.prepare(
@@ -794,9 +809,6 @@ it('takes its version to the directory later when the directory refuses it at it
       BEGIN SELECT RAISE(ABORT, 'D1 unavailable'); END`,
   ).run()
   const answer = await copy(world, 'published')
-  const alarm = await runInDurableObject(world.stub, (_: SiteStore, state) =>
-    state.storage.getAlarm(),
-  )
   const started = await world.rows(
     'SELECT j.state AS job, o.state AS receipt FROM jobs AS j JOIN operations AS o ON o.id = j.operation_id',
   )
@@ -808,7 +820,7 @@ it('takes its version to the directory later when the directory refuses it at it
 
   await untilDone(world, new Date(NOW.getTime() + 5_000))
 
-  expect([answer.outcome, alarm !== null, started, next, waiting]).toEqual([
+  expect([answer.outcome, held.length > 0, started, next, waiting]).toEqual([
     'preparing',
     true,
     [{ job: 'running', receipt: 'running' }],
