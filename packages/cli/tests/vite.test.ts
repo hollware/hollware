@@ -1024,18 +1024,18 @@ describe('hollware of hollware/vite', () => {
   })
 
   it('answers the OpenTelemetry API to the MCP SDK alone, before Vite resolves it', () => {
-    const [base] = hollware()
-    base.config({ root: join(repo, 'apps/playground') })
+    const [, , telemetry] = hollware()
+    telemetry.configResolved({ root: join(repo, 'apps/playground') })
     const sdk = '/repo/node_modules/@modelcontextprotocol/server/dist/index.mjs'
     const shim = join(repo, 'packages/server/src/otel-shims.ts')
-    expect(base.enforce).toBe('pre')
+    expect(telemetry.enforce).toBe('pre')
     expect([
-      base.resolveId('@opentelemetry/api', sdk),
-      base.resolveId('@opentelemetry/api', sdk.replaceAll('/', '\\')),
-      base.resolveId('@opentelemetry/api', '/repo/node_modules/@sentry/cloudflare/index.js'),
-      base.resolveId('@opentelemetry/api', '/repo/src/index.ts'),
-      base.resolveId('@opentelemetry/api'),
-      base.resolveId('zod', sdk),
+      telemetry.resolveId('@opentelemetry/api', sdk),
+      telemetry.resolveId('@opentelemetry/api', sdk.replaceAll('/', '\\')),
+      telemetry.resolveId('@opentelemetry/api', '/repo/node_modules/@sentry/cloudflare/index.js'),
+      telemetry.resolveId('@opentelemetry/api', '/repo/src/index.ts'),
+      telemetry.resolveId('@opentelemetry/api'),
+      telemetry.resolveId('zod', sdk),
     ]).toEqual([shim, shim, undefined, undefined, undefined, undefined])
   })
 

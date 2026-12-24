@@ -238,15 +238,20 @@ export function hollwareChunks(options: HollwareChunksOptions = {}): HollwareChu
 
 export interface HollwareBuildPlugin {
   readonly name: 'hollware'
-  readonly enforce: 'pre'
   config(config: { readonly root?: string | undefined }): {
     readonly resolve: { readonly alias: Record<keyof typeof SHIMS, string> }
   }
   configEnvironment(): WorkerBuild
+}
+
+export interface HollwareTelemetryPlugin {
+  readonly name: 'hollware:telemetry'
+  readonly enforce: 'pre'
+  configResolved(config: { readonly root: string }): void
   resolveId(id: string, importer?: string): string | undefined
 }
 
-export type HollwarePlugin = [HollwareBuildPlugin, HollwareChunksPlugin]
+export type HollwarePlugin = [HollwareBuildPlugin, HollwareChunksPlugin, HollwareTelemetryPlugin]
 
 /**
  * The Vite plugin that builds a Hollware Worker as Hollware measures it, for the project's
@@ -258,14 +263,11 @@ export type HollwarePlugin = [HollwareBuildPlugin, HollwareChunksPlugin]
  * own.
  */
 export function hollware(): HollwarePlugin {
-  let telemetry: string | undefined
   return [
     {
       name: 'hollware',
-      enforce: 'pre',
       config(config) {
         const fromProject = createRequire(join(resolve(config.root ?? '.'), 'package.json'))
-        telemetry = fromProject.resolve(TELEMETRY_SHIM)
         return {
           resolve: {
             alias: {
@@ -279,12 +281,24 @@ export function hollware(): HollwarePlugin {
         }
       },
       configEnvironment: workerBuild,
-      resolveId(id, importer) {
-        return id === TELEMETRY_API && MCP_SDK.test((importer ?? '').replaceAll('\\', '/'))
-          ? telemetry
-          : undefined
-      },
     },
     hollwareChunks(),
+    telemetryOfSdk(),
   ]
+}
+
+function telemetryOfSdk(): HollwareTelemetryPlugin {
+  let shim: string | undefined
+  return {
+    name: 'hollware:telemetry',
+    enforce: 'pre',
+    configResolved(config) {
+      shim = createRequire(join(config.root, 'package.json')).resolve(TELEMETRY_SHIM)
+    },
+    resolveId(id, importer) {
+      return id === TELEMETRY_API && MCP_SDK.test((importer ?? '').replaceAll('\\', '/'))
+        ? shim
+        : undefined
+    },
+  }
 }

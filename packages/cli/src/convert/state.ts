@@ -1,6 +1,7 @@
 import { createHash, createHmac } from 'node:crypto'
 import { existsSync, mkdirSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
+import { CliError } from '../errors.ts'
 
 const D1_OBJECTS = 'miniflare-D1DatabaseObject'
 
@@ -44,27 +45,40 @@ export function databaseMoves(wrangler: unknown): DatabaseMove[] {
 export function moveLocalState(cwd: string, wrangler: unknown): string[] {
   const old = join(cwd, '.wrangler', 'state', 'v3')
   const state = join(cwd, '.cloudflare', 'state')
-  if (!existsSync(old) || existsSync(join(state, 'v3'))) return []
-  const lines = [
-    'Moved the local state of .wrangler/state to .cloudflare/state, where vp dev keeps it now.',
-  ]
-  const objects = join(old, 'd1', D1_OBJECTS)
-  for (const move of databaseMoves(wrangler)) {
+  const next = join(state, 'v3')
+  const moves = existsSync(old)
+  if (moves && existsSync(next)) return []
+  try {
+    if (moves) {
+      mkdirSync(state, { recursive: true })
+      renameSync(old, next)
+    }
+    const renamed = renameDatabases(join(next, 'd1', D1_OBJECTS), wrangler)
+    return moves ? [MOVED, ...renamed] : renamed
+  } catch (error) {
+    throw new CliError(
+      `the local state of ${old} could not be moved to ${next}: ${error instanceof Error ? error.message : String(error)}. Stop what uses it, such as vp dev, and run hollware convert-config again: it goes on from here.`,
+    )
+  }
+}
+
+const MOVED =
+  'Moved the local state of .wrangler/state to .cloudflare/state, where vp dev keeps it now.'
+
+function renameDatabases(objects: string, wrangler: unknown): string[] {
+  return databaseMoves(wrangler).flatMap((move) => {
     const from = localObjectId(D1_OBJECTS, move.from)
     const to = localObjectId(D1_OBJECTS, move.to)
     if (!existsSync(join(objects, `${from}.sqlite`)) || existsSync(join(objects, `${to}.sqlite`))) {
-      continue
+      return []
     }
     for (const suffix of SQLITE_FILES) {
       if (existsSync(join(objects, `${from}${suffix}`))) {
         renameSync(join(objects, `${from}${suffix}`), join(objects, `${to}${suffix}`))
       }
     }
-    lines.push(
+    return [
       `The local database ${move.binding} keeps its content: Miniflare names it ${move.to} now, not ${move.from}.`,
-    )
-  }
-  mkdirSync(state, { recursive: true })
-  renameSync(old, join(state, 'v3'))
-  return lines
+    ]
+  })
 }

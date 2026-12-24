@@ -4,9 +4,9 @@ import { describe, expect, it } from 'vite-plus/test'
 
 import {
   buildsWithVite,
-  configuresByMode,
   customDomainOf,
   deadLetterQueuesOf,
+  holdsOneWorker,
   withCustomDomain,
   withPublicUrl,
   workersDevUrlOf,
@@ -317,26 +317,47 @@ export default defineConfig(({ mode }) => {
 })
 `
 
-  it.each([[[]], [['--url', 'https://cms-staging.ada.workers.dev']]])(
-    'uploads nothing when it cannot write the public URL of a mode, given %j',
-    async (options) => {
+  it.each([
+    ['a URL for each mode', modes('http://localhost:5199', 'https://cms.example.com')],
+    [
+      'a URL for another mode alone',
+      modes('x', 'http://localhost:5199').replace("HOLLWARE_PUBLIC_URL: bindings.text('x'), ", ''),
+    ],
+    ['one worker', config('http://localhost:5199')],
+  ])(
+    'uploads and writes nothing for a mode without its public URL, in a config with %s',
+    async (_, text) => {
       const fake = fakeWrangler()
-      const text = modes('http://localhost:5199', 'https://cms.example.com')
       const cwd = project({ 'cloudflare.config.ts': text })
+      const deployed = (...options: string[]) =>
+        run(['--mode', 'staging', 'deploy', ...options], { cwd, ...tools(fake) })
+      const reason = (url: string) => [
+        `hollware deploy: nothing was deployed. cloudflare.config.ts is read by mode, so hollware deploy writes no URL in it: set HOLLWARE_PUBLIC_URL: bindings.text('${url}') in the worker of the mode staging, then deploy again.`,
+      ]
 
-      const { code, err } = await run(['--mode', 'staging', 'deploy', ...options], {
-        cwd,
-        ...tools(fake),
-      })
+      const first = await deployed()
+      const second = await deployed('--url', 'https://cms-staging.ada.workers.dev')
 
-      expect(code).toBe(1)
-      expect(err).toEqual([
-        'hollware deploy: cloudflare.config.ts sets HOLLWARE_PUBLIC_URL 2 times (one for each mode?): write the public URL of this deployment in its mode by hand, then deploy again.',
-      ])
+      expect([first.code, second.code]).toEqual([1, 1])
+      expect(first.err).toEqual(reason('https://<worker>.<subdomain>.workers.dev'))
+      expect(second.err).toEqual(reason('https://cms-staging.ada.workers.dev'))
       expect(fake.calls).toEqual([])
       expect(readFileSync(join(cwd, 'cloudflare.config.ts'), 'utf8')).toBe(text)
     },
   )
+
+  it('writes nothing in a config of several modes deployed without --mode', async () => {
+    const fake = fakeWrangler()
+    const text = modes('https://staging.example.com', 'http://localhost:5199')
+    const cwd = project({ 'cloudflare.config.ts': text })
+
+    const { code, err } = await run(['deploy'], { cwd, ...tools(fake) })
+
+    expect(code).toBe(1)
+    expect(err[0]).toContain('in the worker of this deployment, then deploy again.')
+    expect(fake.calls).toEqual([])
+    expect(readFileSync(join(cwd, 'cloudflare.config.ts'), 'utf8')).toBe(text)
+  })
 
   it('leaves the domain of a mode to its owner, and names it until that mode serves it', async () => {
     const answers = () =>
@@ -357,10 +378,10 @@ export default defineConfig(({ mode }) => {
       const cwd = project({ 'cloudflare.config.ts': config })
       const { code, out } = await run(['--mode', mode, 'deploy'], { cwd, ...tools(answers()) })
       expect(readFileSync(join(cwd, 'cloudflare.config.ts'), 'utf8')).toBe(config)
-      return [code, out.filter((line) => line.includes('by mode'))]
+      return [code, out.filter((line) => line.includes('read by mode'))]
     }
     const missing = (host: string) =>
-      `cloudflare.config.ts configures its worker by mode: add domains: ['${host}'] to the worker of this mode, unless something else serves ${host}.`
+      `cloudflare.config.ts is read by mode: add domains: ['${host}'] to the worker of this deployment, unless something else serves ${host}.`
 
     expect(await deployed('production', text)).toEqual([0, [missing('cms.example.com')]])
     expect(await deployed('production', served)).toEqual([0, []])
@@ -420,7 +441,10 @@ export default defineConfig(({ mode }) => {
     const deploy = setup(fake, 'https://cms.example.com')
     writeFileSync(
       join(deploy.cwd, 'cloudflare.config.ts'),
-      config('https://cms.example.com', 'cms.example.com'),
+      config('https://cms.example.com', 'cms.example.com').replace(
+        "['cms.example.com']",
+        '["cms.example.com"]',
+      ),
     )
 
     const { code, out } = await deploy.run(['deploy'])
@@ -607,7 +631,7 @@ describe('the helpers of deploy', () => {
         "HOLLWARE_PUBLIC_URL: bindings.text('a'), HOLLWARE_PUBLIC_URL: bindings.text('b')",
         'https://a.example',
       ),
-    ).toThrow('cloudflare.config.ts sets HOLLWARE_PUBLIC_URL 2 times (one for each mode?)')
+    ).toThrow('cloudflare.config.ts sets HOLLWARE_PUBLIC_URL 2 times')
   })
 
   it('tells a domain of its own from this machine and workers.dev', () => {
@@ -641,16 +665,17 @@ describe('the helpers of deploy', () => {
     )
   })
 
-  it('tells a config that reads its mode from one that only names a placement mode', () => {
+  it('tells a config of one worker, which it may edit, from one that is read by mode', () => {
     expect(
       [
-        'defineConfig(({ mode }) => ({}))',
-        'defineConfig(async ({ command, mode }: Context) => ({}))',
-        'defineConfig((context) => (context.mode === "a" ? a : b))',
-        "defineConfig({ worker: { placement: { mode: 'smart' } } })",
         config('https://a.example'),
-      ].map(configuresByMode),
-    ).toEqual([true, true, true, false, false])
+        'export default {\n  worker: {} }',
+        'export default defineConfig(({ mode }) => ({}))',
+        'export default defineConfig(function ({ mode }) { return {} })',
+        'export default defineConfig((context) => { const { mode } = context; return {} })',
+        'export default defineConfig(byMode)',
+      ].map(holdsOneWorker),
+    ).toEqual([true, true, false, false, false, false])
   })
 
   it('builds only a project with a Vite config', () => {

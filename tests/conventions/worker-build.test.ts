@@ -60,9 +60,9 @@ const environment = () => {
 const alias = () => hollware()[0].config({ root: join(REPO_ROOT, 'apps/playground') }).resolve.alias
 
 const telemetry = (): WorkerPlugin['telemetry'] => {
-  const [base] = hollware()
-  base.config({ root: join(REPO_ROOT, 'apps/playground') })
-  const from = (importer: string) => base.resolveId('@opentelemetry/api', importer)
+  const [, , plugin] = hollware()
+  plugin.configResolved({ root: join(REPO_ROOT, 'apps/playground') })
+  const from = (importer: string) => plugin.resolveId('@opentelemetry/api', importer)
   return {
     ofSdk: from('/repo/node_modules/@modelcontextprotocol/server/dist/index.mjs'),
     ofOthers: [from('/repo/node_modules/@sentry/cloudflare/index.js'), from('/repo/src/index.ts')],

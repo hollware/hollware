@@ -913,9 +913,11 @@ async function rebuildPlayground(root: string, outDir: string): Promise<Rebuild[
     measurement: measureBuild(bundleOf(playground)),
   })
   const builds: Rebuild[] = []
+  const bundle = bundleOf(playground)
   const app = join(outDir, 'app')
   const once = await createBuilder(configOf(app, false), null)
   instrument(lazyGroupOf(workerOf(once.environments).config.build.rolldownOptions?.output))
+  rmSync(bundle, { recursive: true, force: true })
   await once.buildApp()
   builds.push(measured('build', current))
   const watched = join(outDir, 'watch')
@@ -924,6 +926,7 @@ async function rebuildPlayground(root: string, outDir: string): Promise<Rebuild[
   const worker = workerOf(builder.environments)
   instrument(lazyGroupOf(worker.config.build.rolldownOptions?.output))
   const written = async (label: string, what: string, start: () => Promise<unknown>) => {
+    rmSync(bundle, { recursive: true, force: true })
     const writing = new Promise<Rebuild>((done, fail) => {
       const timer = setTimeout(() => {
         waiter = undefined

@@ -25,7 +25,9 @@ export const DEPLOY_USAGE = [
   'again with it. A URL on a domain of your own (not workers.dev) also gets a custom domain in',
   'cloudflare.config.ts (domains): Cloudflare makes its DNS record and its certificate, in a zone',
   'of the same account. Run "cf auth login" and "wrangler login" first, or set CLOUDFLARE_API_TOKEN.',
-  'hollware --mode <mode> deploy reads cloudflare.config.ts and builds in that mode.',
+  'hollware --mode <mode> deploy reads cloudflare.config.ts and builds in that mode. A config that',
+  'holds a worker for each mode is yours to edit: deploy writes nothing in it, stops before it',
+  'uploads anything while the public URL of the mode is missing, and names the domain to add.',
   '',
   'Options:',
   '  --url <url>  The public URL of the Worker, such as https://cms.example.com (default: the',
@@ -87,16 +89,16 @@ export function withPublicUrl(text: string, url: string): string {
     throw new CliError(
       found === 0
         ? `${CONFIG_FILE} has no HOLLWARE_PUBLIC_URL: bindings.text('<url>') in the env of its worker. Add it, with the public URL of the Worker.`
-        : `${CONFIG_FILE} sets HOLLWARE_PUBLIC_URL ${found} times (one for each mode?): write the public URL of this deployment in its mode by hand, then deploy again.`,
+        : `${CONFIG_FILE} sets HOLLWARE_PUBLIC_URL ${found} times: write the public URL of this deployment by hand, then deploy again.`,
     )
   }
   return text.replace(PUBLIC_URL_VALUE, (_match, key: string) => `${key}${quoted(url)}`)
 }
 
-const BY_MODE = /\(\s*\{[^{}]*\bmode\b[^{}]*\}[^()]*\)\s*=>|\.mode\b/
+const ONE_WORKER = /\b(?:defineConfig\s*\(|export\s+default)\s*\{/
 
-export function configuresByMode(text: string): boolean {
-  return BY_MODE.test(text) || (text.match(PUBLIC_URL_VALUE)?.length ?? 0) > 1
+export function holdsOneWorker(text: string): boolean {
+  return ONE_WORKER.test(text)
 }
 
 function servesDomain(config: unknown, host: string): boolean {
@@ -195,25 +197,27 @@ export async function deploy(argv: readonly string[], io: Io): Promise<number> {
     asked ?? (configured !== undefined && !isLoopback(configured) ? configured : undefined)
   const domain = known === undefined ? undefined : customDomainOf(known)
   const before = readFileSync(file, 'utf8')
-  if (known === undefined) {
-    withPublicUrl(before, 'https://hollware.workers.dev')
-  } else {
-    const withUrl = known === configured ? before : withPublicUrl(before, known)
-    const byMode = configuresByMode(withUrl)
+  const byMode = io.mode !== undefined || !holdsOneWorker(before)
+  if (byMode && (known === undefined || known !== configured)) {
+    throw new CliError(
+      `nothing was deployed. ${CONFIG_FILE} is read by mode, so hollware deploy writes no URL in it: set HOLLWARE_PUBLIC_URL: bindings.text(${quoted(known ?? 'https://<worker>.<subdomain>.workers.dev')}) in the worker of ${io.mode === undefined ? 'this deployment' : `the mode ${io.mode}`}, then deploy again.`,
+    )
+  }
+  const withUrl =
+    known === configured ? before : withPublicUrl(before, known ?? 'https://hollware.workers.dev')
+  if (known !== undefined) {
     const after = domain === undefined || byMode ? withUrl : withCustomDomain(withUrl, domain)
-    if (domain !== undefined && byMode && !servesDomain(project.wrangler, domain)) {
+    if (domain !== undefined && after === withUrl && !servesDomain(project.wrangler, domain)) {
       io.out(
-        `${CONFIG_FILE} configures its worker by mode: add domains: [${quoted(domain)}] to the worker of this mode, unless something else serves ${domain}.`,
-      )
-    } else if (domain !== undefined && after === withUrl && !withUrl.includes(quoted(domain))) {
-      io.out(
-        `${CONFIG_FILE} has domains of its own and none for ${domain}: add ${quoted(domain)} to them.`,
+        byMode
+          ? `${CONFIG_FILE} is read by mode: add domains: [${quoted(domain)}] to the worker of this deployment, unless something else serves ${domain}.`
+          : `${CONFIG_FILE} has domains of its own and none for ${domain}: add ${quoted(domain)} to them.`,
       )
     }
     if (after !== before) {
       writeFileSync(file, after)
       io.out(
-        domain === undefined || byMode
+        domain === undefined
           ? `Set HOLLWARE_PUBLIC_URL to ${known} in ${CONFIG_FILE}.`
           : `Serving the Worker at ${domain}: set HOLLWARE_PUBLIC_URL and its domain in ${CONFIG_FILE}.`,
       )
