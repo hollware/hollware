@@ -1,5 +1,13 @@
 # @hollware/client
 
+## 3.0.0
+
+### Patch Changes
+
+- [#310](https://github.com/hollware/hollware/pull/310) [`e7aebdf`](https://github.com/hollware/hollware/commit/e7aebdf32e1f5a4732a08c1e7a635bb0674ce715) Thanks [@sergioazoc](https://github.com/sergioazoc)! - No module of `@hollware/client` imports one that imports it back: the readers over a binding and over HTTP sit in a module of their own, so a site's build can split them into chunks without a cycle. A missing service binding is named with the `bindings.worker()` of `cloudflare.config.ts`.
+- Updated dependencies [[`e7aebdf`](https://github.com/hollware/hollware/commit/e7aebdf32e1f5a4732a08c1e7a635bb0674ce715), [`e7aebdf`](https://github.com/hollware/hollware/commit/e7aebdf32e1f5a4732a08c1e7a635bb0674ce715), [`e7aebdf`](https://github.com/hollware/hollware/commit/e7aebdf32e1f5a4732a08c1e7a635bb0674ce715), [`e7aebdf`](https://github.com/hollware/hollware/commit/e7aebdf32e1f5a4732a08c1e7a635bb0674ce715)]:
+  - @hollware/core@3.0.0
+
 ## 2.5.1
 
 Upgrading from 2.4.1, the last published release: 2.5.1 also ships everything in the 2.5.0 section of this package's CHANGELOG.md, which was never published on its own (signing out everywhere from the admin, bounded tokens, and the `hollware/vite` plugin).
