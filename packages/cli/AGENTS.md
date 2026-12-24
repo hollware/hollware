@@ -51,7 +51,9 @@
   See `tests/deploy.test.ts`.
 - `convert-config` writes `cloudflare.config.ts` from wrangler.jsonc, each environment a Vite mode,
   DB's migrations_dir dropped, comments kept. Converts all or writes nothing; a rerun changes
-  nothing. Its 2.4.0 starter fixture must become `templates/starter/cloudflare.config.ts`. See
+  nothing. `src/convert/project.ts` takes the starter's tools (`TOOLS`, its versions), scripts and
+  types, never lowering a version or replacing a script it does not know, and prints the changes of
+  vite.config.ts and vitest.config.ts. Its 2.4.0 starter fixture must become `templates/starter/cloudflare.config.ts`. See
   `tests/convert-config.test.ts`.
 
 ## Import

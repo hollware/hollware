@@ -26,6 +26,7 @@ const INHERITABLE = new Set([
 const BINDINGS = new Set([
   'vars',
   'secrets',
+  'secrets_store_secrets',
   'kv_namespaces',
   'd1_databases',
   'r2_buckets',
@@ -332,6 +333,12 @@ class WorkerBuilder {
         })
         return
       }
+      case 'secrets_store_secrets':
+        return this.each(field, ['binding', 'store_id', 'secret_name'], (item, at, comments) => {
+          const names = { store_id: 'storeId', secret_name: 'secretName' }
+          const node = call('bindings.secretsStoreSecret', ...renamed(item, names))
+          this.named(item, at, 'binding', node, comments)
+        })
       case 'kv_namespaces':
         return this.each(field, ['binding', 'id'], (item, at, comments) =>
           this.named(

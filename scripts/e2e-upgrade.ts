@@ -123,7 +123,6 @@ async function refusesTheDirectUpgrade(
     filter: (path) => !path.split(/[\\/]/).includes('node_modules'),
   })
   upgrade(direct, version)
-  takeTheTools(direct, version)
   await run('npm', ['install'], direct, env)
   const hollware = join(direct, 'node_modules/.bin/hollware')
   const unconverted = await refusalOfMigrate(hollware, direct, env)
@@ -131,6 +130,7 @@ async function refusesTheDirectUpgrade(
     fail(`migrate refused without asking for convert-config: ${unconverted}`)
   }
   await convertConfig(hollware, direct, env)
+  await takeTheTools(direct, env)
   const unmoved = await refusalOfMigrate(hollware, direct, env)
   if (!unmoved.includes(UNMOVED)) fail(`migrate refused without telling the way: ${unmoved}`)
   rmSync(direct, { recursive: true, force: true })
@@ -203,33 +203,33 @@ async function waitForTheMove(hollware: string, project: string, env: NodeJS.Pro
   fail('the site did not move to its SiteStore within 30 runs of the cron')
 }
 
-const STARTER_FILES = ['vite.config.ts', 'vitest.config.ts', 'tsconfig.json', 'src/env.d.ts']
+const OWN_FILES = ['vite.config.ts', 'vitest.config.ts']
 
-function takeTheTools(project: string, version: string): void {
+async function takeTheTools(project: string, env: NodeJS.ProcessEnv): Promise<void> {
   const template = starterTemplate(ROOT)
-  for (const path of STARTER_FILES) {
-    const content = template.get(path) ?? fail(`the starter has no ${path}`)
-    mkdirSync(dirname(join(project, path)), { recursive: true })
-    writeFileSync(join(project, path), content)
-  }
-  writeFileSync(join(project, '.gitignore'), template.get('gitignore') ?? fail('no gitignore'))
-  rmSync(join(project, 'worker-configuration.d.ts'), { force: true })
-  rmSync(join(project, 'package-lock.json'), { force: true })
-  rmSync(join(project, 'node_modules'), { recursive: true, force: true })
   const starter: Manifest & { scripts: Record<string, string> } = JSON.parse(
     template.get('package.json') ?? fail('the starter has no package.json'),
   )
-  const manifest: Manifest & { scripts?: Record<string, string> } = JSON.parse(
+  const manifest: Manifest & { scripts: Record<string, string> } = JSON.parse(
     readFileSync(join(project, 'package.json'), 'utf8'),
   )
-  manifest.scripts = starter.scripts
-  manifest.devDependencies = Object.fromEntries(
-    Object.entries(starter.devDependencies).map(([name, spec]) => [
-      name,
-      spec === VERSION_PLACEHOLDER ? version : spec,
-    ]),
-  )
-  writeFileSync(join(project, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`)
+  for (const [name, spec] of Object.entries(starter.devDependencies)) {
+    if (spec !== VERSION_PLACEHOLDER && manifest.devDependencies[name] !== spec) {
+      fail(`convert-config left ${name} at ${manifest.devDependencies[name]}, not ${spec}`)
+    }
+  }
+  if (manifest.scripts['types'] !== starter.scripts['types']) {
+    fail(`convert-config left the script types at ${manifest.scripts['types']}`)
+  }
+  for (const path of ['tsconfig.json', 'src/env.d.ts']) {
+    if (!existsSync(join(project, path))) fail(`convert-config left no ${path}`)
+  }
+  for (const path of OWN_FILES) {
+    writeFileSync(join(project, path), template.get(path) ?? fail(`the starter has no ${path}`))
+  }
+  rmSync(join(project, 'package-lock.json'), { force: true })
+  rmSync(join(project, 'node_modules'), { recursive: true, force: true })
+  await run('npm', ['install'], project, env)
 }
 
 function upgrade(project: string, version: string): void {
@@ -325,9 +325,9 @@ async function main(): Promise<void> {
 
     step(`The upgrade to ${version}, with the tools of its starter and cloudflare.config.ts`)
     upgrade(project, version)
-    takeTheTools(project, version)
     await run('npm', ['install'], project, env)
     await convertConfig(hollware, project, env)
+    await takeTheTools(project, env)
     await migrated(
       hollware,
       project,
