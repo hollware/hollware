@@ -48,9 +48,13 @@ describe('the OpenTelemetry API the MCP SDK gets from @hollware/server/otel-shim
       .filter((text) => text.includes('@opentelemetry/api'))
       .flatMap((text) => [...text.matchAll(/\b(context|metrics|propagation|span|trace)\.(\w+)\(/g)])
       .map(([, target = '', method = '']) => ({ target, method }))
-    expect([...new Set(calls.map((call) => call.target))].sort()).toEqual(
-      Object.keys(targets).sort(),
-    )
+    expect([...new Set(calls.map((call) => call.target))].sort()).toEqual([
+      'context',
+      'metrics',
+      'propagation',
+      'span',
+      'trace',
+    ])
     expect(
       calls.filter(
         ({ target, method }) => typeof Reflect.get(targets[target] ?? {}, method) !== 'function',
