@@ -540,7 +540,11 @@ export default defineConfig({
     const dir = project(starter251())
     const outcome = await run(['convert-config'], { cwd: dir })
     expect(outcome.code).toBe(0)
-    expect(JSON.parse(read(dir, 'package.json'))).toMatchObject({
+    expect(JSON.parse(read(dir, 'package.json'))).toEqual({
+      name: 'my-hollware',
+      version: '0.0.0',
+      private: true,
+      type: 'module',
       scripts: {
         dev: 'vp dev',
         build: 'vp build',
@@ -550,12 +554,14 @@ export default defineConfig({
         deploy: 'hollware deploy',
         doctor: 'hollware doctor',
       },
-      dependencies: { '@hollware/core': '2.5.1', '@hollware/server': '2.5.1' },
+      dependencies: { '@hollware/core': '2.5.1', '@hollware/server': '2.5.1', zod: '4.6.7' },
       devDependencies: { ...TOOLS, '@hollware/admin': '2.5.1', hollware: '2.5.1' },
+      overrides: { vite: '$vite' },
     })
-    expect(read(dir, 'package.json')).not.toContain('types:check')
-    expect(JSON.parse(read(dir, 'tsconfig.json'))).toMatchObject({
+    const before = JSON.parse(starter251()['tsconfig.json'] ?? '')
+    expect(JSON.parse(read(dir, 'tsconfig.json'))).toEqual({
       compilerOptions: {
+        ...before.compilerOptions,
         types: ['./.cloudflare/types/index.d.ts', '@cloudflare/vitest-plugin/types'],
       },
       include: ['.cloudflare/types/index.d.ts', 'src', 'test'],
