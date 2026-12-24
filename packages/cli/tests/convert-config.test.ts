@@ -614,6 +614,7 @@ export default defineConfig({
     }
     const dry = project(files)
     const wet = project(files)
+    const mine = project({ ...files, 'worker-configuration.d.ts': 'declare const MINE: string\n' })
     const outcome = await run(['convert-config', '--dry-run'], { cwd: dry })
     await run(['convert-config'], { cwd: wet })
     expect(outcome.out.slice(1, -1).map((line) => line.split(':')[0])).toEqual([
@@ -627,6 +628,8 @@ export default defineConfig({
     for (const [path, content] of Object.entries(files)) expect(read(dry, path)).toBe(content)
     expect(existsSync(join(dry, 'src/env.d.ts'))).toBe(false)
     expect(existsSync(join(wet, 'worker-configuration.d.ts'))).toBe(false)
+    await run(['convert-config'], { cwd: mine })
+    expect(read(mine, 'worker-configuration.d.ts')).toBe('declare const MINE: string\n')
   })
 
   it('changes no file when wrangler.jsonc or package.json cannot be read', async () => {
