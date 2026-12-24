@@ -25,9 +25,10 @@ export const DEPLOY_USAGE = [
   'again with it. A URL on a domain of your own (not workers.dev) also gets a custom domain in',
   'cloudflare.config.ts (domains): Cloudflare makes its DNS record and its certificate, in a zone',
   'of the same account. Run "cf auth login" and "wrangler login" first, or set CLOUDFLARE_API_TOKEN.',
-  'hollware --mode <mode> deploy reads cloudflare.config.ts and builds in that mode. A config that',
-  'holds a worker for each mode is yours to edit: deploy writes nothing in it, stops before it',
-  'uploads anything while the public URL of the mode is missing, and names the domain to add.',
+  'hollware --mode <mode> deploy reads cloudflare.config.ts and builds in that mode. With --mode, or',
+  'when the config does not export one object, such as a function of the mode, deploy writes nothing',
+  'in it: it stops before it uploads anything while the public URL is missing or is not --url, and',
+  'names the domain to add.',
   '',
   'Options:',
   '  --url <url>  The public URL of the Worker, such as https://cms.example.com (default: the',
@@ -200,7 +201,7 @@ export async function deploy(argv: readonly string[], io: Io): Promise<number> {
   const byMode = io.mode !== undefined || !holdsOneWorker(before)
   if (byMode && (known === undefined || known !== configured)) {
     throw new CliError(
-      `nothing was deployed. ${CONFIG_FILE} is read by mode, so hollware deploy writes no URL in it: set HOLLWARE_PUBLIC_URL: bindings.text(${quoted(known ?? 'https://<worker>.<subdomain>.workers.dev')}) in the worker of ${io.mode === undefined ? 'this deployment' : `the mode ${io.mode}`}, then deploy again.`,
+      `nothing was deployed. hollware deploy writes the public URL only in a ${CONFIG_FILE} that exports one object, and never with --mode: set HOLLWARE_PUBLIC_URL: bindings.text(${quoted(known ?? 'https://<worker>.<subdomain>.workers.dev')}) in the worker of ${io.mode === undefined ? 'this deployment' : `the mode ${io.mode}`}, then deploy again.`,
     )
   }
   const withUrl =
@@ -210,7 +211,7 @@ export async function deploy(argv: readonly string[], io: Io): Promise<number> {
     if (domain !== undefined && after === withUrl && !servesDomain(project.wrangler, domain)) {
       io.out(
         byMode
-          ? `${CONFIG_FILE} is read by mode: add domains: [${quoted(domain)}] to the worker of this deployment, unless something else serves ${domain}.`
+          ? `hollware deploy writes no domain here, as ${CONFIG_FILE} does not export one object or --mode is set: add domains: [${quoted(domain)}] to the worker of this deployment, unless something else serves ${domain}.`
           : `${CONFIG_FILE} has domains of its own and none for ${domain}: add ${quoted(domain)} to them.`,
       )
     }

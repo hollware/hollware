@@ -332,7 +332,7 @@ export default defineConfig(({ mode }) => {
       const deployed = (...options: string[]) =>
         run(['--mode', 'staging', 'deploy', ...options], { cwd, ...tools(fake) })
       const reason = (url: string) => [
-        `hollware deploy: nothing was deployed. cloudflare.config.ts is read by mode, so hollware deploy writes no URL in it: set HOLLWARE_PUBLIC_URL: bindings.text('${url}') in the worker of the mode staging, then deploy again.`,
+        `hollware deploy: nothing was deployed. hollware deploy writes the public URL only in a cloudflare.config.ts that exports one object, and never with --mode: set HOLLWARE_PUBLIC_URL: bindings.text('${url}') in the worker of the mode staging, then deploy again.`,
       ]
 
       const first = await deployed()
@@ -378,10 +378,10 @@ export default defineConfig(({ mode }) => {
       const cwd = project({ 'cloudflare.config.ts': config })
       const { code, out } = await run(['--mode', mode, 'deploy'], { cwd, ...tools(answers()) })
       expect(readFileSync(join(cwd, 'cloudflare.config.ts'), 'utf8')).toBe(config)
-      return [code, out.filter((line) => line.includes('read by mode'))]
+      return [code, out.filter((line) => line.includes('writes no domain'))]
     }
     const missing = (host: string) =>
-      `cloudflare.config.ts is read by mode: add domains: ['${host}'] to the worker of this deployment, unless something else serves ${host}.`
+      `hollware deploy writes no domain here, as cloudflare.config.ts does not export one object or --mode is set: add domains: ['${host}'] to the worker of this deployment, unless something else serves ${host}.`
 
     expect(await deployed('production', text)).toEqual([0, [missing('cms.example.com')]])
     expect(await deployed('production', served)).toEqual([0, []])

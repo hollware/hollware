@@ -57,7 +57,7 @@ export function moveLocalState(cwd: string, wrangler: unknown): string[] {
     return moves ? [MOVED, ...renamed] : renamed
   } catch (error) {
     throw new CliError(
-      `the local state of ${old} could not be moved to ${next}: ${error instanceof Error ? error.message : String(error)}. Stop what uses it, such as vp dev, and run hollware convert-config again: it goes on from here.`,
+      `${moves ? `the local state of ${old} could not be moved to ${next}` : `the local databases of ${next} could not take the names Miniflare gives them now`}: ${error instanceof Error ? error.message : String(error)}. Stop what uses it, such as vp dev, and run hollware convert-config again: it goes on from here.`,
     )
   }
 }
