@@ -1,6 +1,6 @@
 # Tests
 
-Repository guards, CI tests and fixtures. Package tests sit by their code.
+Package tests sit by their code.
 
 - `tests/guards/` exports pure `check...(input): Violation[]` functions that never throw.
 - `tests/conventions/` checks repository facts. `tests/meta/` checks docs, tests and guards. One guard per file. Test the repository and assert exact violations on bad fixtures in `describe('self-test: ...')`.
@@ -17,7 +17,7 @@ Run `pnpm exec vp test --project repo`. After a build, `node scripts/check-bins.
 - `tests/conventions/manifests.test.ts`: packages share a manifest shape and version; `exports`/`bin` point at the source, `publishConfig` at `dist`; apps and templates are private; `tsconfig.base.json` sets `erasableSyntaxOnly`.
 - `tests/conventions/pre-push.test.ts`: pre-push runs `check:local` (changesets, `pnpm audit`), whose commands `ci.yml` (PRs, `main`), `release.yml`, `deploy.yml` verify, reviewed before signing. `scripts/review.test.ts`, `scripts/review/codex.test.ts`: model-scoped verdicts, read-only review tools. `scripts/commit-subjects.test.ts`: Conventional Commits.
 - `tests/conventions/build-order.test.ts`: `check:push` writes types, runs `vp check`, `vp test`, then builds.
-- `tests/conventions/licenses.test.ts`: every `LICENSE` is a byte copy of the root MIT one.
+- `tests/conventions/licenses.test.ts`: every package `LICENSE` is a byte copy of the root MIT one and its copyright line.
 - `tests/conventions/no-claude-md.test.ts`: no `CLAUDE.md`, tracked or not.
 - `tests/conventions/core-purity.test.ts`: `packages/core` has no Cloudflare or Node import, global or dependency; `src` type-checks against the web platform only; each test runs in Node and workerd.
 - `tests/conventions/server-types.test.ts`: `packages/server/src` type-checks with the generated Workers runtime types only: no Node global.

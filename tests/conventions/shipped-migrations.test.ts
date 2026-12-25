@@ -181,6 +181,22 @@ describe('shipped migrations', { timeout: 60_000 }, () => {
         ])
       })
 
+      it('names the file, the release and the way forward', () => {
+        expect(
+          checkShippedSiteSql({
+            releases: [{ tag: '@hollware/server@1.0.0', sql: shipped }],
+            current: { ...shipped, migrations: [['B'], ['C ']] },
+          }),
+        ).toEqual([
+          {
+            rule,
+            file: 'packages/server/src/site/migrations.ts',
+            message:
+              'the migration to version 5 is not the one @hollware/server@1.0.0 shipped: a store that ran it never runs it again, so add a migration; only a higher SITE_BASELINE_VERSION replaces SITE_BASELINE',
+          },
+        ])
+      })
+
       it('reports a baseline edited in its version, or of a lower one', () => {
         expect(found({ ...shipped, baseline: ['A '] })).toEqual([[rule, 'SITE_BASELINE']])
         expect(
