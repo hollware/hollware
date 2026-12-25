@@ -390,15 +390,19 @@ describe('a change of a block type and the migration of its blocks', () => {
   it('records nothing when the change breaks more than 100 published entries', async () => {
     const w = await blockWorld()
     await w.typesLive()
-    for (let at = 0; at < 101; at++) {
+    const add = async (at: number) => {
       await w.write(`plan-${at}`, page(pricing('pro', 'For teams.')))
       await w.publish(`plan-${at}`)
     }
+    for (let at = 0; at < 100; at++) await add(at)
+    const { affected } = await w.define(await w.opened(), 'pricing', PRICED, 1)
+    await add(100)
     const changeset = await w.opened()
 
     const set = await w.define(changeset, 'pricing', PRICED, 1)
     const read = await w.call('get_block_type', { name: 'pricing', changeset })
 
+    expect([affected?.entries.length, affected?.more]).toEqual([100, false])
     expect([set.outcome, set.affected?.entries.length, set.affected?.more]).toEqual([
       'blocked',
       100,

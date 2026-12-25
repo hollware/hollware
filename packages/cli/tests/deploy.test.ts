@@ -674,8 +674,13 @@ describe('the helpers of deploy', () => {
         'export default defineConfig(function ({ mode }) { return {} })',
         'export default defineConfig((context) => { const { mode } = context; return {} })',
         'export default defineConfig(byMode)',
+        '// export default defineConfig({ worker })\nexport default defineConfig(byMode)',
+        '/*\n export default {}\n*/\nexport default defineConfig(byMode)',
+        "const url = 'https://a.example'; export default { worker: {} }",
+        "const route = 'a.example/*'\nexport default defineConfig({ ignore: ['**/*.map'] })",
+        "const cdn = '//cdn.example'; export default { worker: {} }",
       ].map(holdsOneWorker),
-    ).toEqual([true, true, false, false, false, false])
+    ).toEqual([true, true, false, false, false, false, false, false, true, true, true])
   })
 
   it('builds only a project with a Vite config', () => {

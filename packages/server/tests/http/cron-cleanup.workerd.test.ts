@@ -1942,7 +1942,9 @@ describe('the consumer of the events Queue', () => {
         }
         return (id: DurableObjectId) => ({
           run: async (...args: Parameters<SiteStore['run']>) => {
-            if (id.equals(env.SITES.idFromName(site))) await before(args[1][0]?.query ?? '')
+            if (id.equals(env.SITES.idFromName(site))) {
+              for (const { query } of args[1]) await before(query)
+            }
             return target.get(id).run(...args)
           },
         })

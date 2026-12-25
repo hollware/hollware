@@ -1283,7 +1283,7 @@ describe("a person's sessions", () => {
     await drain()
   })
 
-  it('finds an unmarked grant of an older D1 registration even when KV lists no callbacks', async () => {
+  it('finds an unmarked grant of an older D1 registration even when KV lists no callbacks, and refuses to revoke it alone', async () => {
     await fresh()
     const worker = boot()
     const me = await person(worker)
@@ -1306,6 +1306,11 @@ describe("a person's sessions", () => {
       await call(worker, me.access, '/v1/admin/account')
     ).json<{ apps: { grantId: string; admin: boolean }[] }>()
     expect(apps.find(({ grantId }) => grantId === 'older')?.admin).toBe(true)
+    const revoked = await call(worker, me.access, '/v1/admin/account/apps/revoke', {
+      grantId: 'older',
+    })
+    expect(revoked.status).toBe(409)
+    expect(await env.OAUTH_KV.get(name)).not.toBeNull()
     await call(worker, me.access, '/v1/admin/account/sessions/end', {})
     await drain()
     expect(await env.OAUTH_KV.get(name)).toBeNull()
