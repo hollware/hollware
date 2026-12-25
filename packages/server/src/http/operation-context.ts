@@ -6,6 +6,7 @@ import { backupsOf } from '../backup/run.ts'
 import { connect } from '../db/d1.ts'
 import { unsealable } from '../bounded.ts'
 import { contentStore, siteDb } from '../site/content.ts'
+import { atSite } from '../site/near.ts'
 import { enqueue } from '../events/run.ts'
 import type { HollwareEnv, RateLimiter } from '../index.ts'
 import type { McpCall } from '../mcp/types.ts'
@@ -37,7 +38,7 @@ export function structureOf(deps: OperationContextDeps, env: HollwareEnv): Struc
       await deps.refresh?.(db, { force: true })
     },
     wake: (site) => {
-      const wake = () => env.SITES.get(env.SITES.idFromName(site)).wake(site)
+      const wake = () => atSite(env, site, (store) => store.wake(site))
       return wake().catch(wake)
     },
     secrets: {

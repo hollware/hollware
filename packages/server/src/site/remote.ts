@@ -3,7 +3,8 @@ import { HollwareError } from '@hollware/core'
 import { createSiteStore, type SiteContent } from '../db/store.ts'
 import type { Clock, OperationStamp } from '../ports.ts'
 import { Transient } from '../ports.ts'
-import type { Answer, SiteStore } from './object.ts'
+import { atSite, type SiteBindings } from './near.ts'
+import type { Answer } from './object.ts'
 
 const METHODS = Object.keys(
   createSiteStore({
@@ -25,7 +26,7 @@ function valueOf(answer: Answer): unknown {
 }
 
 export function remoteSiteStore(
-  namespace: DurableObjectNamespace<SiteStore>,
+  bindings: SiteBindings,
   clock: Clock = { now: () => new Date() },
   operation?: OperationStamp,
 ): SiteContent {
@@ -33,9 +34,9 @@ export function remoteSiteStore(
     (method: string) =>
     async (site: string, ...rest: unknown[]) =>
       valueOf(
-        await namespace
-          .get(namespace.idFromName(site))
-          .call(method, [site, ...rest], clock.now().toISOString(), operation),
+        await atSite(bindings, site, (store) =>
+          store.call(method, [site, ...rest], clock.now().toISOString(), operation),
+        ),
       )
   const lookup = (site: string, changeset?: string | null) => ({
     lookupMany: (...rest: unknown[]) => call('lookup.lookupMany')(site, changeset ?? null, ...rest),

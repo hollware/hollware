@@ -6,6 +6,7 @@ import type { Handlers } from './ops/types.ts'
 import type { Actor, Clock } from './ports.ts'
 import { connect, type D1Like } from './db/d1.ts'
 import { contentStore, siteDb } from './site/content.ts'
+import { atSite } from './site/near.ts'
 import { dueWork, type DueWork } from './site/tick.ts'
 import { dropOperations } from './db/operations.ts'
 import { unsentEvents } from './db/events.ts'
@@ -254,7 +255,7 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
           {
             step: 'copies',
             due: work.copies,
-            run: async () => env.SITES.get(env.SITES.idFromName(site.key)).wake(site.key),
+            run: async () => atSite(env, site.key, (store) => store.wake(site.key)),
           },
           {
             step: 'uploads',
@@ -435,11 +436,8 @@ export function createCron({ registry, clock, handlers, log: writeLog }: CronDep
         dead,
         async ({ site, id, generation = 0, abandon, deferredAt }) => {
           const now = clock.now()
-          const held = await env.SITES.get(env.SITES.idFromName(site)).deferEvent(
-            site,
-            { id, generation },
-            now.toISOString(),
-            dead || abandon === true,
+          const held = await atSite(env, site, (store) =>
+            store.deferEvent(site, { id, generation }, now.toISOString(), dead || abandon === true),
           )
           if (!held) return null
           if (deferredAt === undefined || Date.parse(deferredAt) > now.getTime())

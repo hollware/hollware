@@ -108,10 +108,10 @@ Run `*.workerd.test.ts` in `server:workerd` with local D1 and SiteStores.
 - An IP address is kept only as an HMAC under the site's key: a plain hash of one is reversible.
 - An SVG is refused, never rewritten. Hollware never instruments a site's frontend: it reads the
   site's own analytics. Semantic search is optional: without its bindings, full text.
-- `HOLLWARE_EMBEDDING_MODEL` can change: the cron re-embeds what another model embedded. A model
+- `HOLLWARE_EMBEDDING_MODEL` can change: the cron re-embeds what another model embedded. One
   of other dimensions needs its own Vectorize index.
-- A site's content lives in its SiteStore, a SQLite Durable Object; D1 keeps what spans sites.
-- A deployment upgrades past 1.15.x only after every site moved to its SiteStore under 1.15.x.
+- A site's content lives in its SiteStore, a SQLite Durable Object near D1 (`atSite`); D1 keeps the rest.
+- A deployment upgrades past 1.15.x only after every site moved to its SiteStore there.
 
 ## Accepted on purpose
 

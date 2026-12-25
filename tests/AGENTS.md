@@ -3,7 +3,7 @@
 Repository guards, CI tests and fixtures. Package tests sit by their code.
 
 - `tests/guards/` exports pure `check...(input): Violation[]` functions that never throw.
-- `tests/conventions/` checks repository facts. `tests/meta/` checks docs, tests and guards. One guard per file. Test the repository and assert exact violations on bad fixtures in `describe('self-test: ...')`.
+- `tests/conventions/` checks repository facts. `tests/meta/` checks docs, tests and guards. One guard per file. Test the repository, and exact violations on bad fixtures in `describe('self-test: ...')`.
 - `tests/support/`: fixtures, file lists, readers of JSONC, Markdown, YAML, syntax trees, Vite+ tasks.
 - `tests/ci/` runs the workflows' shell scripts (`tests/ci/AGENTS.md`).
 - `tests/acceptance/`: acceptance by stage (`tests/acceptance/AGENTS.md`).
@@ -22,10 +22,10 @@ Run `pnpm exec vp test --project repo`. After a build, `node scripts/check-bins.
 - `tests/conventions/core-purity.test.ts`: `packages/core` has no Cloudflare or Node import, global or dependency; `src` type-checks against the web platform only; each test runs in Node and workerd.
 - `tests/conventions/server-types.test.ts`: `packages/server/src` type-checks with the generated Workers runtime types only: no Node global.
 - `tests/conventions/schema.test.ts`: each table has an `id` primary key and timestamps; one outside `TABLES_WITHOUT_SITE` has `site_id`, its foreign key to `sites` and `UNIQUE(id, site_id)`, and its foreign keys to site tables carry `site_id`.
-- `tests/conventions/shipped-migrations.test.ts`: tags' migrations unchanged; `tests/conventions/pinned-release.test.ts`: CLI's 2.4.1 copy = tags. Both need tags (`git fetch origin --tags`); CI runs no test.
+- `tests/conventions/shipped-migrations.test.ts`: tags' migrations unchanged; `tests/conventions/pinned-release.test.ts`: CLI's 2.4.1 copy = tags. Both need `git fetch origin --tags`; CI runs no test.
 - `tests/conventions/declared-imports.test.ts`: every bare import is declared by its package; `virtual:` only per `VIRTUAL_IMPORTS`.
 - `tests/conventions/brand.test.ts`: site and admin share one dark look (one theme block; same Nuxt UI colors, radius, width; no slot changed), text at 4.5:1; the sign-in pages its ground and accent; every logo and icon one mark; no `rounded-full`; the media kit in theme colors.
-- `tests/conventions/starter-template.test.ts`: create-hollware's template is `templates/starter`, synced on build or pack, not committed: its files, the catalog's versions, `HOLLWARE_VERSION`, a standalone tsconfig; `TOOLS` of convert-config.
+- `tests/conventions/starter-template.test.ts`: create-hollware's template is `templates/starter`, synced on build or pack, not committed: its files, catalog versions, `HOLLWARE_VERSION`, a standalone tsconfig; `TOOLS` of convert-config.
 - `tests/conventions/install-tag.test.ts`: READMEs, hollware.com and the starter install with the tag of changesets' pre mode, none after.
 - `tests/conventions/catalog-deps.test.ts`: every dependency is `catalog:` or `workspace:*`, but a caret-range peer also a catalog dev dependency.
 - `tests/conventions/single-copies.test.ts`: each of `SINGLE_COPY_PACKAGES` has one version; @nuxt/ui apps turn fonts devtools off.
@@ -33,8 +33,8 @@ Run `pnpm exec vp test --project repo`. After a build, `node scripts/check-bins.
 - `tests/conventions/pnpm-policy.test.ts`: release age, trust policy, reasoned builds, excludes, ignored advisories, exact catalog.
 - `tests/conventions/wrangler-dates.test.ts`: no `compatibility_date` newer than the bundled workerd.
 - `tests/conventions/wrangler-flags.test.ts`: each Worker config and mode: both `no_nodejs_compat` flags, no Node.js opt-in, no metrics outside `templates/`; a Hollware Worker (D1 `DB`): `global_fetch_strictly_public`, SQLite `SiteStore`; per mode `OAUTH_KV`, own `SITES`, deployed `HOLLWARE_SECRET`, cron, consumed `<queue>-dlq`, but `WORKERS_WITHOUT_EVENTS`; a site's `placement.region`.
-- `tests/conventions/worker-projects.test.ts`: a Worker config's package has `build` and `types` (`cf workers types`) or Wrangler's `types:check`; Vite Workers lack Wrangler's.
-- `tests/conventions/dev-port.test.ts`: the playground and the starter serve `vp dev` on a fixed port with `strictPort`, which their `HOLLWARE_PUBLIC_URL` names.
+- `tests/conventions/worker-projects.test.ts`: a Worker's package has `build` and `types` (`cf workers types`) or, without Vite, Wrangler's `types:check`.
+- `tests/conventions/dev-port.test.ts`: playground and starter serve `vp dev` on the port of `HOLLWARE_PUBLIC_URL`, `strictPort`.
 - `tests/conventions/worker-build.test.ts`: playground and starter build with `hollware()` alone, each its own Vite root.
 - `tests/conventions/import-cycles.test.ts`: no static import cycle in core, server, client `src`.
 - `tests/conventions/lazy-imports.test.ts`: lazy package imports destructured.
@@ -62,6 +62,7 @@ Run `pnpm exec vp test --project repo`. After a build, `node scripts/check-bins.
 - `tests/conventions/drizzle-api.test.ts`: `packages/server/src` uses no `db.query` or drizzle `relations`.
 - `tests/conventions/comark-yaml.test.ts`: comark writes no YAML.
 - `tests/conventions/moved-first.test.ts`: D1 drops `entries` after a trigger refuses unmoved sites.
+- `tests/conventions/placed-stores.test.ts`: stores open only in `atSite()`.
 - `tests/conventions/legacy-role.test.ts`: no package source reads `users.role`; a site's roles are in `members`.
 - `tests/conventions/admin-isolation.test.ts`: only `packages/admin` imports `@hollware/admin`, but a project's `vite.config.ts` may import its root (`adminAssets()`).
 - `tests/conventions/admin-messages.test.ts`: admin and site templates read every text from messages.
