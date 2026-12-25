@@ -3,7 +3,7 @@
 Repository guards, CI tests and fixtures. Package tests sit by their code.
 
 - `tests/guards/` exports pure `check...(input): Violation[]` functions that never throw.
-- `tests/conventions/` checks repository facts. `tests/meta/` checks docs, tests and guards. One guard per file. Test the repository, and exact violations on bad fixtures in `describe('self-test: ...')`.
+- `tests/conventions/` checks repository facts. `tests/meta/` checks docs, tests and guards. One guard per file. Test the repository and assert exact violations on bad fixtures in `describe('self-test: ...')`.
 - `tests/support/`: fixtures, file lists, readers of JSONC, Markdown, YAML, syntax trees, Vite+ tasks.
 - `tests/ci/` runs the workflows' shell scripts (`tests/ci/AGENTS.md`).
 - `tests/acceptance/`: acceptance by stage (`tests/acceptance/AGENTS.md`).
@@ -14,7 +14,7 @@ Run `pnpm exec vp test --project repo`. After a build, `node scripts/check-bins.
 
 ## Guards
 
-- `tests/conventions/manifests.test.ts`: packages share one manifest shape and version; `exports`/`bin` point at the source, `publishConfig` at `dist`; apps and templates are private; `tsconfig.base.json` sets `erasableSyntaxOnly`.
+- `tests/conventions/manifests.test.ts`: packages share a manifest shape and version; `exports`/`bin` point at the source, `publishConfig` at `dist`; apps and templates are private; `tsconfig.base.json` sets `erasableSyntaxOnly`.
 - `tests/conventions/pre-push.test.ts`: pre-push runs `check:local` (changesets, `pnpm audit`), whose commands `ci.yml` (PRs, `main`), `release.yml`, `deploy.yml` verify, reviewed before signing. `scripts/review.test.ts`, `scripts/review/codex.test.ts`: model-scoped verdicts, read-only review tools. `scripts/commit-subjects.test.ts`: Conventional Commits.
 - `tests/conventions/build-order.test.ts`: `check:push` writes types, runs `vp check`, `vp test`, then builds.
 - `tests/conventions/licenses.test.ts`: every package `LICENSE` is a byte copy of the root MIT one and its copyright line.
@@ -24,8 +24,8 @@ Run `pnpm exec vp test --project repo`. After a build, `node scripts/check-bins.
 - `tests/conventions/schema.test.ts`: each table has an `id` primary key and timestamps; one outside `TABLES_WITHOUT_SITE` has `site_id`, its foreign key to `sites` and `UNIQUE(id, site_id)`, and its foreign keys to site tables carry `site_id`.
 - `tests/conventions/shipped-migrations.test.ts`: tags' migrations unchanged; `tests/conventions/pinned-release.test.ts`: CLI's 2.4.1 copy = tags. Both need `git fetch origin --tags`; CI runs no test.
 - `tests/conventions/declared-imports.test.ts`: every bare import is declared by its package; `virtual:` only per `VIRTUAL_IMPORTS`.
-- `tests/conventions/brand.test.ts`: site and admin share one dark look (one theme block; same Nuxt UI colors, radius, width; no slot changed), text at 4.5:1; the sign-in pages its ground and accent; every logo and icon one mark; no `rounded-full`; the media kit in theme colors.
-- `tests/conventions/starter-template.test.ts`: create-hollware's template is `templates/starter`, synced on build or pack, not committed: its files, catalog versions, `HOLLWARE_VERSION`, a standalone tsconfig; `TOOLS` of convert-config.
+- `tests/conventions/brand.test.ts`: site and admin share one dark look (one theme block; same Nuxt UI colors, radius, width; no slot changed), text at 4.5:1; the sign-in pages its ground and accent; each logo and icon one mark; no `rounded-full`; the media kit in theme colors.
+- `tests/conventions/starter-template.test.ts`: create-hollware's template is `templates/starter`, synced on build/pack, not committed: its files, catalog versions, `HOLLWARE_VERSION`, a standalone tsconfig; `TOOLS` of convert-config.
 - `tests/conventions/install-tag.test.ts`: READMEs, hollware.com and the starter install with the tag of changesets' pre mode, none after.
 - `tests/conventions/catalog-deps.test.ts`: every dependency is `catalog:` or `workspace:*`, but a caret-range peer also a catalog dev dependency.
 - `tests/conventions/single-copies.test.ts`: each of `SINGLE_COPY_PACKAGES` has one version; @nuxt/ui apps turn fonts devtools off.

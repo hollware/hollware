@@ -56,21 +56,19 @@ it('opens the store of a site next to the primary of the database, on every way 
   expect(asked).toEqual(['SELECT 1'])
 })
 
-it('opens no store while the database does not say where it is, and asks again at the next call', async () => {
+it('opens the store with no hint while the database does not answer, and asks again at the next call', async () => {
   let down = true
   const { opened, bindings } = served(() => {
     if (down) throw new Error('D1 is unavailable')
     return 'WEUR'
   })
 
-  await expect(atSite(bindings, 'near-down', async () => 'opened')).rejects.toThrow(
-    'D1 is unavailable',
-  )
-  const before = [...opened]
+  const during = await atSite(bindings, 'near-down', async () => 'opened')
   down = false
-  const answer = await atSite(bindings, 'near-down', async () => 'opened')
+  const after = await atSite(bindings, 'near-down', async () => 'opened')
 
-  expect([before, answer, opened]).toEqual([[], 'opened', [{ locationHint: 'weur' }]])
+  expect([during, after]).toEqual(['opened', 'opened'])
+  expect(opened).toEqual([{}, { locationHint: 'weur' }])
 })
 
 it('hints each region of a database, and none it does not know', () => {

@@ -32,6 +32,6 @@ export async function atSite<T>(
   site: string,
   call: (store: DurableObjectStub<SiteStore>) => Promise<T>,
 ): Promise<T> {
-  const near = await nearDatabase(DB)
+  const near = await nearDatabase(DB).catch((): Near => ({}))
   return call(SITES.get(SITES.idFromName(site), near))
 }
