@@ -31,24 +31,20 @@ Run `*.workerd.test.ts` in `server:workerd` with local D1 and SiteStores.
 
 - D1 schema lives in `src/db/schema.ts`, SiteStore schema in `src/db/site-tables.ts`.
   Content SQL in `src/db/` runs in the site's SiteStore. The package ships `migrations/`
-  via files in package.json. Never edit or remove a shipped migration. From this package run
+  via files in package.json. Never edit or remove a shipped migration,
+  not even its spaces, nor a shipped statement of `src/site/migrations.ts`: only a higher SITE_BASELINE_VERSION
+  replaces SITE_BASELINE. From this package run
   `pnpm exec drizzle-kit generate --name <what>` and commit SQL and snapshot.
   Use `--custom` for triggers and rebuilds. Remove generated comments.
-- `tests/migrations.test.ts` detects missing migrations. D1 enforces foreign keys
-  and reports “internal error” on rebuilding a referenced table. Add columns to referenced tables without CHECK instead of
-  rebuilding. Entries and revisions refer to each other without a foreign key.
 - Recreate SITE_BASELINE triggers on rebuild. Revisions, tags and publications are append-only.
   Include new columns in _immutable or list derived ones in `tests/append-only.workerd.test.ts`.
   Extend _no_replace for new unique keys.
+- Read `src/db/AGENTS.md` before you change `src/db/`, `src/site/` or `migrations/`: rebuilds, D1's
+  limits and query plans.
 - Site is the first store argument. Include site_id on every statement, including follow-ups.
   In one batch gate inserts and update on expectedVersion and tags on revision existence.
   If RETURNING is empty, read once to tell conflict from absence.
   See `tests/db/append-revision.workerd.test.ts` and `tests/db/isolation.workerd.test.ts`.
-- Use `src/db/lists.ts` for JSON lists, `src/db/chunks.ts` for the 90-binding limit and at
-  most five terms per compound SELECT. Reject rows above MAX_ROW_BYTES before writing.
-  Miniflare misses D1's 2 MB limit.
-- Avoid sort steps. Read indexed summaries with literal 'published' and keyset cursors (sort key, id).
-  Check query plans in `tests/db/list-plans.workerd.test.ts`.
 
 ## Adapters and identity
 
@@ -64,10 +60,8 @@ Run `*.workerd.test.ts` in `server:workerd` with local D1 and SiteStores.
   Log refusals privately and answer all invalid tokens alike; a bounded token its role grants
   nothing gets 403 `insufficient_role` by design, ops() too: api/ has no codes.
   Intersect scopes with the member's ROLE_SCOPES. Only site:owner separates owners from admins.
-- `src/oauth` builds one authorization server per public URL with separate resource servers
-  for MCP and v1. Send validation failures through the gateway to avoid a generic 503.
-  Authorize by session cookie and role-limited consent. The admin is a registered public
-  client to avoid fetching its own HTTPS metadata.
+- `src/oauth` is the authorization server, one per public URL. Read `src/oauth/AGENTS.md` before you
+  change it, sign-out everywhere or the grants of the account page.
 - `src/identity` owns passkeys, sign-in, setup, invitations, federation and sessions.
   Keep sign-out under the cookie path. Only verified email links, invites or provisions.
   People manage passkeys, grants and sessions at /v1/admin/account.
@@ -89,12 +83,6 @@ Run `*.workerd.test.ts` in `server:workerd` with local D1 and SiteStores.
   See `tests/bounded.test.ts` and `tests/http/bounded-tokens.workerd.test.ts`.
 - `src/events/agents.ts` issues an hw_agt_ grant for an hour per delivery. Owners can issue lasting agent tokens
   with at most author scopes.
-- Admin callbacks use D1 registrations. On upgrade, adopt the issuer's two legacy callback
-  keys directly. For previous hosts set `HOLLWARE_PREVIOUS_ADMIN_ORIGINS` to their
-  space-separated origins. Import once per configured list on config reads once each former origin has a registration in D1 or KV, retry failures and recheck on global sign-out for late registrations. Sign-out everywhere records `origins` as HOLLWARE_PUBLIC_URL plus the former origins even with HOLLWARE_PREVIOUS_ADMIN_ORIGINS unset, on purpose: in a gradual rollout an older Worker may write a registration to KV after adminClient holds the D1 key, and only that recheck picks it up. Never infer a complete registration set from KV listings. Sign-out everywhere cuts
-  off older admin sessions immediately. Retain unresolved origins in D1 until grant checks or cleanup retry them. Cleanup adopts one pending origin per turn before scanning grants.
-  Access and refresh after the cutoff need no legacy lookup for new grants. If KV cannot classify an older grant, return 503 with Retry-After without revoking it; /oauth/token answers it as OAuth `temporarily_unavailable`. Never assume an unknown client is a third-party app: the account page lists such a grant with `admin: null` and refuses its revoke with 503, and decides a grant newer than the cutoff from D1 alone.
-  See `tests/http/account.workerd.test.ts`.
 - Only an admin session queues a ChangeSet activation, no token or other app: sign-out everywhere cancels earlier ones (`tests/ops/changeset-activate.workerd.test.ts`).
 
 ## Decisions
