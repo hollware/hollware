@@ -1,5 +1,12 @@
 # hollware
 
+## 3.0.4
+
+### Patch Changes
+
+- Updated dependencies [[`5d16066`](https://github.com/hollware/hollware/commit/5d160667cc761d2311cc68279ce5ddc7f2a9a654)]:
+  - @hollware/core@3.0.4
+
 ## 3.0.3
 
 ### Patch Changes

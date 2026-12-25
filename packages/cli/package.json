@@ -1,6 +1,6 @@
 {
   "name": "hollware",
-  "version": "3.0.3",
+  "version": "3.0.4",
   "description": "The Hollware CLI: init, dev, deploy, doctor, migrate, tokens, import and export.",
   "homepage": "https://hollware.com",
   "bugs": {

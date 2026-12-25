@@ -1,5 +1,9 @@
 # create-hollware
 
+## 3.0.4
+
+No changes in this release.
+
 ## 3.0.3
 
 No changes in this release.
