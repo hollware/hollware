@@ -1,5 +1,11 @@
 # @hollware/admin
 
+## 3.0.4
+
+### Patch Changes
+
+- [#320](https://github.com/hollware/hollware/pull/320) [`5d16066`](https://github.com/hollware/hollware/commit/5d160667cc761d2311cc68279ce5ddc7f2a9a654) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The Worker logs `store_unplaced` also when the database is in a region Hollware does not know, and `create_site` then leaves the store of the new site to the first request. Before, that site was made without a region and nothing said so. The log line comes once for each site in each isolate of the Worker. The explanation of an invalid field again reads only the numbered items of an array. The mark of the admin and of the sign-in pages is drawn with the same points in a shorter path.
+
 ## 3.0.3
 
 No changes in this release.
