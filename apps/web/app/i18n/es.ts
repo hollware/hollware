@@ -73,6 +73,7 @@ export const es: Messages = {
     empty: 'Todavía no hay documentación',
     untranslated: 'Esta página todavía no está traducida al español: la ves en inglés.',
     callout: { note: 'Nota', tip: 'Consejo', warning: 'Atención' },
+    release: (version: string) => `Esta documentación describe Hollware ${version}: qué cambió`,
     versions: {
       label: 'Versión de la documentación',
       reading: (key: string) => `Estás leyendo la documentación de ${key}.`,

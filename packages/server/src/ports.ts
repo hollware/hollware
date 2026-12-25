@@ -2580,6 +2580,7 @@ export interface Structure {
   readonly changed: () => Promise<void>
   /** Arms the alarm of a site's store, which runs its copies a step at a time. */
   readonly wake?: (site: string) => Promise<void>
+  readonly place?: (site: string) => void
   /**
    * The secrets Hollware makes and keeps sealed: a new one for `name`, which replaces
    * the one before and is answered in clear this once; `null` where the deployment has no

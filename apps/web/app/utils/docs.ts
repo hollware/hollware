@@ -171,6 +171,26 @@ export function versionChoices(
   }))
 }
 
+export interface DocsRelease {
+  readonly label: string
+  readonly to: string
+}
+
+export function docsRelease(
+  versions: DocsVersions | null,
+  served: string | undefined,
+  release: string,
+): DocsRelease | null {
+  if (release.includes('-')) return null
+  const stable = versions?.aliases['stable']
+  const major = `${release.split('.', 1)[0]}.x`
+  if ((served ?? stable) !== stable || (versions !== null && stable !== major)) return null
+  return {
+    label: `v${release}`,
+    to: `https://github.com/hollware/hollware/blob/main/packages/server/CHANGELOG.md#${release.replaceAll('.', '')}`,
+  }
+}
+
 export interface VersionWords {
   readonly reading: (key: string) => string
   readonly prerelease: (key: string) => string

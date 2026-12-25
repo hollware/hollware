@@ -129,6 +129,7 @@ const components = { callout: resolveComponent('DocsCallout') }
             color="neutral"
             variant="outline"
           />
+          <DocsRelease :versions="versions" :served="served" />
           <DocsVersionSelect :choices="choices" />
         </div>
         <UAlert

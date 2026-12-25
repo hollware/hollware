@@ -510,6 +510,7 @@ export const createSite: OperationHandler<'create_site'> = async (input, context
   })
   if (made === 'taken') return { outcome: 'taken' }
   await structure.changed()
+  structure.place?.(input.key)
   return { outcome: 'created', version: 1 }
 }
 
