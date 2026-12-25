@@ -109,9 +109,11 @@ The hook runs `vp run check:commit` before each commit. Install Chromium once wi
 - Semver covers `api/` and only it: `/v1/admin`, the text of messages and descriptions, logs,
   the playground, the examples and hollware.com are outside it.
 - `create_site` answers, then makes the store of the site in the background, near D1, or leaves it to
-  the first open if D1 fails to name its region. Any later open puts the answer first: once D1 fails to name its region in 2 s, `atSite()` opens every store
-  without it for 30 s and logs `store_unplaced` once for each site. Of those, only a site no
-  request had reached may need a person to move it.
+  the first open if D1 fails to name its region. Any later open puts the answer first: once D1 fails
+  to name its region in 2 s, `atSite()` opens every store without it for 30 s, a new site written to
+  in that time included, and logs `store_unplaced` once for each site. Nobody has to watch for it: it
+  explains a slow site. A store that exists never moves, so only a site no request had reached can be
+  far from D1, and it works there; while it is empty, the remedy is a new site under another key.
 - A token whose user left the site or whose member holds no known role does not authenticate:
   401, or 403 `insufficient_role`; the admin and `token list` show it refused.
 
