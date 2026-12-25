@@ -44,7 +44,8 @@ export function fragmentAt(
 function valueAt(input: unknown, segments: readonly string[]): unknown {
   return segments.reduce(
     (node, segment) =>
-      typeof node === 'object' && node !== null && Object.hasOwn(node, segment)
+      (isRecord(node) || (Array.isArray(node) && /^\d+$/.test(segment))) &&
+      Object.hasOwn(node, segment)
         ? Reflect.get(node, segment)
         : undefined,
     input,
@@ -101,15 +102,17 @@ function objectExpectation(schema: JsonObject): string {
   return keys.length === 0 ? 'an object' : `an object with the keys ${keys.join(', ')}`
 }
 
-const EXPECTATIONS: Readonly<Record<string, (schema: JsonObject) => string>> = {
-  string: stringExpectation,
-  integer: (schema) => numberExpectation('an integer', schema),
-  number: (schema) => numberExpectation('a number', schema),
-  boolean: () => 'true or false',
-  null: () => 'null',
-  array: arrayExpectation,
-  object: objectExpectation,
-}
+const EXPECTATIONS = new Map<unknown, (schema: JsonObject) => string>(
+  Object.entries({
+    string: stringExpectation,
+    integer: (schema: JsonObject) => numberExpectation('an integer', schema),
+    number: (schema: JsonObject) => numberExpectation('a number', schema),
+    boolean: () => 'true or false',
+    null: () => 'null',
+    array: arrayExpectation,
+    object: objectExpectation,
+  }),
+)
 
 export function expectation(schema: JsonObject): string | undefined {
   if ('const' in schema) return `exactly ${JSON.stringify(schema.const)}`
@@ -118,7 +121,7 @@ export function expectation(schema: JsonObject): string | undefined {
   const parts = Array.isArray(alternatives)
     ? alternatives.map((option) => (isRecord(option) ? expectation(option) : undefined))
     : (Array.isArray(schema.type) ? schema.type : [schema.type]).map((type) =>
-        EXPECTATIONS[String(type)]?.(schema),
+        EXPECTATIONS.get(type)?.(schema),
       )
   return parts.every((part) => part !== undefined) ? parts.join(' or ') : undefined
 }

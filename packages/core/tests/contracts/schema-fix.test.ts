@@ -5,6 +5,7 @@ import {
   type FixSubject,
   fixForIssue,
   fragmentAt,
+  issueParams,
   issueSegments,
   label,
 } from '../../src/contracts/schema-fix.ts'
@@ -46,6 +47,7 @@ describe('expectation: what a schema accepts, in words', () => {
     ['an enum of strings', { type: 'string', enum: ['a', 'b'] }, 'one of "a", "b"'],
     ['an enum of numbers', { enum: [1, 2] }, 'one of 1, 2'],
     ['a constant', { const: 'x' }, 'exactly "x"'],
+    ['a type no schema has', { type: 'toString' }, undefined],
     [
       'an integer with both bounds',
       { type: 'integer', minimum: 1, maximum: 10 },
@@ -163,6 +165,21 @@ describe('issueSegments and label', () => {
     expect(label(['title'])).toBe('title')
     expect(label(['tags', '1'])).toBe('tags[1]')
     expect(label(['author', 'links', '2', 'url'])).toBe('author.links[2].url')
+  })
+})
+
+describe('issueParams', () => {
+  it('reads an item of an array by its number, and nothing else an array holds', () => {
+    const issue = { message: 'Wrong', code: 'too_small' }
+
+    expect(issueParams(issue, ['tags', '1'], { tags: ['a', 'bcd'] })).toEqual({
+      kind: 'too_small',
+      params: { field: 'tags[1]', length: 3 },
+    })
+    expect(issueParams(issue, ['tags', 'length'], { tags: ['a', 'bcd'] })).toEqual({
+      kind: 'missing',
+      params: { field: 'tags.length' },
+    })
   })
 })
 

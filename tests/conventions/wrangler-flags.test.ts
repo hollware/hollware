@@ -105,7 +105,33 @@ describe('wrangler flags', () => {
       ).toEqual(near)
       expect(rules(`${routes}, ${reads('cms')}, ${region('aws:us-west-2')}`)).toEqual(near)
       expect(rules(reads('cms'))).toEqual(near)
+      expect(rules(`"routes": [], ${reads('cms')}`)).toEqual(near)
+      expect(rules(`"workers_dev": false, ${reads('cms')}`)).toEqual(near)
+      expect(rules(`"workers_dev": true, ${reads('cms')}`)).toEqual(far)
       expect(rules(routes)).toEqual(near)
+
+      const other = '{ "binding": "CMS", "service": "cms", "entrypoint": "Hollware" }'
+      const demo = '{ "binding": "HOLLWARE", "service": "hollware-demo" }'
+      expect(rules(`${routes}, "services": [${other}]`)).toEqual(far)
+      expect(
+        rules(`${routes}, "services": [${other}, ${demo}], ${region('aws:us-west-2')}`),
+      ).toEqual(far)
+
+      const inherits = (top: string, env: string) =>
+        check(
+          'apps/x/wrangler.jsonc',
+          `{ ${head}, ${top}, "env": { "demo": { ${routes}, ${reads('cms')}${env} } } }`,
+        ).map((violation) => violation.rule)
+      expect(inherits(region('aws:us-west-2'), '')).toEqual([])
+      expect(inherits(region('aws:us-west-2'), ', "placement": { "mode": "smart" }')).toEqual([
+        'wrangler-flags/placement',
+      ])
+      expect(
+        check(
+          'apps/x/wrangler.jsonc',
+          `{ ${head}, ${routes}, "env": { "demo": { ${reads('cms')} } } }`,
+        ).map((violation) => violation.rule),
+      ).toEqual(['wrangler-flags/placement'])
     })
 
     it('reports telemetry left on in a config of Hollware, but not in a template', () => {

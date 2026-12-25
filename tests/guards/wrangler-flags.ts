@@ -46,17 +46,18 @@ const DEMO = 'hollware-demo'
 
 const DEMO_REGION = 'azure:northcentralus'
 
-function hollwareRead(bindings: Record<string, unknown>): Record<string, unknown> | undefined {
+function hollwareReads(bindings: Record<string, unknown>): Record<string, unknown>[] {
   const { services } = bindings
   return Array.isArray(services)
     ? services
         .filter(isRecord)
-        .find(({ binding, entrypoint }) => binding === 'HOLLWARE' || entrypoint === 'Hollware')
-    : undefined
+        .filter(({ binding, entrypoint }) => binding === 'HOLLWARE' || entrypoint === 'Hollware')
+    : []
 }
 
-function servesDomain({ route, routes }: Record<string, unknown>): boolean {
-  return route !== undefined || (Array.isArray(routes) && routes.length > 0)
+function servesDomain(bindings: Record<string, unknown>): boolean {
+  const { route, routes, workers_dev } = bindings
+  return route !== undefined || workers_dev === true || (Array.isArray(routes) && routes.length > 0)
 }
 
 function regionOf({ placement }: Record<string, unknown>): string | undefined {
@@ -141,11 +142,16 @@ export function checkWranglerFlags(input: WranglerFlagsInput): Violation[] {
       ),
     ]
     for (const [place, bindings] of sites) {
-      if (!isRecord(bindings) || !servesDomain(bindings)) continue
-      const read = hollwareRead(bindings)
-      if (read === undefined) continue
-      const region = regionOf(bindings)
-      if (region === undefined || (read.service === DEMO && region !== DEMO_REGION)) {
+      if (!isRecord(bindings)) continue
+      const deployed = { ...parsed.value, ...bindings }
+      if (!servesDomain(deployed)) continue
+      const reads = hollwareReads(bindings)
+      if (reads.length === 0) continue
+      const region = regionOf(deployed)
+      if (
+        region === undefined ||
+        (region !== DEMO_REGION && reads.some(({ service }) => service === DEMO))
+      ) {
         report(
           'placement',
           `${place} must name the region of the store it reads ("placement": { "region": … }, ${DEMO_REGION} for ${DEMO}), found ${JSON.stringify(region ?? null)}: Cloudflare runs the RPC of a service binding where its caller runs, never where the bound Worker is placed, so each read crosses the distance from the visitor to the store several times`,

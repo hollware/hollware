@@ -164,7 +164,7 @@ describe('the look of Hollware', () => {
   it('draws one mark: the path of the favicon, in both logos and on the sign-in pages', () => {
     const mark = markOf(readText(FAVICON))
 
-    expect(mark).toMatch(/^M109\.3 17\.8 C/)
+    expect(mark).toMatch(/^M109\.3 17\.8c/)
     for (const file of [
       'apps/web/app/components/AppLogo.vue',
       'packages/admin/app/App.vue',
