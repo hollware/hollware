@@ -11,8 +11,8 @@ import { d1Over, executeIn } from '../../src/site/sql.ts'
 import { outsideTheSite, tablesNamedIn } from './site-only.ts'
 
 export function storeOf(db: D1Database, clock: Clock): ContentStore {
-  return withPeople(remoteSiteStore(env.SITES, clock), db, (operation) =>
-    remoteSiteStore(env.SITES, clock, operation),
+  return withPeople(remoteSiteStore(env, clock), db, (operation) =>
+    remoteSiteStore(env, clock, operation),
   )
 }
 

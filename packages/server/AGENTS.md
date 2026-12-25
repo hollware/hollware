@@ -105,12 +105,12 @@ Run `*.workerd.test.ts` in `server:workerd` with local D1 and SiteStores.
 - An abandoned event of a site gone from D1 but held by its store waits 30 days for a restore, then is dropped and logged: D1 Time Travel and Durable Object point-in-time recovery reach back 30 days.
 - The operation registry is the only schema: no `@hono/zod-openapi`. No Better Auth (4× the
   bundle, `nodejs_compat`), no Agents SDK (its own MCP SDK).
-- An IP address is kept only as an HMAC under the site's key: a plain hash of one is reversible.
+- An IP address is kept only as an HMAC under the site's key: a plain hash is reversible.
 - An SVG is refused, never rewritten. Hollware never instruments a site's frontend: it reads the
   site's own analytics. Semantic search is optional: without its bindings, full text.
-- `HOLLWARE_EMBEDDING_MODEL` can change: the cron re-embeds what another model embedded. A model
+- `HOLLWARE_EMBEDDING_MODEL` can change: the cron re-embeds what another model embedded. One
   of other dimensions needs its own Vectorize index.
-- A site's content lives in its SiteStore, a SQLite Durable Object; D1 keeps what spans sites.
+- A site's content lives in its SiteStore, a SQLite Durable Object near D1; D1 keeps what spans sites.
 - A deployment upgrades past 1.15.x only after every site moved to its SiteStore under 1.15.x.
 
 ## Accepted on purpose

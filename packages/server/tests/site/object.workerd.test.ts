@@ -169,7 +169,7 @@ it('refuses to open a store that an older Hollware left before version 38 of its
 it('hands a refusal of its store to the caller as the HollwareError it was', async () => {
   await inD1('object-refused', '{"collections":{}}')
 
-  const refused = await remoteSiteStore(env.SITES)
+  const refused = await remoteSiteStore(env)
     .listEntries('object-refused', {
       collection: 'blog',
       view: 'published',
@@ -188,7 +188,7 @@ it('hands a refusal of its store to the caller as the HollwareError it was', asy
 
 it('hands a refusal that passes to the caller as one to retry, and any other as not', async () => {
   await inD1('object-filling', '{"collections":{}}')
-  const store = remoteSiteStore(env.SITES)
+  const store = remoteSiteStore(env)
 
   const asked = (query: Partial<ListQuery>) =>
     store
@@ -230,7 +230,7 @@ it('fences a grant at the time of its site store as the change commits, whatever
       return answer.ok ? 'ok' : answer.refused.code
     })
   const remote = (grant: string) =>
-    remoteSiteStore(env.SITES, { now: () => new Date(T) }, under(grant, EXPIRY))
+    remoteSiteStore(env, { now: () => new Date(T) }, under(grant, EXPIRY))
       .abandonChangeset('object-fence', 'chs_none')
       .then(
         () => 'ok',
