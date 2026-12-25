@@ -1,0 +1,24 @@
+hollware-local-checks v1
+commit 5b6e001d1d62ea59eb697092a4135b9aca5a044a
+tree 65a3f44b90434a6c6a597d234afe6c9e2e974047
+node v24.19.0
+pnpm 12.11.2
+date 2026-12-25T20:19:39.236Z
+check node scripts/commit-subjects.ts
+check EVENT_NAME=local bash .github/scripts/changeset-check.sh
+check pnpm audit --audit-level=moderate
+check node scripts/api-check.ts --against-promise
+check vp run check:push
+check vp run test:conformance
+check vp run test:acceptance
+check vp run e2e:admin
+check node scripts/e2e-install.ts --pm npm
+check node scripts/e2e-install.ts --pm pnpm
+check vp run e2e:upgrade -- --from 0.3.0
+check vp run e2e:upgrade -- --from 0.11.0
+-----BEGIN SSH SIGNATURE-----
+U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg1RFVLjXKKgFvl9AkEt6dz69Fb1
+a6OAoHFqsdlwGauv0AAAAVaG9sbHdhcmUtbG9jYWwtY2hlY2tzAAAAAAAAAAZzaGE1MTIA
+AABTAAAAC3NzaC1lZDI1NTE5AAAAQJVyQbymlJSk1XROUhxmx+ObYrTkI3bRjMQNkMyCwj
+0Zo/DYCZdo1af1gFcpkGPJVrTZ8ATS51+0ct59OIWkXQY=
+-----END SSH SIGNATURE-----
