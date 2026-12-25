@@ -35,29 +35,36 @@ export function hintOf(region: string | undefined): Near {
   return locationHint === undefined ? {} : { locationHint }
 }
 
-async function learn(db: D1Database): Promise<void> {
+function keep(db: D1Database, answer: Learned): Learned {
+  learned.set(db, answer)
+  return answer
+}
+
+async function learn(db: D1Database): Promise<Learned> {
   const { meta } = await db.prepare(WHERE).run()
-  learned.set(db, { near: hintOf(meta.served_by_region), until: Infinity })
+  const region = meta.served_by_region
+  const near = hintOf(region)
+  if (region && !near.locationHint) throw new Error(`D1 is in an unknown region, ${region}`)
+  return keep(db, { near, until: Infinity })
 }
 
 async function nearOf(db: D1Database, again: boolean): Promise<Learned> {
   const last = inForce(db)
-  if (last === undefined || (again && last.told !== undefined)) {
-    await within(
-      learn(db),
-      ASK_TIMEOUT_MS,
-      () => new Error(`D1 did not answer in ${ASK_TIMEOUT_MS} ms`),
-    ).catch((error: unknown) => {
-      if (inForce(db) === undefined)
-        learned.set(db, {
-          near: {},
-          until: Date.now() + REST_MS,
-          message: String(error),
-          told: learned.get(db)?.told ?? new Set(),
-        })
-    })
-  }
-  return learned.get(db) ?? { near: {}, until: 0 }
+  if (last !== undefined && !(again && last.told)) return last
+  return within(
+    learn(db),
+    ASK_TIMEOUT_MS,
+    () => new Error(`D1 did not answer in ${ASK_TIMEOUT_MS} ms`),
+  ).catch(
+    (error: unknown) =>
+      inForce(db) ??
+      keep(db, {
+        near: {},
+        until: Date.now() + REST_MS,
+        message: String(error),
+        told: learned.get(db)?.told ?? new Set(),
+      }),
+  )
 }
 
 export async function atSite<T>(

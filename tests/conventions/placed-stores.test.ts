@@ -20,6 +20,9 @@ describe('placed stores', () => {
         'SITES.getByName(site)',
         'SITES.get(SITES.idFromString(id))',
         'SITES.get(SITES.newUniqueId())',
+        'env.SITES.get(id).wake(site)',
+        'env.SITES?.get(id)',
+        "SITES.jurisdiction('eu')",
       ]) {
         expect(rules('packages/server/src/cron.ts', text)).toEqual(['placed-stores/unplaced'])
       }

@@ -149,6 +149,24 @@ it('waits two seconds for the database, then opens the store with no hint, and t
   expect(asked).toEqual(['SELECT 1'])
 })
 
+it('names a site it opens while the database is in a region it does not know, and leaves a new one unmade', async () => {
+  const logged = logs()
+  const { opened, bindings } = served(() => 'MOON')
+  const background: Promise<unknown>[] = []
+
+  structureOf(
+    { clock: { now: () => NOW }, log: () => undefined },
+    { ...bindings, HOLLWARE_PUBLIC_URL: 'https://hollware.test' },
+    { waitUntil: (work) => void background.push(work) },
+  ).place?.('near-moon')
+  await Promise.all(background)
+  expect(opened).toEqual([])
+  await atSite(bindings, 'near-moon', async () => 'opened')
+
+  expect(opened).toEqual([{}])
+  expect(logged()).toEqual([unplaced('near-moon', 'Error: D1 is in an unknown region, MOON')])
+})
+
 it('hints each region of a database, and none it does not know', () => {
   expect(['WNAM', 'ENAM', 'WEUR', 'EEUR', 'APAC', 'OC', 'MOON', '', undefined].map(hintOf)).toEqual(
     [
