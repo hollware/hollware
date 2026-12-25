@@ -1,5 +1,12 @@
 # @hollware/react
 
+## 3.0.3
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @hollware/client@3.0.3
+
 ## 3.0.2
 
 ### Patch Changes
