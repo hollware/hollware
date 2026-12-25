@@ -32,7 +32,7 @@ Run `pnpm exec vp test --project repo`. After a build, `node scripts/check-bins.
 - `tests/conventions/changesets.test.ts`: `fixed` is one group, the published packages; public access.
 - `tests/conventions/pnpm-policy.test.ts`: release age, trust policy, reasoned builds, excludes, ignored advisories, exact catalog.
 - `tests/conventions/wrangler-dates.test.ts`: no `compatibility_date` newer than the bundled workerd.
-- `tests/conventions/wrangler-flags.test.ts`: each Worker config and mode: both `no_nodejs_compat` flags, no Node.js opt-in, no metrics outside `templates/`; a Hollware Worker (D1 `DB`): `global_fetch_strictly_public`, SQLite `SiteStore`; per mode `OAUTH_KV`, own `SITES`, `HOLLWARE_SECRET` if deployed, a cron, a consumer whose `<queue>-dlq` is consumed, but `WORKERS_WITHOUT_EVENTS`.
+- `tests/conventions/wrangler-flags.test.ts`: each Worker config and mode: both `no_nodejs_compat` flags, no Node.js opt-in, no metrics outside `templates/`; a Hollware Worker (D1 `DB`): `global_fetch_strictly_public`, SQLite `SiteStore`; per mode `OAUTH_KV`, own `SITES`, deployed `HOLLWARE_SECRET`, cron, consumed `<queue>-dlq`, but `WORKERS_WITHOUT_EVENTS`; a site's `placement.region`.
 - `tests/conventions/worker-projects.test.ts`: a Worker config's package has `build` and `types` (`cf workers types`) or Wrangler's `types:check`; Vite Workers lack Wrangler's.
 - `tests/conventions/dev-port.test.ts`: the playground and the starter serve `vp dev` on a fixed port with `strictPort`, which their `HOLLWARE_PUBLIC_URL` names.
 - `tests/conventions/worker-build.test.ts`: playground and starter build with `hollware()` alone, each its own Vite root.

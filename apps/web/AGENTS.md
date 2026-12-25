@@ -34,5 +34,10 @@ The site, the docs, the admin, the CLI and every error speak alike:
 
 ## Build
 
+- `placement.region` of production is the one next to the store of `hollware-demo`: the RPC of a
+  service binding runs where the site runs, so from a far city each read crosses the distance several
+  times. `azure:northcentralus` (Chicago) was the fastest of five on 2026-12-24: about 45 ms for a
+  repeated `getNavigation`, against 65 from Virginia, 135 from Seattle and 300 from São Paulo; the D1
+  runs in ENAM. Measure again if the store moves.
 - `buildDir: '.nuxt'` in `nuxt.config.ts` stays: a build elsewhere rewrites the types of the server
   routes to point there, and the type-check of the repository loses them.

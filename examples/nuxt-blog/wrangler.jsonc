@@ -16,6 +16,7 @@
   "env": {
     "demo": {
       "name": "hollware-worker-site-demo",
+      "placement": { "region": "azure:northcentralus" },
       "routes": [{ "pattern": "demo.hollware.com", "custom_domain": true }],
       "services": [{ "binding": "HOLLWARE", "service": "hollware-demo", "entrypoint": "Hollware" }],
     },
