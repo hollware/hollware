@@ -114,7 +114,8 @@ The hook runs `vp run check:commit` before each commit. Install Chromium once wi
   time included, and each isolate logs `store_unplaced` once for each site. Nobody has to watch for
   it: it explains a slow site. A store that exists never moves, so only a site no request had
   reached can be far from D1, and it works there; while it is empty, the remedy is a new site under
-  another key.
+  another key. A region Hollware does not know is asked for again every 30 s, a `SELECT 1` in each
+  isolate, until `HINTS` in `near.ts` holds it.
 - A token whose user left the site or whose member holds no known role does not authenticate:
   401, or 403 `insufficient_role`; the admin and `token list` show it refused.
 

@@ -23,10 +23,15 @@ describe('placed stores', () => {
         'env.SITES.get(id).wake(site)',
         'env.SITES?.get(id)',
         "SITES.jurisdiction('eu')",
+        'const stores = env.SITES',
+        'const { SITES } = env',
+        "env['SITES'].get(id)",
       ]) {
         expect(rules('packages/server/src/cron.ts', text)).toEqual(['placed-stores/unplaced'])
       }
       expect(rules('packages/server/src/cron.ts', 'atSite(env, site, wake)')).toEqual([])
+      expect(rules('packages/server/src/index.ts', 'readonly SITES: Stores')).toEqual([])
+      expect(rules('packages/server/src/rpc/methods.ts', "Pick<Env, 'DB' | 'SITES'>")).toEqual([])
       expect(rules(PLACED, 'SITES.get(SITES.idFromName(site), near)')).toEqual([])
     })
   })

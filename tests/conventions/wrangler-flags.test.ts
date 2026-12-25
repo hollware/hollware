@@ -126,6 +126,12 @@ describe('wrangler flags', () => {
       expect(inherits(region('aws:us-west-2'), ', "placement": { "mode": "smart" }')).toEqual([
         'wrangler-flags/placement',
       ])
+      expect(
+        check(
+          'apps/x/wrangler.jsonc',
+          `{ ${head}, ${routes}, "env": { "demo": { ${reads('cms')} } } }`,
+        ).map((violation) => violation.rule),
+      ).toEqual(['wrangler-flags/placement'])
     })
 
     it('reports telemetry left on in a config of Hollware, but not in a template', () => {

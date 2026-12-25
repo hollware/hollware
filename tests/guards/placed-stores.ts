@@ -3,7 +3,7 @@ import type { TextFile, Violation } from './types.ts'
 export const PLACED = 'packages/server/src/site/near.ts'
 
 const OPENS =
-  /\b(?:idFromName|idFromString|newUniqueId|getByName)\b|\bSITES\s*[?!]?\s*\.\s*(?:get|jurisdiction)\b/
+  /\b(?:idFromName|idFromString|newUniqueId|getByName)\b|(?<!['"`])\bSITES\b(?!\s*:)(?!['"`])|\[\s*['"`]SITES\b/
 
 export function checkPlacedStores(sources: readonly TextFile[]): Violation[] {
   return sources

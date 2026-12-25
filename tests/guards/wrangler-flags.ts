@@ -142,10 +142,12 @@ export function checkWranglerFlags(input: WranglerFlagsInput): Violation[] {
       ),
     ]
     for (const [place, bindings] of sites) {
-      if (!isRecord(bindings) || !servesDomain(bindings)) continue
+      if (!isRecord(bindings)) continue
+      const deployed = { ...parsed.value, ...bindings }
+      if (!servesDomain(deployed)) continue
       const reads = hollwareReads(bindings)
       if (reads.length === 0) continue
-      const region = regionOf('placement' in bindings ? bindings : parsed.value)
+      const region = regionOf(deployed)
       if (
         region === undefined ||
         (region !== DEMO_REGION && reads.some(({ service }) => service === DEMO))
