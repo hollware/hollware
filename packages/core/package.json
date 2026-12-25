@@ -1,6 +1,6 @@
 {
   "name": "@hollware/core",
-  "version": "3.0.1",
+  "version": "3.0.2",
   "description": "Contracts, operation specs, schemas and the Markdown pipeline of Hollware. No Cloudflare dependencies.",
   "homepage": "https://hollware.com",
   "bugs": {

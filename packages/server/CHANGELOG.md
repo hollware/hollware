@@ -1,5 +1,13 @@
 # @hollware/server
 
+## 3.0.2
+
+### Patch Changes
+
+- [#315](https://github.com/hollware/hollware/pull/315) [`3cad4c2`](https://github.com/hollware/hollware/commit/3cad4c25d3255d804395537a43f029409b250726) Thanks [@sergioazoc](https://github.com/sergioazoc)! - The store of a new site is made in the region of the D1 database. Cloudflare makes a Durable Object near its first caller and never moves it, and the first to reach a new site is often the cron, which runs anywhere: a site could keep its content on another continent than its database, and every read and write crossed both distances. Hollware asks D1 where its primary runs, once in each isolate, and names that region whenever it opens a store. While D1 does not answer, a store opens with no region named, so an existing site keeps working. There is nothing to configure. A store that exists stays where it is.
+- Updated dependencies []:
+  - @hollware/core@3.0.2
+
 ## 3.0.1
 
 Upgrading from 2.5.1, the last published release: 3.0.1 also ships everything in the 3.0.0 section of this package's CHANGELOG.md, a major version that was never published on its own. Move every package of Hollware together, and follow https://hollware.com/docs/upgrade/ for a project configured by `wrangler.jsonc`.
