@@ -293,8 +293,12 @@ describe('the sign-in of the admin', () => {
     expect([before, renewed, w.posts.length]).toEqual([2, 'access-2', 4])
     released.shift()?.()
     expect(await again).toBe('access-3')
-    expect(w.posts.at(-1)?.get('grant_type')).toBe('refresh_token')
-    expect(w.posts.at(-1)?.get('refresh_token')).toBe('refresh-2')
+    expect(Object.fromEntries(w.posts.at(-1) ?? [])).toEqual({
+      grant_type: 'refresh_token',
+      refresh_token: 'refresh-2',
+      client_id: CONFIG.clientId,
+      resource: CONFIG.resource,
+    })
   })
 
   it.each([

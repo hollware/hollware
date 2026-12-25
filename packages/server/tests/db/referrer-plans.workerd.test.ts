@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 
 import { connect } from '../../src/db/d1.ts'
+import { writeDefinition } from '../../src/db/definitions.ts'
 import { linksTo, recordLinks } from '../../src/db/links.ts'
 import { referencingIn } from '../../src/db/reads.ts'
 import { contentDb } from '../support/store.ts'
@@ -93,5 +94,31 @@ it('replaces the links of each entry it fills and forgets its old ones of other 
   expect(plans.filter((detail) => /published_links/.test(detail))).toEqual([
     'SEARCH published_links USING INDEX published_links_entry (site_id=? AND entry_id=?)',
     'SEARCH published_links USING COVERING INDEX published_links_entry (site_id=? AND entry_id=?)',
+  ])
+})
+
+it('points the redirects of a deleted version at the pages that answer them by the index of their entries', async () => {
+  const at = '2026-12-19T00:00:00.000Z'
+  await content
+    .prepare(
+      "INSERT OR IGNORE INTO sites (id, definition, created_at, updated_at) VALUES ('plans', '{}', ?1, ?1)",
+    )
+    .bind(at)
+    .run()
+  const plans = await plansOf((db) =>
+    writeDefinition(db, { now: () => new Date(at) }, 'plans', {
+      expected: 1,
+      definition: '{}',
+      changes: [],
+      promotions: [],
+      deletions: [],
+      redirects: [],
+      retargets: [{ from: 'ent_a', to: 'ent_b' }],
+      event: { id: 'evt_a', payload: '{}' },
+    }),
+  )
+
+  expect(plans.filter((detail) => /\bredirects\b/.test(detail))).toEqual([
+    'SEARCH redirects USING COVERING INDEX redirects_entry (site_id=? AND entry_id=?)',
   ])
 })

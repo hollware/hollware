@@ -1682,10 +1682,11 @@ test('the owner reads a stale menu, recipe and block type of a ChangeSet but wri
     await expect(owner.getByRole('option', { name: 'Three definitions' })).toBeVisible()
     await owner.keyboard.press('Escape')
 
-    for (const { path, param, name, region, field, type, held } of [
+    for (const { path, param, definition, name, region, field, type, held } of [
       {
         path: 'menus',
         param: 'menu',
+        definition: 'Menu',
         name: 'aside',
         region: 'The menu aside',
         field: (editor: Locator) => editor.getByRole('button', { name: 'Add an item' }),
@@ -1696,6 +1697,7 @@ test('the owner reads a stale menu, recipe and block type of a ChangeSet but wri
       {
         path: 'recipes',
         param: 'recipe',
+        definition: 'Recipe',
         name: 'panel',
         region: 'The recipe panel',
         field: (editor: Locator) => editor.getByRole('textbox', { name: 'Nodes' }),
@@ -1707,6 +1709,7 @@ test('the owner reads a stale menu, recipe and block type of a ChangeSet but wri
       {
         path: 'blocks',
         param: 'block',
+        definition: 'Block type',
         name: 'notice',
         region: 'The block type notice',
         field: (editor: Locator) => editor.getByRole('textbox', { name: 'Definition' }),
@@ -1762,6 +1765,13 @@ test('the owner reads a stale menu, recipe and block type of a ChangeSet but wri
       hold = gate.promise
       await editor.getByRole('button', { name: 'Load it again' }).click()
       await expect(frozen).toHaveCount(1)
+      for (const part of [
+        owner.getByRole('combobox', { name: definition, exact: true, includeHidden: true }),
+        owner.getByRole('combobox', { name: 'ChangeSet', exact: true, includeHidden: true }),
+        owner.getByRole('region', { name: region, includeHidden: true }),
+      ]) {
+        await expect(frozen.locator(part)).toHaveCount(1)
+      }
       hold = null
       gate.resolve()
       await held(editor)
@@ -1795,6 +1805,39 @@ test('the owner reads a stale menu, recipe and block type of a ChangeSet but wri
       await expect(save).toBeEnabled()
       await expect(remove).toBeEnabled()
       await expect(field(editor)).toBeEnabled()
+
+      if (path === 'menus') {
+        await editor.getByRole('combobox', { name: 'Link' }).click()
+        await owner.getByRole('option', { name: 'An entry' }).click()
+        const finder = owner.getByRole('dialog', { name: 'Find an entry' })
+        await expect(finder).toBeVisible()
+        mode = 'stale'
+        await expect(async () => {
+          await owner.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+          await expect(finder).toBeHidden({ timeout: 1_000 })
+        }).toPass({ timeout: 30_000 })
+        await expect(stale).toBeVisible()
+        mode = 'fresh'
+
+        await owner.route('**/v1/admin/me', async (route) => {
+          const response = await route.fetch()
+          const scopes = ['content:read', 'menus:manage']
+          return route.fulfill({ response, json: { ...Object(await response.json()), scopes } })
+        })
+        const narrowed = owner.waitForResponse('**/v1/admin/me')
+        await owner.reload()
+        await narrowed
+        await expect(save).toBeEnabled()
+        await expect(remove).toBeEnabled()
+        await picker.click()
+        await owner.getByRole('option', { name: 'A new ChangeSet' }).click()
+        await expect(owner).not.toHaveURL(/changeset=/)
+        await type(editor)
+        await expect(save).toBeDisabled()
+        await owner.unroute('**/v1/admin/me')
+        await owner.goto(`/admin/settings/site/${path}?${param}=${name}&changeset=${id}`)
+        await expect(save).toBeEnabled()
+      }
 
       await owner.route('**/v1/admin/me', async (route) => {
         const response = await route.fetch()
@@ -2227,6 +2270,12 @@ test('the owner defines a block type in a ChangeSet, then proposes the migration
     await owner.goto('/admin/settings/site/blocks?block=offer')
     const source = editor.getByRole('textbox', { name: 'Definition' })
     await expect(source).toHaveValue(/"plan"/)
+    await owner.route('**/v1/ops/delete_block_type', async (route) => {
+      const response = await route.fetch()
+      const body = Object(await response.json())
+      const affected = { ...Object(Reflect.get(body, 'affected')), more: true }
+      return route.fulfill({ response, json: { ...body, affected } })
+    })
     await editor.getByRole('button', { name: 'Delete in the ChangeSet' }).click()
     await expect(owner).toHaveURL(/changeset=chs_/)
     const refused = editor.getByText(
@@ -2234,7 +2283,13 @@ test('the owner defines a block type in a ChangeSet, then proposes the migration
     )
     await expect(editor.getByRole('button', { name: 'Save to ChangeSet' })).toBeEnabled()
     await expect(refused).toBeVisible()
+    const listed = editor.getByText('Only the first 100 uses are listed.')
+    await expect(listed).toBeVisible()
     await expect(editor.getByRole('listitem')).toHaveText([/^blog · ent_/])
+    await owner.unroute('**/v1/ops/delete_block_type')
+    await editor.getByRole('button', { name: 'Delete in the ChangeSet' }).click()
+    await expect(listed).toHaveCount(0)
+    await expect(refused).toBeVisible()
     await source.fill(definition({ plan: { type: 'string' }, note: { type: 'string' } }))
     await expect(refused).toHaveCount(0)
     await agent.call('abandon_changeset', { id: changesetOf() })

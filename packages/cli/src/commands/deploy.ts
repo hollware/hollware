@@ -98,8 +98,11 @@ export function withPublicUrl(text: string, url: string): string {
 
 const ONE_WORKER = /\b(?:defineConfig\s*\(|export\s+default)\s*\{/
 
+const STRINGS_AND_COMMENTS =
+  /('(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`)|\/\*[\s\S]*?\*\/|\/\/.*$/gm
+
 export function holdsOneWorker(text: string): boolean {
-  return ONE_WORKER.test(text)
+  return ONE_WORKER.test(text.replace(STRINGS_AND_COMMENTS, (_match, kept?: string) => kept ?? ''))
 }
 
 function servesDomain(config: unknown, host: string): boolean {
