@@ -79,6 +79,25 @@ describe('wrangler flags', () => {
       ])
     })
 
+    it('reports a site on a domain that reads Hollware far from its store', () => {
+      const site = (demo: string) =>
+        `{ "compatibility_flags": ["no_nodejs_compat", "no_nodejs_compat_v2"], "send_metrics": false, "env": { "demo": { ${demo} } } }`
+      const routes = '"routes": [{ "pattern": "a.example", "custom_domain": true }]'
+      const reads =
+        '"services": [{ "binding": "HOLLWARE", "service": "h", "entrypoint": "Hollware" }]'
+      const rules = (demo: string) =>
+        check('apps/x/wrangler.jsonc', site(demo)).map((violation) => violation.rule)
+      const region = '"placement": { "region": "aws:us-east-1" }'
+
+      expect(rules(`${routes}, ${reads}`)).toEqual(['wrangler-flags/placement'])
+      expect(rules(`${routes}, ${reads}, "placement": { "mode": "smart" }`)).toEqual([
+        'wrangler-flags/placement',
+      ])
+      expect(rules(`${routes}, ${reads}, ${region}`)).toEqual([])
+      expect(rules(reads)).toEqual([])
+      expect(rules(routes)).toEqual([])
+    })
+
     it('reports telemetry left on in a config of Hollware, but not in a template', () => {
       const flags = '"compatibility_flags": ["no_nodejs_compat", "no_nodejs_compat_v2"]'
       expect(check('apps/x/wrangler.jsonc', `{ ${flags} }`)).toEqual([

@@ -10,6 +10,7 @@ export default defineConfig(({ mode }) => {
         compatibilityFlags: ['no_nodejs_compat', 'no_nodejs_compat_v2'],
         entrypoint,
         domains: ['demo.hollware.com'],
+        placement: { region: 'azure:northcentralus' },
         env: {
           HOLLWARE_SITE: bindings.text('playground'),
           PAGE_SIZE: bindings.json(5),

@@ -16,6 +16,7 @@
   "env": {
     "production": {
       "name": "hollware-web",
+      "placement": { "region": "azure:northcentralus" },
       "routes": [
         { "pattern": "hollware.com", "custom_domain": true },
         { "pattern": "www.hollware.com", "custom_domain": true },

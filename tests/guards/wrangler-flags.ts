@@ -42,6 +42,21 @@ function bindsSites(bindings: Record<string, unknown>, own: unknown): boolean {
   )
 }
 
+function servesPagesOfHollware(bindings: Record<string, unknown>): boolean {
+  const { routes, services } = bindings
+  return (
+    Array.isArray(routes) &&
+    routes.length > 0 &&
+    Array.isArray(services) &&
+    services.some((service) => isRecord(service) && service.entrypoint === 'Hollware')
+  )
+}
+
+function namesRegion(bindings: Record<string, unknown>): boolean {
+  const { placement } = bindings
+  return isRecord(placement) && typeof placement.region === 'string' && placement.region !== ''
+}
+
 function migratesSiteStore(config: Record<string, unknown>): boolean {
   const migrations = config.migrations
   const exported = isRecord(config.exports) ? config.exports.SiteStore : undefined
@@ -111,6 +126,15 @@ export function checkWranglerFlags(input: WranglerFlagsInput): Violation[] {
         'node-compat',
         `"compatibility_flags" turns Node.js compatibility on with ${JSON.stringify(enabling)}: Hollware runs without it`,
       )
+    }
+    const deployed = isRecord(parsed.value.env) ? Object.entries(parsed.value.env) : []
+    for (const [name, bindings] of deployed) {
+      if (isRecord(bindings) && servesPagesOfHollware(bindings) && !namesRegion(bindings)) {
+        report(
+          'placement',
+          `env.${name} must name the region of the store it reads ("placement": { "region": … }): Cloudflare runs the RPC of a service binding where its caller runs, never where the bound Worker is placed, so each read crosses the distance from the visitor to the store several times`,
+        )
+      }
     }
     if (bindsHollware(parsed.value)) {
       if (!listed.includes('global_fetch_strictly_public')) {

@@ -34,5 +34,7 @@ The site, the docs, the admin, the CLI and every error speak alike:
 
 ## Build
 
+- `placement.region` of production is the one next to the store of the demo: the RPC of a service
+  binding runs where the site runs, so from a far city each read crosses the distance several times.
 - `buildDir: '.nuxt'` in `nuxt.config.ts` stays: a build elsewhere rewrites the types of the server
   routes to point there, and the type-check of the repository loses them.
