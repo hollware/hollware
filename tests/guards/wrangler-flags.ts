@@ -42,19 +42,26 @@ function bindsSites(bindings: Record<string, unknown>, own: unknown): boolean {
   )
 }
 
-function servesPagesOfHollware(bindings: Record<string, unknown>): boolean {
-  const { routes, services } = bindings
-  return (
-    Array.isArray(routes) &&
-    routes.length > 0 &&
-    Array.isArray(services) &&
-    services.some((service) => isRecord(service) && service.entrypoint === 'Hollware')
-  )
+const DEMO = 'hollware-demo'
+
+const DEMO_REGION = 'azure:northcentralus'
+
+function hollwareRead(bindings: Record<string, unknown>): Record<string, unknown> | undefined {
+  const { services } = bindings
+  return Array.isArray(services)
+    ? services
+        .filter(isRecord)
+        .find(({ binding, entrypoint }) => binding === 'HOLLWARE' || entrypoint === 'Hollware')
+    : undefined
 }
 
-function namesRegion(bindings: Record<string, unknown>): boolean {
-  const { placement } = bindings
-  return isRecord(placement) && typeof placement.region === 'string' && placement.region !== ''
+function servesDomain({ route, routes }: Record<string, unknown>): boolean {
+  return route !== undefined || (Array.isArray(routes) && routes.length > 0)
+}
+
+function regionOf({ placement }: Record<string, unknown>): string | undefined {
+  const region = isRecord(placement) ? placement.region : undefined
+  return typeof region === 'string' && region !== '' ? region : undefined
 }
 
 function migratesSiteStore(config: Record<string, unknown>): boolean {
@@ -127,12 +134,21 @@ export function checkWranglerFlags(input: WranglerFlagsInput): Violation[] {
         `"compatibility_flags" turns Node.js compatibility on with ${JSON.stringify(enabling)}: Hollware runs without it`,
       )
     }
-    const deployed = isRecord(parsed.value.env) ? Object.entries(parsed.value.env) : []
-    for (const [name, bindings] of deployed) {
-      if (isRecord(bindings) && servesPagesOfHollware(bindings) && !namesRegion(bindings)) {
+    const sites: [string, unknown][] = [
+      ['the top of the config', parsed.value],
+      ...(isRecord(parsed.value.env) ? Object.entries(parsed.value.env) : []).map(
+        ([name, bindings]): [string, unknown] => [`env.${name}`, bindings],
+      ),
+    ]
+    for (const [place, bindings] of sites) {
+      if (!isRecord(bindings) || !servesDomain(bindings)) continue
+      const read = hollwareRead(bindings)
+      if (read === undefined) continue
+      const region = regionOf(bindings)
+      if (region === undefined || (read.service === DEMO && region !== DEMO_REGION)) {
         report(
           'placement',
-          `env.${name} must name the region of the store it reads ("placement": { "region": … }): Cloudflare runs the RPC of a service binding where its caller runs, never where the bound Worker is placed, so each read crosses the distance from the visitor to the store several times`,
+          `${place} must name the region of the store it reads ("placement": { "region": … }, ${DEMO_REGION} for ${DEMO}), found ${JSON.stringify(region ?? null)}: Cloudflare runs the RPC of a service binding where its caller runs, never where the bound Worker is placed, so each read crosses the distance from the visitor to the store several times`,
         )
       }
     }

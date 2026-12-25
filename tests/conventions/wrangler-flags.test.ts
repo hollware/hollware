@@ -80,22 +80,32 @@ describe('wrangler flags', () => {
     })
 
     it('reports a site on a domain that reads Hollware far from its store', () => {
-      const site = (demo: string) =>
-        `{ "compatibility_flags": ["no_nodejs_compat", "no_nodejs_compat_v2"], "send_metrics": false, "env": { "demo": { ${demo} } } }`
+      const head =
+        '"compatibility_flags": ["no_nodejs_compat", "no_nodejs_compat_v2"], "send_metrics": false'
       const routes = '"routes": [{ "pattern": "a.example", "custom_domain": true }]'
-      const reads =
-        '"services": [{ "binding": "HOLLWARE", "service": "h", "entrypoint": "Hollware" }]'
-      const rules = (demo: string) =>
-        check('apps/x/wrangler.jsonc', site(demo)).map((violation) => violation.rule)
-      const region = '"placement": { "region": "aws:us-east-1" }'
+      const reads = (service: string, more = ', "entrypoint": "Hollware"') =>
+        `"services": [{ "binding": "HOLLWARE", "service": "${service}"${more} }]`
+      const region = (value: string) => `"placement": { "region": "${value}" }`
+      const rules = (text: string) => [
+        check('apps/x/wrangler.jsonc', `{ ${head}, ${text} }`).map((violation) => violation.rule),
+        check('apps/x/wrangler.jsonc', `{ ${head}, "env": { "demo": { ${text} } } }`).map(
+          (violation) => violation.rule,
+        ),
+      ]
+      const far = [['wrangler-flags/placement'], ['wrangler-flags/placement']]
+      const near = [[], []]
 
-      expect(rules(`${routes}, ${reads}`)).toEqual(['wrangler-flags/placement'])
-      expect(rules(`${routes}, ${reads}, "placement": { "mode": "smart" }`)).toEqual([
-        'wrangler-flags/placement',
-      ])
-      expect(rules(`${routes}, ${reads}, ${region}`)).toEqual([])
-      expect(rules(reads)).toEqual([])
-      expect(rules(routes)).toEqual([])
+      expect(rules(`${routes}, ${reads('cms')}`)).toEqual(far)
+      expect(rules(`"route": "a.example/*", ${reads('cms', '')}`)).toEqual(far)
+      expect(rules(`${routes}, ${reads('cms')}, "placement": { "mode": "smart" }`)).toEqual(far)
+      expect(rules(`${routes}, ${reads('cms')}, ${region('')}`)).toEqual(far)
+      expect(rules(`${routes}, ${reads('hollware-demo')}, ${region('aws:us-west-2')}`)).toEqual(far)
+      expect(
+        rules(`${routes}, ${reads('hollware-demo')}, ${region('azure:northcentralus')}`),
+      ).toEqual(near)
+      expect(rules(`${routes}, ${reads('cms')}, ${region('aws:us-west-2')}`)).toEqual(near)
+      expect(rules(reads('cms'))).toEqual(near)
+      expect(rules(routes)).toEqual(near)
     })
 
     it('reports telemetry left on in a config of Hollware, but not in a template', () => {
