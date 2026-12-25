@@ -1,15 +1,20 @@
 import { spawnSync } from 'node:child_process'
 import { readdirSync, readFileSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vite-plus/test'
 import {
   checkShippedMigrations,
+  checkShippedSiteSql,
   type ShippedMigrationsInput,
+  type SiteSql,
 } from '../guards/shipped-migrations.ts'
 import { describeViolations } from '../guards/types.ts'
 import { REPO_ROOT } from '../support/repo.ts'
 
 const MIGRATIONS = 'packages/server/migrations'
+
+const SITE_SQL = 'packages/server/src/site/migrations.ts'
 
 function git(...args: string[]): string {
   const result = spawnSync('git', args, { cwd: REPO_ROOT, encoding: 'utf8' })
@@ -36,14 +41,18 @@ function blobsOf(ids: readonly string[]): Map<string, string> {
   return blobs
 }
 
-function shippedReleases() {
+function serverTags(): string[] {
   const tags = git('tag', '--list', '@hollware/server@*').split('\n').filter(Boolean).sort()
   if (tags.length === 0) {
     throw new Error(
       'This clone holds no tag @hollware/server@*, as a clone with --no-tags or a shallow one: run git fetch origin --tags',
     )
   }
-  const listed = tags.map((tag) => ({
+  return tags
+}
+
+function shippedReleases() {
+  const listed = serverTags().map((tag) => ({
     tag,
     entries: git('ls-tree', `${tag}:${MIGRATIONS}`)
       .split('\n')
@@ -56,6 +65,27 @@ function shippedReleases() {
     tag,
     files: Object.fromEntries(entries.map(({ id, name }) => [name, blobs.get(id) ?? ''])),
   }))
+}
+
+async function siteSqlOf(text: string): Promise<SiteSql> {
+  const module = await import(
+    `data:text/javascript,${encodeURIComponent(stripTypeScriptTypes(text))}`
+  )
+  return {
+    baselineVersion: module.SITE_BASELINE_VERSION,
+    baseline: module.SITE_BASELINE,
+    migrations: module.SITE_MIGRATIONS,
+  }
+}
+
+function shippedSiteSql() {
+  const tags = git('grep', '-l', 'SITE_BASELINE_VERSION =', ...serverTags(), '--', SITE_SQL)
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => line.slice(0, line.indexOf(':')))
+  return Promise.all(
+    tags.map(async (tag) => ({ tag, sql: await siteSqlOf(git('show', `${tag}:${SITE_SQL}`)) })),
+  )
 }
 
 describe('shipped migrations', { timeout: 60_000 }, () => {
@@ -71,6 +101,15 @@ describe('shipped migrations', { timeout: 60_000 }, () => {
         .map((name) => [name, readFileSync(join(directory, name), 'utf8')]),
     )
     expect(describeViolations(checkShippedMigrations({ releases, current }))).toEqual([])
+  })
+
+  it('no SQL that a release of @hollware/server ran in the store of a site has changed', async () => {
+    const releases = await shippedSiteSql()
+    expect(releases.map((release) => release.tag)).toEqual(
+      expect.arrayContaining(['@hollware/server@2.3.1', '@hollware/server@3.0.3']),
+    )
+    const current = await siteSqlOf(readFileSync(join(REPO_ROOT, SITE_SQL), 'utf8'))
+    expect(describeViolations(checkShippedSiteSql({ releases, current }))).toEqual([])
   })
 
   describe('self-test: the guard fails on a bad fixture', () => {
@@ -114,6 +153,40 @@ describe('shipped migrations', { timeout: 60_000 }, () => {
             'shipped by @hollware/server@0.2.0 and now missing: a shipped migration stays, and a change goes in a new migration',
         },
       ])
+    })
+
+    describe('the SQL of the store of a site', () => {
+      const shipped: SiteSql = { baselineVersion: 3, baseline: ['A'], migrations: [['B'], ['C']] }
+      const found = (current: SiteSql) =>
+        checkShippedSiteSql({
+          releases: [{ tag: '@hollware/server@1.0.0', sql: shipped }],
+          current,
+        }).map(({ rule, message }) => [rule, message.split(' is not ')[0]])
+      const rule = 'shipped-migrations/site-edited'
+
+      it('accepts a new migration, and a baseline of a higher version that takes some in', () => {
+        expect(found({ ...shipped, migrations: [['B'], ['C'], ['D']] })).toEqual([])
+        expect(found({ baselineVersion: 4, baseline: ['A', 'B'], migrations: [['C']] })).toEqual([])
+      })
+
+      it('reports an edited or missing migration, by the version it leads to', () => {
+        expect(found({ ...shipped, migrations: [['B '], ['C']] })).toEqual([
+          [rule, 'the migration to version 4'],
+        ])
+        expect(found({ ...shipped, migrations: [['B']] })).toEqual([
+          [rule, 'the migration to version 5'],
+        ])
+        expect(found({ baselineVersion: 4, baseline: ['A', 'B'], migrations: [['X']] })).toEqual([
+          [rule, 'the migration to version 5'],
+        ])
+      })
+
+      it('reports a baseline edited in its version, or of a lower one', () => {
+        expect(found({ ...shipped, baseline: ['A '] })).toEqual([[rule, 'SITE_BASELINE']])
+        expect(
+          found({ baselineVersion: 2, baseline: ['A'], migrations: [['Z'], ['B'], ['C']] }),
+        ).toEqual([[rule, 'SITE_BASELINE']])
+      })
     })
   })
 })

@@ -32,11 +32,15 @@ Run `*.workerd.test.ts` in `server:workerd` with local D1 and SiteStores.
 - D1 schema lives in `src/db/schema.ts`, SiteStore schema in `src/db/site-tables.ts`.
   Content SQL in `src/db/` runs in the site's SiteStore. The package ships `migrations/`
   via files in package.json. Never edit or remove a shipped migration,
-  not even its spaces, nor a shipped statement of `src/site/migrations.ts`. From this package run
+  not even its spaces, nor a shipped statement of `src/site/migrations.ts`: only a higher SITE_BASELINE_VERSION
+  replaces SITE_BASELINE. From this package run
   `pnpm exec drizzle-kit generate --name <what>` and commit SQL and snapshot.
   Use `--custom` for triggers and rebuilds. Remove generated comments.
-- Read `src/db/AGENTS.md` before you change `src/db/`, `src/site/` or `migrations/`: rebuilds, triggers,
-  D1's limits and query plans.
+- Recreate SITE_BASELINE triggers on rebuild. Revisions, tags and publications are append-only.
+  Include new columns in _immutable or list derived ones in `tests/append-only.workerd.test.ts`.
+  Extend _no_replace for new unique keys.
+- Read `src/db/AGENTS.md` before you change `src/db/`, `src/site/` or `migrations/`: rebuilds, D1's
+  limits and query plans.
 - Site is the first store argument. Include site_id on every statement, including follow-ups.
   In one batch gate inserts and update on expectedVersion and tags on revision existence.
   If RETURNING is empty, read once to tell conflict from absence.

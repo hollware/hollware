@@ -17,12 +17,12 @@ Run `pnpm exec vp test --project repo`. After a build, `node scripts/check-bins.
 - `tests/conventions/manifests.test.ts`: packages share a manifest shape and version; `exports`/`bin` point at the source, `publishConfig` at `dist`; apps and templates are private; `tsconfig.base.json` sets `erasableSyntaxOnly`.
 - `tests/conventions/pre-push.test.ts`: pre-push runs `check:local` (changesets, `pnpm audit`), whose commands `ci.yml` (PRs, `main`), `release.yml`, `deploy.yml` verify, reviewed before signing. `scripts/review.test.ts`, `scripts/review/codex.test.ts`: model-scoped verdicts, read-only review tools. `scripts/commit-subjects.test.ts`: Conventional Commits.
 - `tests/conventions/build-order.test.ts`: `check:push` writes types, runs `vp check`, `vp test`, then builds.
-- `tests/conventions/licenses.test.ts`: every package `LICENSE` is a byte copy of the root MIT one and its copyright line.
+- `tests/conventions/licenses.test.ts`: every `LICENSE` is a byte copy of the root MIT one.
 - `tests/conventions/no-claude-md.test.ts`: no `CLAUDE.md`, tracked or not.
 - `tests/conventions/core-purity.test.ts`: `packages/core` has no Cloudflare or Node import, global or dependency; `src` type-checks against the web platform only; each test runs in Node and workerd.
 - `tests/conventions/server-types.test.ts`: `packages/server/src` type-checks with the generated Workers runtime types only: no Node global.
 - `tests/conventions/schema.test.ts`: each table has an `id` primary key and timestamps; one outside `TABLES_WITHOUT_SITE` has `site_id`, its foreign key to `sites` and `UNIQUE(id, site_id)`, and its foreign keys to site tables carry `site_id`.
-- `tests/conventions/shipped-migrations.test.ts`: tags' migrations unchanged; `tests/conventions/pinned-release.test.ts`: CLI's 2.4.1 copy = tags. Both need `git fetch origin --tags`; CI runs no test.
+- `tests/conventions/shipped-migrations.test.ts`: tags' migrations unchanged, D1's and a store's; `tests/conventions/pinned-release.test.ts`: CLI's 2.4.1 copy = tags. Both need `git fetch origin --tags`; CI runs no test.
 - `tests/conventions/declared-imports.test.ts`: every bare import is declared by its package; `virtual:` only per `VIRTUAL_IMPORTS`.
 - `tests/conventions/brand.test.ts`: site and admin share one dark look (one theme block; same Nuxt UI colors, radius, width; no slot changed), text at 4.5:1; the sign-in pages its ground and accent; each logo and icon one mark; no `rounded-full`; the media kit in theme colors.
 - `tests/conventions/starter-template.test.ts`: create-hollware's template is `templates/starter`, synced on build/pack, not committed: its files, catalog versions, `HOLLWARE_VERSION`, a standalone tsconfig; `TOOLS` of convert-config.
