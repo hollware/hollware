@@ -42,13 +42,13 @@ export function fragmentAt(
 }
 
 function valueAt(input: unknown, segments: readonly string[]): unknown {
-  let node = input
-  for (const segment of segments) {
-    if (Array.isArray(node) && /^\d+$/.test(segment)) node = node[Number(segment)]
-    else if (isRecord(node) && Object.hasOwn(node, segment)) node = node[segment]
-    else return undefined
-  }
-  return node
+  return segments.reduce(
+    (node, segment) =>
+      typeof node === 'object' && node !== null && Object.hasOwn(node, segment)
+        ? Reflect.get(node, segment)
+        : undefined,
+    input,
+  )
 }
 
 function listValues(values: readonly unknown[]): string {
@@ -61,14 +61,11 @@ function listValues(values: readonly unknown[]): string {
 }
 
 function range(min: unknown, max: unknown, noun: string): string | undefined {
-  const low = typeof min === 'number' ? min : undefined
-  const high = typeof max === 'number' ? max : undefined
-  if (low !== undefined && high !== undefined) {
-    return low === high ? `exactly ${count(low, noun)}` : `${low} to ${count(high, noun)}`
+  if (typeof max !== 'number') {
+    return typeof min === 'number' ? `at least ${count(min, noun)}` : undefined
   }
-  if (low !== undefined) return `at least ${count(low, noun)}`
-  if (high !== undefined) return `at most ${count(high, noun)}`
-  return undefined
+  if (typeof min !== 'number') return `at most ${count(max, noun)}`
+  return min === max ? `exactly ${count(min, noun)}` : `${min} to ${count(max, noun)}`
 }
 
 function stringExpectation(schema: JsonObject): string {
@@ -79,7 +76,7 @@ function stringExpectation(schema: JsonObject): string {
   return `a string${length === undefined ? '' : ` of ${length}`}${shape}`
 }
 
-function numberExpectation(type: 'integer' | 'number', schema: JsonObject): string {
+function numberExpectation(base: string, schema: JsonObject): string {
   const bounds = [
     typeof schema.minimum === 'number' ? `at least ${schema.minimum}` : undefined,
     typeof schema.exclusiveMinimum === 'number'
@@ -90,7 +87,6 @@ function numberExpectation(type: 'integer' | 'number', schema: JsonObject): stri
       ? `less than ${schema.exclusiveMaximum}`
       : undefined,
   ].filter((bound) => bound !== undefined)
-  const base = type === 'integer' ? 'an integer' : 'a number'
   return bounds.length === 0 ? base : `${base} that is ${bounds.join(' and ')}`
 }
 
@@ -105,24 +101,14 @@ function objectExpectation(schema: JsonObject): string {
   return keys.length === 0 ? 'an object' : `an object with the keys ${keys.join(', ')}`
 }
 
-function typeExpectation(type: unknown, schema: JsonObject): string | undefined {
-  switch (type) {
-    case 'string':
-      return stringExpectation(schema)
-    case 'integer':
-    case 'number':
-      return numberExpectation(type, schema)
-    case 'boolean':
-      return 'true or false'
-    case 'null':
-      return 'null'
-    case 'array':
-      return arrayExpectation(schema)
-    case 'object':
-      return objectExpectation(schema)
-    default:
-      return undefined
-  }
+const EXPECTATIONS: Readonly<Record<string, (schema: JsonObject) => string>> = {
+  string: stringExpectation,
+  integer: (schema) => numberExpectation('an integer', schema),
+  number: (schema) => numberExpectation('a number', schema),
+  boolean: () => 'true or false',
+  null: () => 'null',
+  array: arrayExpectation,
+  object: objectExpectation,
 }
 
 export function expectation(schema: JsonObject): string | undefined {
@@ -132,15 +118,9 @@ export function expectation(schema: JsonObject): string | undefined {
   const parts = Array.isArray(alternatives)
     ? alternatives.map((option) => (isRecord(option) ? expectation(option) : undefined))
     : (Array.isArray(schema.type) ? schema.type : [schema.type]).map((type) =>
-        typeExpectation(type, schema),
+        EXPECTATIONS[String(type)]?.(schema),
       )
   return parts.every((part) => part !== undefined) ? parts.join(' or ') : undefined
-}
-
-function unknownKeys(fragment: JsonObject, value: unknown): string[] {
-  const { additionalProperties, properties } = fragment
-  if (additionalProperties !== false || !isRecord(properties) || !isRecord(value)) return []
-  return Object.keys(value).filter((key) => !Object.hasOwn(properties, key))
 }
 
 export interface FixInput {
@@ -152,24 +132,28 @@ export interface FixInput {
 }
 
 export function fixForIssue({ subject, schema, input, segments, message }: FixInput): string {
-  const target =
-    segments.length === 0 ? subject.container : `the ${subject.noun} ${quote(label(segments))}`
+  const { container, noun } = subject
+  const target = segments.length === 0 ? container : `the ${noun} ${quote(label(segments))}`
   const fragment = schema === null ? undefined : fragmentAt(schema, segments)
-  if (fragment !== undefined) {
-    const unknown = unknownKeys(fragment, valueAt(input, segments))
+  const value = valueAt(input, segments)
+  if (
+    fragment?.additionalProperties === false &&
+    isRecord(fragment.properties) &&
+    isRecord(value)
+  ) {
+    const allowed = Object.keys(fragment.properties)
+    const unknown = Object.keys(value).filter((key) => !allowed.includes(key))
     if (unknown.length > 0) {
-      const allowed = isRecord(fragment.properties) ? Object.keys(fragment.properties) : []
-      const nouns = unknown.length === 1 ? subject.noun : `${subject.noun}s`
       const where =
         allowed.length === 0
-          ? `no ${subject.noun}s are allowed there`
-          : `the ${subject.noun}s allowed there are: ${allowed.join(', ')}`
-      return `Remove the ${nouns} ${unknown.map((key) => quote(key)).join(', ')} from ${target}; ${where}.`
+          ? `no ${noun}s are allowed there`
+          : `the ${noun}s allowed there are: ${allowed.join(', ')}`
+      return `Remove the ${noun}${unknown.length === 1 ? '' : 's'} ${unknown.map((key) => quote(key)).join(', ')} from ${target}; ${where}.`
     }
   }
   const expected = fragment === undefined ? undefined : expectation(fragment)
   return expected === undefined
-    ? `Change ${target} to a value that the schema of ${subject.container} accepts: ${message}`
+    ? `Change ${target} to a value that the schema of ${container} accepts: ${message}`
     : `Set ${target} to ${expected}.`
 }
 
@@ -193,4 +177,16 @@ export function issueParams(
   const code: unknown = Reflect.get(issue, 'code')
   const kind = value === undefined ? 'missing' : typeof code === 'string' ? code : 'invalid'
   return { kind, params }
+}
+
+export function explained(
+  issue: StandardSchemaV1.Issue,
+  about: Pick<FixInput, 'subject' | 'schema' | 'input'>,
+) {
+  const segments = issueSegments(issue)
+  return {
+    segments,
+    ...issueParams(issue, segments, about.input),
+    fix: fixForIssue({ ...about, segments, message: issue.message }),
+  }
 }

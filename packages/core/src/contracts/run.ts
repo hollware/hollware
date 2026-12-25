@@ -5,7 +5,8 @@ import { contractPhases, describeContract } from './description.ts'
 import { hashContracts } from './hash.ts'
 import { readsFrontmatter } from './registry.ts'
 import { bindRuntime } from './runtime.ts'
-import { checkFrontmatter, schemaSnapshot } from './schema.ts'
+import { checkFrontmatter } from './schema.ts'
+import { schemaSnapshot } from './snapshot.ts'
 import { clip, compareText, quote } from './text.ts'
 import type {
   Contract,

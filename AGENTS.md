@@ -108,6 +108,10 @@ The hook runs `vp run check:commit` before each commit. Install Chromium once wi
 - A site's structure is data in D1, changed over MCP with no deploy.
 - Semver covers `api/` and only it: `/v1/admin`, the text of messages and descriptions, logs,
   the playground, the examples and hollware.com are outside it.
+- `create_site` answers, then makes the store of the site in the background, near D1, or leaves it to
+  the first open if D1 fails to name its region. Any later open puts the answer first: once D1 fails to name its region in 2 s, `atSite()` opens every store
+  without it for 30 s and logs `store_unplaced` once for each site. Of those, only a site no
+  request had reached may need a person to move it.
 - A token whose user left the site or whose member holds no known role does not authenticate:
   401, or 403 `insufficient_role`; the admin and `token list` show it refused.
 

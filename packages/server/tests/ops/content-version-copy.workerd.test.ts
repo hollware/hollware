@@ -1238,6 +1238,7 @@ it('arms the alarm of its store at once, though the first try to wake it fails',
   const { wake } = structureOf(
     { clock: { now: () => NOW }, log: () => undefined },
     { ...env, HOLLWARE_PUBLIC_URL: 'https://hollware.test', SITES },
+    { waitUntil: () => undefined },
   )
   await copy(world, 'published')
 

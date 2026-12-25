@@ -96,7 +96,7 @@ describe('budgets.json', () => {
       readFileSync(join(import.meta.dirname, '..', 'budgets.json'), 'utf8'),
     )
 
-    expect(budgets.main.gzipKiB).toBe(124)
+    expect(budgets.main.gzipKiB).toBe(123.5)
     expect(budgets.total.gzipKiB).toBe(556)
     expect(budgets.adminEntry.gzipKiB).toBe(222)
     expect(budgets.admin.gzipKiB).toBe(998)
@@ -133,6 +133,7 @@ describe('budgets.json', () => {
       'packages/server/src/db/operations.ts',
       'packages/core/src/operations/specs.ts',
       'packages/core/src/merge/merge.ts',
+      'packages/core/src/contracts/schema-fix.ts',
       'packages/server/src/ops/rebase.ts',
       'packages/server/src/ops/dependencies.ts',
       'packages/server/src/ops/parts.ts',

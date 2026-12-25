@@ -71,6 +71,7 @@ export const en = {
     empty: 'No docs yet',
     untranslated: '',
     callout: { note: 'Note', tip: 'Tip', warning: 'Warning' },
+    release: (version: string) => `These docs describe Hollware ${version}: what changed`,
     versions: {
       label: 'Version of the docs',
       reading: (key: string) => `You are reading the docs of ${key}.`,

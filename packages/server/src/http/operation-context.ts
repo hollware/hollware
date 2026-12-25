@@ -26,7 +26,11 @@ export interface OperationContextDeps {
 
 export type SharedContext = McpCall['context']
 
-export function structureOf(deps: OperationContextDeps, env: HollwareEnv): Structure {
+export function structureOf(
+  deps: OperationContextDeps,
+  env: HollwareEnv,
+  executionCtx: Pick<ExecutionContext, 'waitUntil'>,
+): Structure {
   const { DB: db, HOLLWARE_SECRET: master } = env
   return {
     store: createStructureStore(
@@ -40,6 +44,11 @@ export function structureOf(deps: OperationContextDeps, env: HollwareEnv): Struc
     wake: (site) => {
       const wake = () => atSite(env, site, (store) => store.wake(site))
       return wake().catch(wake)
+    },
+    place: (site) => {
+      executionCtx.waitUntil(
+        atSite(env, site, (store) => store.wake(site), true).catch(() => undefined),
+      )
     },
     secrets: {
       make: async (site, name) => {
@@ -89,7 +98,7 @@ export async function operationContext(
     },
     semantic: semanticOfEnv(env),
     analytics: analyticsSourcesOf(env, () => clock.now()),
-    structure: structureOf(deps, env),
+    structure: structureOf(deps, env, executionCtx),
     media: mediaOfEnv(env, siteDb(env, site.key)),
     backups: backupsOf(created, env),
     previews: previewGrantsOf(env.DB, clock, master),

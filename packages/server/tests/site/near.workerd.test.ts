@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers'
-import { expect, it } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import { contentStore, siteDb } from '../../src/site/content.ts'
 import { atSite, hintOf } from '../../src/site/near.ts'
 import { structureOf } from '../../src/http/operation-context.ts'
@@ -7,7 +7,7 @@ import { seedSite } from '../support/sites.ts'
 
 const NOW = new Date('2026-12-25T00:00:00.000Z')
 
-function served(region: () => string | undefined) {
+function served(region: () => string | undefined | Promise<string>) {
   const asked: unknown[] = []
   const opened: unknown[] = []
   const DB = new Proxy(env.DB, {
@@ -18,7 +18,7 @@ function served(region: () => string | undefined) {
           ? {
               run: async () => {
                 asked.push(query)
-                return { meta: { served_by_region: region() } }
+                return { meta: { served_by_region: await region() } }
               },
             }
           : target.prepare(query)
@@ -46,6 +46,7 @@ it('opens the store of a site next to the primary of the database, on every way 
   await structureOf(
     { clock: { now: () => NOW }, log: () => undefined },
     { ...bindings, HOLLWARE_PUBLIC_URL: 'https://hollware.test' },
+    { waitUntil: () => undefined },
   ).wake?.(key)
 
   expect(opened).toEqual([
@@ -56,19 +57,96 @@ it('opens the store of a site next to the primary of the database, on every way 
   expect(asked).toEqual(['SELECT 1'])
 })
 
-it('opens the store with no hint while the database does not answer, and asks again at the next call', async () => {
+const unplaced = (site: string, message: string) => ({ kind: 'store_unplaced', site, message })
+
+function logs() {
+  const logged = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+  onTestFinished(() => logged.mockRestore())
+  return () => logged.mock.calls.map(([line]): unknown => JSON.parse(String(line)))
+}
+
+it('opens the store with no hint while the database fails, names each site it opened so once, and asks again after thirty seconds', async () => {
+  const logged = logs()
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW })
+  onTestFinished(() => void vi.useRealTimers())
   let down = true
-  const { opened, bindings } = served(() => {
+  const { asked, opened, bindings } = served(() => {
     if (down) throw new Error('D1 is unavailable')
     return 'WEUR'
   })
+  const open = (after: number, site = 'near-down') => {
+    vi.setSystemTime(NOW.getTime() + after)
+    return atSite(bindings, site, async () => 'opened')
+  }
 
-  const during = await atSite(bindings, 'near-down', async () => 'opened')
+  const during = await Promise.all([open(0), open(0)])
+  during.push(await open(29_998, 'near-new'), await open(29_999))
+  expect(asked).toHaveLength(2)
+  during.push(await open(30_000))
+  expect(asked).toHaveLength(3)
   down = false
-  const after = await atSite(bindings, 'near-down', async () => 'opened')
+  const after = await open(60_000)
 
-  expect([during, after]).toEqual(['opened', 'opened'])
-  expect(opened).toEqual([{}, { locationHint: 'weur' }])
+  expect([...during, after]).toEqual(['opened', 'opened', 'opened', 'opened', 'opened', 'opened'])
+  expect(opened).toEqual([{}, {}, {}, {}, {}, { locationHint: 'weur' }])
+  expect(logged()).toEqual([
+    unplaced('near-down', 'Error: D1 is unavailable'),
+    unplaced('near-new', 'Error: D1 is unavailable'),
+  ])
+})
+
+it('makes the store of a new site only near a database that answers, while other opens and wakes still go without it', async () => {
+  logs()
+  const key = `near-${crypto.randomUUID().slice(0, 8)}`
+  await seedSite(env.DB, key)
+  let down = true
+  const { opened, bindings } = served(() => {
+    if (down) throw new Error('D1 is unavailable')
+    return 'ENAM'
+  })
+  await atSite(bindings, 'near-before', async () => 'opened')
+  down = false
+  await atSite(bindings, 'near-resting', async () => 'opened')
+
+  const background: Promise<unknown>[] = []
+  const structure = structureOf(
+    { clock: { now: () => NOW }, log: () => undefined },
+    { ...bindings, HOLLWARE_PUBLIC_URL: 'https://hollware.test' },
+    { waitUntil: (work) => void background.push(work) },
+  )
+  await structure.wake?.(key)
+  down = true
+  structure.place?.(key)
+  await Promise.all(background)
+  expect(opened).toEqual([{}, {}, {}])
+  down = false
+  structure.place?.(key)
+  await Promise.all(background)
+
+  expect(opened).toEqual([{}, {}, {}, { locationHint: 'enam' }])
+})
+
+it('waits two seconds for the database, then opens the store with no hint, and takes the region that comes late', async () => {
+  const logged = logs()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  onTestFinished(() => void vi.useRealTimers())
+  const late = Promise.withResolvers<string>()
+  const { asked, opened, bindings } = served(() => late.promise)
+  const open = () => atSite(bindings, 'near-late', async () => 'opened')
+
+  const waiting = open()
+  await vi.advanceTimersByTimeAsync(1_999)
+  expect(opened).toEqual([])
+  await vi.advanceTimersByTimeAsync(1)
+  await waiting
+  expect(opened).toEqual([{}])
+  expect(logged()).toEqual([unplaced('near-late', 'Error: D1 did not answer in 2000 ms')])
+
+  late.resolve('APAC')
+  await vi.advanceTimersByTimeAsync(0)
+  await open()
+  expect(opened).toEqual([{}, { locationHint: 'apac' }])
+  expect(asked).toEqual(['SELECT 1'])
 })
 
 it('hints each region of a database, and none it does not know', () => {

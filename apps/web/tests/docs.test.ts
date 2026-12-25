@@ -1,9 +1,12 @@
 import type { Navigation } from '@hollware/core'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vite-plus/test'
 
 import {
   defaultIndexed,
   docLinks,
+  docsRelease,
   indexedVersions,
   markdownOfPath,
   versionBanner,
@@ -11,6 +14,7 @@ import {
   VERSION_SEGMENT,
   type DocsVersions,
 } from '../app/utils/docs.ts'
+import { FACTS } from '../app/utils/pages.ts'
 import { en } from '../app/i18n/en.ts'
 import { es } from '../app/i18n/es.ts'
 
@@ -66,6 +70,41 @@ describe('the version selector of the docs', () => {
 
     expect(versionChoices(null, undefined, [], 'en')).toEqual([])
     expect(versionChoices(one, '1.x', [], 'en')).toEqual([])
+  })
+})
+
+describe('the release of Hollware the docs name', () => {
+  const release = {
+    label: 'v2.4.1',
+    to: 'https://github.com/hollware/hollware/blob/main/packages/server/CHANGELOG.md#241',
+  }
+
+  it('is the one the site is built from, linking its notes, in docs without versions and in the default one', () => {
+    expect(docsRelease(null, undefined, '2.4.1')).toEqual(release)
+    expect(docsRelease(VERSIONS, '2.x', '2.4.1')).toEqual(release)
+    expect(docsRelease(VERSIONS, undefined, '2.4.1')).toEqual(release)
+  })
+
+  it('has its notes in the changelog it links, under the anchor of the link, or names no release', () => {
+    const notes = readFileSync(
+      join(import.meta.dirname, '../../../packages/server/CHANGELOG.md'),
+      'utf8',
+    )
+    const links = [...notes.matchAll(/^## (.+)$/gm)].map(
+      ([, heading]) =>
+        `https://github.com/hollware/hollware/blob/main/packages/server/CHANGELOG.md#${String(heading).replaceAll('.', '')}`,
+    )
+    const named = docsRelease(null, undefined, FACTS.version)?.to ?? 'no release'
+
+    expect(FACTS.version.includes('-') || links.includes(named)).toBe(true)
+  })
+
+  it('is left out of the docs of another version, of a default one behind the release, and before it is stable', () => {
+    expect(docsRelease(VERSIONS, '1.x', '2.4.1')).toBeNull()
+    expect(docsRelease(null, '1.x', '2.4.1')).toBeNull()
+    expect(docsRelease(VERSIONS, '3.x', '3.0.2')).toBeNull()
+    expect(docsRelease(VERSIONS, '2.x', '3.0.2')).toBeNull()
+    expect(docsRelease(null, undefined, '3.0.0-rc.1')).toBeNull()
   })
 })
 

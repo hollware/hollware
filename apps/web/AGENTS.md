@@ -14,6 +14,9 @@ the interface live in `app/i18n`.
 - The docs may have content versions, keyed `N.x`: a key holds a dot, which no slug does, so
   `/docs/<key>/` and `/docs/<key>/<slug>/` route to a version. The selector lists the majors; the
   sitemap lists the versions that index, and llms.txt and the Markdown routes the default one.
+- `DocsRelease.vue` names the release the site is built from, on staging before npm has it: the version
+  and the notes it links reach `main` in one commit. A person puts the ChangeSet with the docs
+  of a release live once that release is in production.
 - The mark lives as embers (`app/components/embers/`): a 2D canvas, paused out of view, still
   with reduced motion; the companion head reacts to the section in view by its id.
 

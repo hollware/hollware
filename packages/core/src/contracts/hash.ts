@@ -1,5 +1,5 @@
 import type { ContractDescription } from './description.ts'
-import type { SchemaSnapshot } from './schema.ts'
+import type { SchemaSnapshot } from './snapshot.ts'
 import { compareText } from './text.ts'
 
 /**

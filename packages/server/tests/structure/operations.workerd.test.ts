@@ -7,10 +7,12 @@ import {
   siteDefinitionData,
   type SiteDefinitionInput,
 } from '@hollware/core'
+import { listDurableObjectIds } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
 import { connect } from '../../src/db/d1.ts'
 import { deliverEvent } from '../../src/events/deliver.ts'
+import { structureOf } from '../../src/http/operation-context.ts'
 import { allHandlers } from '../../src/ops/index.ts'
 import { invoke } from '../../src/ops/invoke.ts'
 import type { OperationContext } from '../../src/ops/types.ts'
@@ -495,6 +497,48 @@ describe('create_site, delete_site and restore_site', () => {
     expect(
       await env.DB.prepare('SELECT role FROM members WHERE site_id = ?1').bind(made).first('role'),
     ).toBe('owner')
+  })
+
+  it('makes the store of a site after answering, and creates the site even when the store fails or never answers', async () => {
+    const { key, context } = await setUp()
+    const background: Promise<unknown>[] = []
+    const create = async (site: string, SITES: typeof env.SITES) => {
+      const { place } = structureOf(
+        { clock: { now: () => NOW }, log: () => undefined },
+        { ...env, SITES, HOLLWARE_PUBLIC_URL: 'https://hollware.test' },
+        { waitUntil: (work) => void background.push(work) },
+      )
+      const { outcome } = await handlers.create_site(
+        { key: site, definition: siteDefinitionData.parse(BLOG) },
+        { ...context, structure: { ...context.structure!, place: place! } },
+      )
+      return outcome
+    }
+    const answering = (wake: () => Promise<void>) =>
+      new Proxy(env.SITES, {
+        get: (target, property) =>
+          property === 'get' ? () => ({ wake }) : Reflect.get(target, property).bind(target),
+      })
+
+    expect(await create(`${key}-placed`, env.SITES)).toBe('created')
+    expect(
+      await create(
+        `${key}-failed`,
+        answering(async () => {
+          throw new Error('The store does not answer')
+        }),
+      ),
+    ).toBe('created')
+    expect(await Promise.all(background)).toEqual([undefined, undefined])
+    expect((await listDurableObjectIds(env.SITES)).map(String)).toContain(
+      String(env.SITES.idFromName(`${key}-placed`)),
+    )
+    expect(
+      await create(
+        `${key}-hung`,
+        answering(() => new Promise(() => undefined)),
+      ),
+    ).toBe('created')
   })
 
   it('trashes a site its owner confirms, and restores it; to anyone else it is not there', async () => {

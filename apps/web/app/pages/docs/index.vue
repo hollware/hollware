@@ -82,7 +82,10 @@ useHead({
           {{ m.docs.title }}
         </h1>
         <p class="mt-3 max-w-2xl text-lg text-muted text-pretty">{{ m.docs.description }}</p>
-        <DocsVersionSelect :choices="choices" class="mt-4" />
+        <div class="mt-4 flex flex-wrap items-center gap-2">
+          <DocsRelease :versions="versions" :served="served" />
+          <DocsVersionSelect :choices="choices" />
+        </div>
         <USeparator class="my-8" />
         <section v-for="group in groups" :id="group.section" :key="group.section" class="py-6">
           <h2 class="text-xl font-semibold text-highlighted">{{ group.label }}</h2>
