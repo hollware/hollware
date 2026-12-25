@@ -1,5 +1,13 @@
 # hollware
 
+## 3.0.3
+
+### Patch Changes
+
+- [#317](https://github.com/hollware/hollware/pull/317) [`3001d11`](https://github.com/hollware/hollware/commit/3001d11a768466a21550b29d36724df69b2a5216) Thanks [@sergioazoc](https://github.com/sergioazoc)! - `hollware deploy` no longer takes a config that is read by mode for one of a single worker because a comment holds `defineConfig({`.
+- Updated dependencies [[`479b118`](https://github.com/hollware/hollware/commit/479b118be0e63c9bc7e286f518ea293d4ba1ce3f)]:
+  - @hollware/core@3.0.3
+
 ## 3.0.2
 
 ### Patch Changes

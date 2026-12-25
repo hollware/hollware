@@ -1,5 +1,12 @@
 # @hollware/agents
 
+## 3.0.3
+
+### Patch Changes
+
+- Updated dependencies [[`479b118`](https://github.com/hollware/hollware/commit/479b118be0e63c9bc7e286f518ea293d4ba1ce3f)]:
+  - @hollware/core@3.0.3
+
 ## 3.0.2
 
 ### Patch Changes

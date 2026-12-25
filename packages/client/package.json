@@ -1,6 +1,6 @@
 {
   "name": "@hollware/client",
-  "version": "3.0.2",
+  "version": "3.0.3",
   "description": "Typed Hollware client over a service binding or HTTP.",
   "homepage": "https://hollware.com",
   "bugs": {
